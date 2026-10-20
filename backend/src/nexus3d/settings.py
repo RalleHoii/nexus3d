@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -11,6 +12,13 @@ class Settings(BaseSettings):
     # Loopback by default: a topology console must never be exposed unintentionally.
     host: str = "127.0.0.1"
     port: int = 8000
+
+    database_url: str = "sqlite:///data/nexus3d.db"
+
+    demo: bool = True
+    """Load the fictional demo scenario through the mock connector."""
+    demo_scenario: str = "demo"
+    sync_interval_seconds: int = Field(default=30, ge=5)
 
 
 @lru_cache

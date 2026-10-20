@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { fetchHealth, type Health } from "./api";
+import { fetchHealth, type Health } from "./api/client";
 
 type BackendState =
   | { kind: "loading" }

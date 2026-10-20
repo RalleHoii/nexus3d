@@ -2,7 +2,8 @@
 
 from fastapi import APIRouter
 
-from nexus3d.api.v1 import health
+from nexus3d.api.v1 import health, inventory
 
 router = APIRouter(prefix="/api/v1")
 router.include_router(health.router)
+router.include_router(inventory.router)

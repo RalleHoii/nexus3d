@@ -6,8 +6,11 @@ license = "Apache-2.0"
 authors = [{ name = "Nexus3d contributors" }]
 requires-python = ">=3.13"
 dependencies = [
+    "alembic>=1.20.0",
     "fastapi>=0.154.0",
     "pydantic-settings>=2.16.1",
+    "pyyaml>=6.0.3",
+    "sqlalchemy>=2.1.5",
     "uvicorn[standard]>=0.54.0",
 ]
 
@@ -25,6 +28,7 @@ dev = [
     "mypy>=2.4.0",
     "pytest>=9.1.1",
     "ruff>=0.17.1",
+    "types-pyyaml>=6.0.12.20260906",
 ]
 
 [tool.ruff]
@@ -63,10 +67,22 @@ source_modules = ["nexus3d.llm"]
 forbidden_modules = ["nexus3d.connectors", "nexus3d.tools", "nexus3d.diagnosis"]
 
 [[tool.importlinter.contracts]]
-name = "Connectors are leaves"
+name = "The domain vocabulary depends on nothing else in Nexus3d"
+type = "forbidden"
+source_modules = ["nexus3d.domain"]
+forbidden_modules = [
+    "nexus3d.api", "nexus3d.connectors", "nexus3d.db", "nexus3d.diagnosis", "nexus3d.inventory",
+    "nexus3d.llm", "nexus3d.main", "nexus3d.settings", "nexus3d.sources", "nexus3d.tools",
+]
+
+[[tool.importlinter.contracts]]
+name = "Connectors depend only on the domain vocabulary"
 type = "forbidden"
 source_modules = ["nexus3d.connectors"]
-forbidden_modules = ["nexus3d.api", "nexus3d.diagnosis", "nexus3d.tools", "nexus3d.llm", "nexus3d.inventory"]
+forbidden_modules = [
+    "nexus3d.api", "nexus3d.db", "nexus3d.diagnosis", "nexus3d.inventory", "nexus3d.llm",
+    "nexus3d.main", "nexus3d.settings", "nexus3d.sources", "nexus3d.tools",
+]
 
 [[tool.importlinter.contracts]]
 name = "The HTTP API never calls connectors directly"

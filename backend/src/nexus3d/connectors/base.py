@@ -1,0 +1,72 @@
+"""Connector interface.
+
+Connectors are read-only by construction: the interface has no write operations.
+They report what they can do through ``capabilities``; anything not listed is
+unsupported and must be shown as such.
+"""
+
+from abc import ABC, abstractmethod
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import ClassVar
+
+from nexus3d.domain import AttributeValue, Capability, RelationType, ResourceType, Status
+
+
+class CapabilityNotSupportedError(Exception):
+    def __init__(self, kind: str, capability: Capability) -> None:
+        super().__init__(f"Connector {kind!r} does not support {capability.value!r}")
+        self.kind = kind
+        self.capability = capability
+
+
+@dataclass(frozen=True, slots=True)
+class ResourceRecord:
+    external_id: str
+    type: ResourceType
+    name: str
+    zone: str | None = None
+    attributes: Mapping[str, AttributeValue] = field(default_factory=dict)
+    """Non-secret descriptive metadata only (never credentials or env vars)."""
+
+
+@dataclass(frozen=True, slots=True)
+class RelationRecord:
+    from_external_id: str
+    to_external_id: str
+    type: RelationType
+
+
+@dataclass(frozen=True, slots=True)
+class InventorySnapshot:
+    resources: Sequence[ResourceRecord]
+    relations: Sequence[RelationRecord]
+
+
+@dataclass(frozen=True, slots=True)
+class StatusObservation:
+    external_id: str
+    signal: str
+    """What was observed, e.g. ``availability`` or ``backup``."""
+    status: Status
+    observed_at: datetime
+    """When the source observed this (timezone-aware UTC), not when we fetched it."""
+    ttl_seconds: int
+    """After this long without a fresh observation the status counts as unknown."""
+    detail: str | None = None
+
+
+class Connector(ABC):
+    kind: ClassVar[str]
+    capabilities: ClassVar[frozenset[Capability]]
+
+    async def sync_resources(self) -> InventorySnapshot:
+        raise CapabilityNotSupportedError(self.kind, Capability.SYNC_RESOURCES)
+
+    async def get_status(self) -> Sequence[StatusObservation]:
+        raise CapabilityNotSupportedError(self.kind, Capability.GET_STATUS)
+
+    @abstractmethod
+    async def close(self) -> None:
+        """Release connections. Called on shutdown."""

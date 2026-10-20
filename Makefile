@@ -1,4 +1,4 @@
-.PHONY: setup dev dev-backend dev-web check check-backend check-web secrets
+.PHONY: setup dev dev-backend dev-web check check-backend check-web check-api api-types secrets
 
 GITLEAKS_VERSION := 8.30.1
 
@@ -15,13 +15,22 @@ dev-backend:
 dev-web:
 	cd web && pnpm dev
 
-check: check-backend check-web
+check: check-backend check-web check-api
 
 check-backend:
 	cd backend && uv run ruff format --check . && uv run ruff check . && uv run mypy && uv run lint-imports && uv run pytest
 
 check-web:
 	cd web && pnpm lint && pnpm typecheck && pnpm test && pnpm build
+
+# Regenerate the OpenAPI document and the TypeScript types derived from it.
+api-types:
+	cd backend && uv run python -m nexus3d.openapi > openapi.json
+	cd web && pnpm gen:api
+
+# Fails if the committed contract or types are out of date.
+check-api: api-types
+	git diff --exit-code -- backend/openapi.json web/src/api/schema.ts
 
 # Requires the gitleaks binary on PATH (version $(GITLEAKS_VERSION) in CI).
 secrets:

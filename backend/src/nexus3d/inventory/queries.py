@@ -1,0 +1,199 @@
+"""Inventory queries. Statuses are evaluated against ``now`` at read time."""
+
+import uuid
+from collections import defaultdict
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime
+
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session
+
+from nexus3d.domain import Capability, ResourceType, Status
+from nexus3d.inventory.models import RelationRow, ResourceRow, SourceRow, StatusSampleRow
+from nexus3d.inventory.status import evaluate_signal, overall_status
+from nexus3d.inventory.views import (
+    RelationView,
+    ResourceDetailView,
+    ResourceView,
+    SignalView,
+    SourceView,
+    TopologyView,
+)
+
+TOPOLOGY_LIMIT = 5000
+
+
+@dataclass(frozen=True, slots=True)
+class Page[T]:
+    items: list[T]
+    next_cursor: str | None
+
+
+def list_sources(
+    session: Session, capabilities: dict[str, frozenset[Capability]]
+) -> list[SourceView]:
+    rows = session.scalars(select(SourceRow).order_by(SourceRow.name))
+    return [
+        SourceView(
+            id=row.id,
+            name=row.name,
+            kind=row.kind,
+            capabilities=sorted(capabilities.get(row.name, frozenset())),
+            last_sync_at=row.last_sync_at,
+            last_sync_error=row.last_sync_error,
+        )
+        for row in rows
+    ]
+
+
+def _signals(
+    session: Session, resource_ids: Sequence[uuid.UUID], now: datetime
+) -> dict[uuid.UUID, list[SignalView]]:
+    result: dict[uuid.UUID, list[SignalView]] = defaultdict(list)
+    if not resource_ids:
+        return result
+    samples = session.scalars(
+        select(StatusSampleRow)
+        .where(StatusSampleRow.resource_id.in_(resource_ids))
+        .order_by(StatusSampleRow.signal)
+    )
+    for s in samples:
+        effective = evaluate_signal(s.status, s.observed_at, s.ttl_seconds, now)
+        result[s.resource_id].append(
+            SignalView(
+                signal=s.signal,
+                status=effective.status,
+                reported_status=effective.reported_status,
+                stale=effective.stale,
+                observed_at=s.observed_at,
+                collected_at=s.collected_at,
+                ttl_seconds=s.ttl_seconds,
+                detail=s.detail,
+            )
+        )
+    return result
+
+
+def _resource_view(row: ResourceRow, signals: list[SignalView]) -> ResourceView:
+    return ResourceView(
+        id=row.id,
+        source_id=row.source_id,
+        external_id=row.external_id,
+        type=row.type,
+        name=row.name,
+        zone=row.zone,
+        attributes=row.attributes,
+        status=overall_status(s.status for s in signals),
+        stale=any(s.stale for s in signals),
+        last_seen_at=row.last_seen_at,
+    )
+
+
+def _relation_view(row: RelationRow) -> RelationView:
+    return RelationView(
+        id=row.id, type=row.type, origin=row.origin, from_id=row.from_id, to_id=row.to_id
+    )
+
+
+def list_resources(
+    session: Session,
+    now: datetime,
+    *,
+    types: Sequence[ResourceType] = (),
+    statuses: Sequence[Status] = (),
+    zone: str | None = None,
+    cursor: uuid.UUID | None = None,
+    limit: int = 100,
+) -> Page[ResourceView]:
+    """Resources ordered by id. Status is computed per row, so it is filtered in memory."""
+    query = select(ResourceRow).where(ResourceRow.removed_at.is_(None)).order_by(ResourceRow.id)
+    if types:
+        query = query.where(ResourceRow.type.in_(types))
+    if zone is not None:
+        query = query.where(ResourceRow.zone == zone)
+    if cursor is not None:
+        query = query.where(ResourceRow.id > cursor)
+
+    items: list[ResourceView] = []
+    has_more = False
+    batch_size = max(limit, 200)
+    offset = 0
+    while not has_more:
+        rows = list(session.scalars(query.offset(offset).limit(batch_size)))
+        if not rows:
+            break
+        offset += len(rows)
+        signals = _signals(session, [r.id for r in rows], now)
+        for row in rows:
+            view = _resource_view(row, signals.get(row.id, []))
+            if statuses and view.status not in statuses:
+                continue
+            if len(items) == limit:
+                has_more = True
+                break
+            items.append(view)
+    next_cursor = str(items[-1].id) if has_more and items else None
+    return Page(items=items, next_cursor=next_cursor)
+
+
+def get_resource(
+    session: Session, resource_id: uuid.UUID, now: datetime
+) -> ResourceDetailView | None:
+    row = session.get(ResourceRow, resource_id)
+    if row is None or row.removed_at is not None:
+        return None
+    signals = _signals(session, [row.id], now).get(row.id, [])
+    relations = list(
+        session.scalars(
+            select(RelationRow)
+            .where(or_(RelationRow.from_id == row.id, RelationRow.to_id == row.id))
+            .order_by(RelationRow.id)
+        )
+    )
+    base = _resource_view(row, signals)
+    return ResourceDetailView(
+        **base.model_dump(),
+        signals=signals,
+        relations_out=[_relation_view(r) for r in relations if r.from_id == row.id],
+        relations_in=[_relation_view(r) for r in relations if r.to_id == row.id],
+    )
+
+
+def list_relations(
+    session: Session, *, cursor: uuid.UUID | None = None, limit: int = 100
+) -> Page[RelationView]:
+    query = select(RelationRow).order_by(RelationRow.id).limit(limit + 1)
+    if cursor is not None:
+        query = query.where(RelationRow.id > cursor)
+    rows = list(session.scalars(query))
+    items = [_relation_view(r) for r in rows[:limit]]
+    next_cursor = str(items[-1].id) if len(rows) > limit else None
+    return Page(items=items, next_cursor=next_cursor)
+
+
+def get_topology(session: Session, now: datetime, limit: int = TOPOLOGY_LIMIT) -> TopologyView:
+    rows = list(
+        session.scalars(
+            select(ResourceRow)
+            .where(ResourceRow.removed_at.is_(None))
+            .order_by(ResourceRow.id)
+            .limit(limit + 1)
+        )
+    )
+    truncated = len(rows) > limit
+    rows = rows[:limit]
+    ids = [r.id for r in rows]
+    signals = _signals(session, ids, now)
+    id_set = set(ids)
+    relations = [
+        _relation_view(r)
+        for r in session.scalars(select(RelationRow).order_by(RelationRow.id))
+        if r.from_id in id_set and r.to_id in id_set
+    ]
+    return TopologyView(
+        generated_at=now,
+        resources=[_resource_view(r, signals.get(r.id, [])) for r in rows],
+        relations=relations,
+        truncated=truncated,
+    )

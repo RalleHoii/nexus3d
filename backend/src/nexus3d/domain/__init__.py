@@ -1,0 +1,64 @@
+"""Shared domain vocabulary.
+
+Pure types with no dependencies on other Nexus3d packages, so that every module,
+including connectors, can use the same terms.
+"""
+
+from enum import StrEnum
+
+AttributeValue = str | int | float | bool
+"""Allowed value types for descriptive resource attributes."""
+
+
+class ResourceType(StrEnum):
+    HOST = "host"
+    VM = "vm"
+    CONTAINER = "container"
+    SERVICE = "service"
+    WEBSITE = "website"
+    DATABASE = "database"
+    PROXY = "proxy"
+    NETWORK = "network"
+    DNS_RECORD = "dns_record"
+    CERTIFICATE = "certificate"
+
+
+class Status(StrEnum):
+    HEALTHY = "healthy"
+    DEGRADED = "degraded"
+    DOWN = "down"
+    UNKNOWN = "unknown"
+
+
+class RelationType(StrEnum):
+    """Typed edge ``from -> to``.
+
+    For every type except ``member_of``, ``from`` depends on ``to``: a failure of
+    ``to`` can affect ``from``.
+    """
+
+    DEPENDS_ON = "depends_on"
+    """Generic dependency."""
+    RUNS_ON = "runs_on"
+    """``from`` (workload) is hosted on ``to`` (host or VM)."""
+    ROUTES_TO = "routes_to"
+    """``from`` (proxy, DNS record, website) forwards traffic to ``to``."""
+    CONNECTS_TO = "connects_to"
+    """``from`` opens connections to ``to`` (e.g. an app to its database)."""
+    MEMBER_OF = "member_of"
+    """``from`` belongs to the group ``to`` (e.g. a network). Informational."""
+
+
+class RelationOrigin(StrEnum):
+    DISCOVERED = "discovered"
+    """Reported by a connector."""
+    DECLARED = "declared"
+    """Declared by the user in configuration."""
+
+
+class Capability(StrEnum):
+    SYNC_RESOURCES = "sync_resources"
+    GET_STATUS = "get_status"
+    DISCOVER_RELATIONS = "discover_relations"
+    QUERY_METRICS = "query_metrics"
+    QUERY_LOGS = "query_logs"

@@ -1,0 +1,69 @@
+"""Read models of the inventory, used as API response schemas."""
+
+import uuid
+from datetime import datetime
+
+from pydantic import BaseModel, Field
+
+from nexus3d.domain import (
+    AttributeValue,
+    Capability,
+    RelationOrigin,
+    RelationType,
+    ResourceType,
+    Status,
+)
+
+
+class SourceView(BaseModel):
+    id: uuid.UUID
+    name: str
+    kind: str
+    capabilities: list[Capability]
+    last_sync_at: datetime | None
+    last_sync_error: str | None
+
+
+class SignalView(BaseModel):
+    signal: str
+    status: Status = Field(description="Current status; `unknown` if the observation is stale.")
+    reported_status: Status = Field(description="What the source last reported.")
+    stale: bool
+    observed_at: datetime
+    collected_at: datetime
+    ttl_seconds: int
+    detail: str | None
+
+
+class ResourceView(BaseModel):
+    id: uuid.UUID
+    source_id: uuid.UUID
+    external_id: str
+    type: ResourceType
+    name: str
+    zone: str | None
+    attributes: dict[str, AttributeValue]
+    status: Status = Field(description="Worst current status over all signals.")
+    stale: bool = Field(description="True if any signal is stale.")
+    last_seen_at: datetime
+
+
+class RelationView(BaseModel):
+    id: uuid.UUID
+    type: RelationType
+    origin: RelationOrigin
+    from_id: uuid.UUID
+    to_id: uuid.UUID
+
+
+class ResourceDetailView(ResourceView):
+    signals: list[SignalView]
+    relations_out: list[RelationView] = Field(description="Relations where this is `from`.")
+    relations_in: list[RelationView] = Field(description="Relations where this is `to`.")
+
+
+class TopologyView(BaseModel):
+    generated_at: datetime
+    resources: list[ResourceView]
+    relations: list[RelationView]
+    truncated: bool = Field(description="True if the inventory exceeded the topology limit.")

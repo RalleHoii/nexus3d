@@ -1,0 +1,218 @@
+# Demo scenario: a typical self-hoster with two VPS and a home server, joined by
+# a WireGuard mesh. Fictional data only: IPs from RFC 5737, domains under .example.
+name: demo
+description: Two VPS and a home server running a small shop, a status page and a private cloud.
+
+resources:
+  # --- Zone: edge-vps (public entry point) ---------------------------------
+  - id: edge-vps
+    type: host
+    name: edge-vps
+    zone: edge-vps
+    attributes: { address: 203.0.113.10, os: Debian 13, provider: example-cloud }
+    signals: { availability: { status: healthy } }
+  - id: traefik
+    type: proxy
+    name: traefik
+    zone: edge-vps
+    attributes: { image: "traefik:v3", ports: "80,443" }
+    signals: { availability: { status: healthy } }
+  - id: status-page
+    type: container
+    name: status-page
+    zone: edge-vps
+    attributes: { image: "status-page:2.4" }
+    signals: { availability: { status: healthy } }
+  - id: dns-shop
+    type: dns_record
+    name: shop.example
+    zone: edge-vps
+    attributes: { record: A, value: 203.0.113.10 }
+    signals: { resolution: { status: healthy } }
+  - id: dns-status
+    type: dns_record
+    name: status.example
+    zone: edge-vps
+    attributes: { record: A, value: 203.0.113.10 }
+    signals: { resolution: { status: healthy } }
+  - id: cert-shop
+    type: certificate
+    name: shop.example certificate
+    zone: edge-vps
+    attributes: { issuer: Example CA, expires_in_days: 61 }
+    signals: { validity: { status: healthy } }
+  - id: site-shop
+    type: website
+    name: shop.example
+    zone: edge-vps
+    attributes: { url: "https://shop.example" }
+    signals: { http: { status: healthy, detail: "HTTP 200 in 182 ms" } }
+  - id: site-status
+    type: website
+    name: status.example
+    zone: edge-vps
+    attributes: { url: "https://status.example" }
+    signals: { http: { status: healthy, detail: "HTTP 200 in 95 ms" } }
+
+  # --- Zone: app-vps (application workloads) -------------------------------
+  - id: app-vps
+    type: host
+    name: app-vps
+    zone: app-vps
+    attributes: { address: 198.51.100.20, os: Ubuntu 24.04, provider: example-cloud }
+    signals: { availability: { status: healthy } }
+  - id: app-net
+    type: network
+    name: shop_default
+    zone: app-vps
+    attributes: { driver: bridge, subnet: 198.51.100.128/25 }
+    # No signals on purpose: without data the status is unknown, never assumed healthy.
+  - id: shop-frontend
+    type: container
+    name: shop-frontend
+    zone: app-vps
+    attributes: { image: "shop-frontend:1.8.2" }
+    signals: { availability: { status: healthy } }
+  - id: shop-api
+    type: service
+    name: shop-api
+    zone: app-vps
+    attributes: { image: "shop-api:1.8.2", port: 8080 }
+    signals: { availability: { status: healthy }, latency: { status: healthy, detail: "p95 140 ms" } }
+  - id: shop-worker
+    type: container
+    name: shop-worker
+    zone: app-vps
+    attributes: { image: "shop-worker:1.8.2" }
+    signals: { availability: { status: healthy } }
+  - id: redis
+    type: database
+    name: redis
+    zone: app-vps
+    attributes: { image: "redis:8", engine: redis }
+    signals: { availability: { status: healthy } }
+
+  # --- Zone: homeserver (private services and data) ------------------------
+  - id: homeserver
+    type: host
+    name: homeserver
+    zone: homeserver
+    attributes: { address: 192.0.2.30, os: Debian 13 }
+    signals: { availability: { status: healthy } }
+  - id: nas
+    type: host
+    name: nas
+    zone: homeserver
+    attributes: { address: 192.0.2.40, role: storage }
+    signals: { availability: { status: healthy } }
+  - id: caddy
+    type: proxy
+    name: caddy
+    zone: homeserver
+    attributes: { image: "caddy:2" }
+    signals: { availability: { status: healthy } }
+  - id: postgres
+    type: database
+    name: postgres
+    zone: homeserver
+    attributes: { image: "postgres:17", engine: postgresql }
+    signals: { availability: { status: healthy }, connections: { status: healthy, detail: "42 of 200" } }
+  - id: nextcloud
+    type: container
+    name: nextcloud
+    zone: homeserver
+    attributes: { image: "nextcloud:31" }
+    signals: { availability: { status: healthy } }
+  - id: backup
+    type: container
+    name: backup
+    zone: homeserver
+    attributes: { image: "restic-backup:0.17" }
+    signals:
+      availability: { status: healthy }
+      backup: { status: degraded, detail: "Last successful backup 26 hours ago (expected every 24 h)" }
+  - id: prometheus
+    type: service
+    name: prometheus
+    zone: homeserver
+    attributes: { image: "prometheus:v3" }
+    signals: { availability: { status: healthy } }
+  - id: grafana
+    type: service
+    name: grafana
+    zone: homeserver
+    attributes: { image: "grafana:12" }
+    # Last report is older than its TTL: must be served as unknown/stale.
+    signals: { availability: { status: healthy, age_seconds: 900 } }
+  - id: dns-cloud
+    type: dns_record
+    name: cloud.example
+    zone: homeserver
+    attributes: { record: CNAME, value: home.example }
+    signals: { resolution: { status: healthy } }
+  - id: site-cloud
+    type: website
+    name: cloud.example
+    zone: homeserver
+    attributes: { url: "https://cloud.example" }
+    signals: { http: { status: healthy, detail: "HTTP 200 in 240 ms" } }
+
+  # --- Cross-zone ----------------------------------------------------------
+  - id: wg-mesh
+    type: network
+    name: wg-mesh
+    attributes: { driver: wireguard, subnet: 203.0.113.192/26 }
+    signals: { tunnel: { status: healthy, detail: "3 of 3 peers connected" } }
+
+relations:
+  # Hosting
+  - { from: traefik, to: edge-vps, type: runs_on }
+  - { from: status-page, to: edge-vps, type: runs_on }
+  - { from: shop-frontend, to: app-vps, type: runs_on }
+  - { from: shop-api, to: app-vps, type: runs_on }
+  - { from: shop-worker, to: app-vps, type: runs_on }
+  - { from: redis, to: app-vps, type: runs_on }
+  - { from: caddy, to: homeserver, type: runs_on }
+  - { from: postgres, to: homeserver, type: runs_on }
+  - { from: nextcloud, to: homeserver, type: runs_on }
+  - { from: backup, to: homeserver, type: runs_on }
+  - { from: prometheus, to: homeserver, type: runs_on }
+  - { from: grafana, to: homeserver, type: runs_on }
+  # Traffic: public shop
+  - { from: site-shop, to: dns-shop, type: depends_on }
+  - { from: site-shop, to: cert-shop, type: depends_on }
+  - { from: dns-shop, to: edge-vps, type: routes_to }
+  - { from: site-shop, to: traefik, type: routes_to }
+  - { from: traefik, to: shop-frontend, type: routes_to }
+  - { from: shop-frontend, to: shop-api, type: connects_to }
+  - { from: shop-api, to: redis, type: connects_to }
+  - { from: shop-api, to: postgres, type: connects_to }
+  - { from: shop-worker, to: redis, type: connects_to }
+  - { from: shop-worker, to: postgres, type: connects_to }
+  # Traffic: status page
+  - { from: site-status, to: dns-status, type: depends_on }
+  - { from: dns-status, to: edge-vps, type: routes_to }
+  - { from: site-status, to: traefik, type: routes_to }
+  - { from: traefik, to: status-page, type: routes_to }
+  # Traffic: private cloud
+  - { from: site-cloud, to: dns-cloud, type: depends_on }
+  - { from: dns-cloud, to: homeserver, type: routes_to }
+  - { from: site-cloud, to: caddy, type: routes_to }
+  - { from: caddy, to: nextcloud, type: routes_to }
+  - { from: nextcloud, to: postgres, type: connects_to }
+  - { from: nextcloud, to: nas, type: depends_on }
+  # Operations
+  - { from: backup, to: postgres, type: connects_to }
+  - { from: backup, to: nas, type: depends_on }
+  - { from: grafana, to: prometheus, type: connects_to }
+  # Networks
+  - { from: shop-frontend, to: app-net, type: member_of }
+  - { from: shop-api, to: app-net, type: member_of }
+  - { from: shop-worker, to: app-net, type: member_of }
+  - { from: redis, to: app-net, type: member_of }
+  - { from: edge-vps, to: wg-mesh, type: member_of }
+  - { from: app-vps, to: wg-mesh, type: member_of }
+  - { from: homeserver, to: wg-mesh, type: member_of }
+  # Cross-zone links ride on the mesh
+  - { from: traefik, to: wg-mesh, type: depends_on }
+  - { from: shop-api, to: wg-mesh, type: depends_on }

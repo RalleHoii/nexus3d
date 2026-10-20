@@ -1,7 +1,6 @@
-export interface Health {
-  status: "ok";
-  version: string;
-}
+import type { components } from "./schema";
+
+export type Health = components["schemas"]["Health"];
 
 export async function fetchHealth(signal?: AbortSignal): Promise<Health> {
   const response = await fetch("/api/v1/health", { signal });

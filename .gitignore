@@ -22,7 +22,7 @@ dist/
 *.sqlite
 *.sqlite3
 *.db
-/data/
+data/
 
 # Editors and OS
 .idea/
