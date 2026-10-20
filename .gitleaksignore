@@ -1,0 +1,6 @@
+# Known false positives in history that cannot be rewritten (fake credentials in
+# redaction test fixtures, commit b9cf894). The fixtures are now assembled at
+# runtime; add nothing here except verified fakes, by exact fingerprint.
+b9cf8944c648a30fec970c18b235bcd32f6d7898:backend/tests/test_tools.py:generic-api-key:379
+b9cf8944c648a30fec970c18b235bcd32f6d7898:backend/tests/test_tools.py:aws-access-token:382
+b9cf8944c648a30fec970c18b235bcd32f6d7898:backend/tests/test_tools.py:jwt:384
