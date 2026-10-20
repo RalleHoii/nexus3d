@@ -401,7 +401,7 @@ _FAKE_API_KEY = "abcd" + "1234efgh"
         ("-----BEGIN RSA PRIVATE KEY-----\nMIIE\n-----END RSA PRIVATE KEY-----", "MIIE"),
         (f"token {_FAKE_JWT}", "eyJhbGci"),
         ("DB_PASSWORD=hunter2hunter2", "hunter2hunter2"),
-        ("access_token=abcdef123456", "abcdef123456"),
+        ("access_token=" + _FAKE_API_KEY, _FAKE_API_KEY),
         ("refresh_token: abc", "abc"),
         ('{"password": "hunter2"}', "hunter2"),
         ("{'client_secret': 'xyz789xyz'}", "xyz789xyz"),
