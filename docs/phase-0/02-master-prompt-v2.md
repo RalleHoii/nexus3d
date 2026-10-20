@@ -175,6 +175,7 @@ Regeln für die Adapter:
   - Zonen (Host/Netz) als Plattformen, Ebenen nach Rolle (Edge → Proxy → Service → Daten)
   - typisierte Glyphen, Kanten als Abhängigkeiten
   - deterministisches, stabiles Layout
+- **Designsystem** (ADR 0007): orientiert an der visuellen Sprache meiner Website. Tiefschwarz, warmes Weiss, Haarlinien, Mona Sans und IBM Plex Mono, ein einziger Markenakzent (Ember `#ff6a3d`) nur für Interaktion. Status hat eine eigene Palette. Keine persönlichen Inhalte (Name, Foto, Logo) im Repo.
 - **Status** wird immer redundant codiert: Farbe **und** Form/Icon (farbenblindtauglich).
 - **Incident:** Der betroffene Pfad wird hervorgehoben, der Rest abgedunkelt. Die Auswahl ist zwischen 3D, 2D und Detailpanel synchron.
 - Die 2D-Ansicht ist funktional vollständig: Barrierefreiheit, Geräte ohne WebGL, E2E-Tests.

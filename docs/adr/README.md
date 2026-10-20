@@ -12,3 +12,4 @@ To change a decision, add a new ADR that supersedes the old one.
 | [0004](0004-read-only-enforcement.md) | Read-only enforcement in layers | accepted |
 | [0005](0005-llm-providers.md) | User-selectable LLM providers | accepted |
 | [0006](0006-branching.md) | Two long-lived branches: `main` and `dev` | accepted |
+| [0007](0007-design-system.md) | Visual design system | accepted |
