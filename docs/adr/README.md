@@ -14,3 +14,4 @@ To change a decision, add a new ADR that supersedes the old one.
 | [0006](0006-branching.md) | Two long-lived branches: `main` and `dev` | accepted |
 | [0007](0007-design-system.md) | Visual design system | accepted |
 | [0008](0008-topology-rendering.md) | 3D topology rendering and performance budget | accepted |
+| [0009](0009-incidents-and-simulation.md) | Incident detection, timeline and fault simulation | accepted |

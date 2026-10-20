@@ -2,7 +2,15 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Resource, ResourceDetail, Source, Topology } from "../api/client";
+import type {
+  IncidentDetail,
+  Resource,
+  ResourceDetail,
+  Simulation,
+  Source,
+  TimelineEvent,
+  Topology,
+} from "../api/client";
 import { Console } from "./Console";
 
 function resource(id: string, name: string, overrides: Partial<Resource> = {}): Resource {
@@ -62,6 +70,61 @@ const apiDetail: ResourceDetail = {
   relations_in: [],
 };
 
+const statusEvent: TimelineEvent = {
+  id: "e2",
+  at: "2026-01-15T11:59:00Z",
+  kind: "status_changed",
+  resource_id: "2",
+  resource_name: "postgres",
+  incident_id: null,
+  from_status: "healthy",
+  to_status: "degraded",
+  detail: null,
+  simulated: true,
+};
+
+const openedEvent: TimelineEvent = {
+  ...statusEvent,
+  id: "e1",
+  kind: "incident_opened",
+  incident_id: "i1",
+  from_status: null,
+  detail: "postgres degraded · 1 affected",
+};
+
+const incident: IncidentDetail = {
+  id: "i1",
+  title: "postgres degraded · 1 affected",
+  state: "open",
+  severity: "degraded",
+  simulated: true,
+  opened_at: "2026-01-15T11:59:00Z",
+  updated_at: "2026-01-15T11:59:00Z",
+  resolved_at: null,
+  suspected_origin_id: "2",
+  member_count: 2,
+  members: [
+    {
+      resource_id: "2",
+      resource_name: "postgres",
+      role: "suspected_origin",
+      status: "degraded",
+      joined_at: "2026-01-15T11:59:00Z",
+    },
+    {
+      resource_id: "3",
+      resource_name: "grafana",
+      role: "affected",
+      status: "degraded",
+      joined_at: "2026-01-15T11:59:00Z",
+    },
+  ],
+  impacted_ids: ["1"],
+  events: [openedEvent],
+};
+
+let simulation: Simulation | null = null;
+
 function respond(body: unknown): Promise<Response> {
   return Promise.resolve(Response.json(body));
 }
@@ -70,12 +133,19 @@ let topology: Topology = baseTopology;
 
 beforeEach(() => {
   topology = baseTopology;
+  simulation = null;
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string) => {
       if (url === "/api/v1/topology") return respond(topology);
       if (url === "/api/v1/sources") return respond(sources);
       if (url === "/api/v1/resources/1") return respond(apiDetail);
+      if (url === "/api/v1/incidents?state=open") return respond([incident]);
+      if (url === "/api/v1/incidents/i1") return respond(incident);
+      if (url === "/api/v1/events?limit=100") {
+        return respond({ items: [statusEvent, openedEvent], next_cursor: null });
+      }
+      if (url === "/api/v1/simulation" && simulation) return respond(simulation);
       return Promise.resolve(new Response(null, { status: 404 }));
     }),
   );
@@ -188,5 +258,48 @@ describe("Console", () => {
     });
     expect(await screen.findByRole("button", { name: /shop-api/ })).toBeDefined();
     expect(details()).toBeNull();
+  });
+
+  it("lists open incidents and shows the incident with its origin and impact", async () => {
+    renderConsole();
+    const incidents = await screen.findByRole("region", { name: "Open incidents" });
+    fireEvent.click(await within(incidents).findByRole("button", { name: /postgres degraded/ }));
+
+    const panel = await screen.findByRole("complementary", { name: "Incident details" });
+    expect(await within(panel).findByText("suspected origin")).toBeDefined();
+    expect(within(panel).getByText(/Simulated incident/)).toBeDefined();
+    expect(within(panel).getByText("Possibly impacted (1)")).toBeDefined();
+    expect(within(panel).getByRole("button", { name: /shop-api/ })).toBeDefined();
+  });
+
+  it("shows the timeline and opens the incident of an event", async () => {
+    renderConsole();
+    const timeline = await screen.findByRole("region", { name: "Timeline" });
+
+    expect(await within(timeline).findByText("postgres: healthy → degraded")).toBeDefined();
+    fireEvent.click(within(timeline).getByRole("button", { name: /Incident opened/ }));
+    expect(await screen.findByRole("complementary", { name: "Incident details" })).toBeDefined();
+  });
+
+  it("announces an active simulation", async () => {
+    simulation = {
+      source: "demo",
+      faults: [
+        { name: "database-outage", title: "Database outage", description: "", active: true },
+      ],
+    };
+    renderConsole();
+
+    expect((await screen.findByText(/Simulation active: Database outage/)).textContent).toContain(
+      "no real infrastructure is affected",
+    );
+    expect(screen.getByRole("button", { name: "Simulate (1)" })).toBeDefined();
+  });
+
+  it("hides the simulation controls when the backend has simulation off", async () => {
+    renderConsole();
+    await screen.findByRole("list", { name: "Resources" });
+
+    expect(screen.queryByRole("button", { name: /Simulate/ })).toBeNull();
   });
 });

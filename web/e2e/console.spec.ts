@@ -51,6 +51,7 @@ const details = (page: Page) => page.getByRole("complementary", { name: "Resourc
 const list = (page: Page) => page.getByRole("list", { name: "Resources" });
 
 test.beforeEach(async ({ page }) => {
+  await page.request.delete("/api/v1/simulation/faults"); // start from the plain demo
   await page.goto("/");
   await expect(list(page).getByRole("button")).toHaveCount(25);
 });

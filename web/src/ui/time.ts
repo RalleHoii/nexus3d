@@ -18,6 +18,17 @@ export function timeAgo(iso: string, now: Date = new Date()): string {
   return relative.format(0, "second");
 }
 
+/** Local time of day, e.g. "14:03:27". `timeZone` defaults to the browser's. */
+export function timeOfDay(iso: string, timeZone?: string): string {
+  return new Date(iso).toLocaleTimeString(undefined, {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+    timeZone,
+  });
+}
+
 /** Absolute local time for tooltips, with the time zone spelled out. */
 export function localTime(iso: string): string {
   // timeStyle "long" includes the time zone; it cannot be combined with timeZoneName.

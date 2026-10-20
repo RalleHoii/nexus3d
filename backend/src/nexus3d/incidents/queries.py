@@ -97,11 +97,18 @@ def get_incident(session: Session, incident_id: uuid.UUID) -> IncidentDetailView
     members = _members(session, incident_id)
     names = _names(session, {m.resource_id for m in members})
     failing = {m.resource_id for m in members if m.status in FAILING}
-    impacted = (
-        sorted(blast_radius(load_graph(session), failing))
-        if row.state == IncidentState.OPEN
-        else []
-    )
+    impacted: list[uuid.UUID] = []
+    if row.state == IncidentState.OPEN:
+        # Only resources that are not failing themselves (they may be part of
+        # another incident) count as "possibly impacted".
+        failing_anywhere = set(
+            session.scalars(
+                select(ResourceRow.id).where(
+                    ResourceRow.last_status.in_(FAILING), ResourceRow.removed_at.is_(None)
+                )
+            )
+        )
+        impacted = sorted(blast_radius(load_graph(session), failing) - failing_anywhere)
     events = list(
         session.scalars(
             select(EventRow).where(EventRow.incident_id == incident_id).order_by(EventRow.id)

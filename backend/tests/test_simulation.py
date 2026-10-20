@@ -121,7 +121,11 @@ def test_earlier_failure_is_not_absorbed_by_a_later_one(
     # backup was degraded before the database failed, so it stays its own incident.
     _activate(client, clock, "database-outage")
 
-    titles = sorted(i["title"] for i in _open_incidents(client))
+    incidents = sorted(_open_incidents(client), key=lambda i: str(i["title"]))
 
-    assert titles[0] == "backup down"  # its own incident, now worse (pg_dump fails)
-    assert titles[1].startswith("postgres down")
+    assert incidents[0]["title"] == "backup down"  # its own incident, now worse (pg_dump fails)
+    assert incidents[1]["title"].startswith("postgres down")
+    # backup fails itself, so it is not listed as merely "impacted" by the database.
+    detail = client.get(f"/api/v1/incidents/{incidents[1]['id']}").json()
+    assert _resource_id(client, "backup") not in detail["impacted_ids"]
+    assert _resource_id(client, "caddy") in detail["impacted_ids"]

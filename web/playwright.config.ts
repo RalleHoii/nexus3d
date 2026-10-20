@@ -10,12 +10,14 @@ const database = join(tmpdir(), `nexus3d-e2e-${String(process.pid)}.db`);
 export default defineConfig({
   testDir: "e2e",
   fullyParallel: false,
+  workers: 1, // all tests share one backend and its simulation state
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
   reporter: [["list"], ["html", { open: "never" }]],
   use: {
     baseURL: `http://127.0.0.1:${String(WEB_PORT)}`,
     contextOptions: { reducedMotion: "reduce" },
+    locale: "en-US",
     trace: "retain-on-failure",
     viewport: { width: 1440, height: 860 },
   },

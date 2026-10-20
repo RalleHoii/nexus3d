@@ -1,4 +1,5 @@
 import { useSources } from "../api/queries";
+import { SimulationMenu } from "./Simulation";
 import { timeAgo } from "../ui/time";
 
 function Wordmark() {
@@ -67,6 +68,7 @@ export function Header({ view, onView, canRender3d }: {
           </button>
         ))}
       </div>
+      <SimulationMenu />
       <div className="ml-auto">
         <SourcesStatus />
       </div>

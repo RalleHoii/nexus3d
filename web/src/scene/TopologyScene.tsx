@@ -59,11 +59,12 @@ function Lines({ segments, color, opacity }: { segments: Segment[]; color: strin
   );
 }
 
-function Edges({ relations, layout, visibleIds, selectedId, palette }: {
+function Edges({ relations, layout, visibleIds, selectedId, focusIds, palette }: {
   relations: readonly Relation[];
   layout: Layout;
   visibleIds: ReadonlySet<string>;
   selectedId: string | null;
+  focusIds: ReadonlySet<string> | null;
   palette: Palette;
 }) {
   const groups = useMemo(() => {
@@ -74,16 +75,24 @@ function Edges({ relations, layout, visibleIds, selectedId, palette }: {
       const a = layout.positions.get(rel.from_id);
       const b = layout.positions.get(rel.to_id);
       if (!a || !b) continue;
-      if (selectedId !== null && (rel.from_id === selectedId || rel.to_id === selectedId)) {
+      const highlighted = focusIds
+        ? focusIds.has(rel.from_id) && focusIds.has(rel.to_id)
+        : selectedId !== null && (rel.from_id === selectedId || rel.to_id === selectedId);
+      if (highlighted) {
         highlight.push([a, b]);
-      } else if (visibleIds.has(rel.from_id) && visibleIds.has(rel.to_id) && selectedId === null) {
+      } else if (
+        visibleIds.has(rel.from_id) &&
+        visibleIds.has(rel.to_id) &&
+        selectedId === null &&
+        focusIds === null
+      ) {
         normal.push([a, b]);
       } else {
         dim.push([a, b]);
       }
     }
     return { normal, dim, highlight };
-  }, [relations, layout, visibleIds, selectedId]);
+  }, [relations, layout, visibleIds, selectedId, focusIds]);
 
   return (
     <>
@@ -291,17 +300,21 @@ export default function TopologyScene({
   onSelect,
   fitToken = 0,
   frameloop = "demand",
+  focusIds = null,
 }: {
   topology: Topology;
   visibleIds: ReadonlySet<string>;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   fitToken?: number;
+  /** Resources of a focused incident: everything else is dimmed, their edges highlighted. */
+  focusIds?: ReadonlySet<string> | null;
   /** "always" renders continuously (performance harness only). */
   frameloop?: "demand" | "always";
 }) {
   const palette = useMemo(() => readPalette(), []);
   const animate = useMemo(() => !prefersReducedMotion(), []);
+  const shownIds = focusIds ?? visibleIds;
   const layout = useMemo(() => computeLayout(topology.resources), [topology.resources]);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
@@ -337,12 +350,12 @@ export default function TopologyScene({
         y: labelY(p),
         z: p.z,
         centered: true,
-        dimmed: !visibleIds.has(r.id),
+        dimmed: !shownIds.has(r.id),
         content: <LabelChip resource={r} />,
       });
     }
     return result;
-  }, [layout, topology.resources, showAllLabels, focus, visibleIds]);
+  }, [layout, topology.resources, showAllLabels, focus, shownIds]);
 
   return (
     <div className="relative h-full w-full">
@@ -365,6 +378,7 @@ export default function TopologyScene({
           layout={layout}
           visibleIds={visibleIds}
           selectedId={selectedId}
+          focusIds={focusIds}
           palette={palette}
         />
         {topology.resources.map((r) => {
@@ -377,7 +391,7 @@ export default function TopologyScene({
               type={r.type}
               status={r.status}
               position={[p.x, NODE_Y, p.z]}
-              dimmed={!visibleIds.has(r.id)}
+              dimmed={!shownIds.has(r.id)}
               selected={r.id === selectedId}
               hovered={r.id === hoveredId}
               palette={palette}

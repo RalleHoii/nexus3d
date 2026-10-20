@@ -50,9 +50,26 @@ _Last updated: 2026-10-20_
 - Performance harness `/?perf=N` (dev only). The 300-resource target is not yet
   verified on a GPU (see ADR 0008).
 
-## Next milestone: M3 Incidents, timeline, failure simulation
+### M3 Incidents, timeline, failure simulation
 
-See `docs/phase-0/01-analyse-und-plan.md` §7.
+- Status changes become timeline events; failing resources are grouped into incidents
+  by transitive dependency and failure time, with a suspected origin (topology
+  heuristic, labelled as such) and the possibly impacted blast radius (ADR 0009).
+- Live updates via Server-Sent Events; the UI refreshes without reload (measured: the
+  incident appears about 0.3 s after starting a fault; criterion ≤ 3 s, E2E-tested).
+- Fault simulation for the demo mock only: five scenarios with ground-truth origin;
+  every scenario's suspected origin matches its ground truth (tested). Simulated data
+  is flagged and announced by a banner.
+- UI: open incidents list, incident panel (failing resources, suspected origin,
+  possibly impacted, events), 3D focus on the incident path, timeline with local times
+  (time zone tested), simulation menu.
+- Tests: 65 backend, 30 frontend, 11 end-to-end.
+
+## Next milestone: M4 Diagnosis without LLM, audit log, authentication
+
+See `docs/phase-0/01-analyse-und-plan.md` §7. Authentication was added to M4 (gap in the
+original plan): it must exist before real connectors and before the simulation and
+diagnosis endpoints are reachable from other machines.
 
 ## Open (maintainer)
 
@@ -74,6 +91,8 @@ See `docs/phase-0/01-analyse-und-plan.md` §7.
   hardware (`/?perf=300`, ADR 0008).
 - Labels in dense rows (e.g. five edge resources in one zone) can still overlap.
 - `THREE.Clock` deprecation warning comes from React Three Fiber internals.
+- Simulation endpoints change state and are unauthenticated until M4 (loopback only).
+- The incident panel lists incident events only, not the status changes of its members.
 
 ## Before the first public release (v0.1)
 

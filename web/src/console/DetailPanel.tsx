@@ -6,8 +6,9 @@ import { SHARED_ZONE } from "../topology/layout";
 import { RELATION_VERB, STATUS_LABEL, TYPE_LABEL } from "../topology/vocabulary";
 import { StatusIcon } from "../ui/StatusIcon";
 import { localTime, timeAgo } from "../ui/time";
+import { useEscape } from "../ui/useEscape";
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+export function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="border-t border-line px-4 py-3">
       <h3 className="mono-label mb-2 text-faint">{title}</h3>
@@ -62,17 +63,7 @@ export function DetailPanel({ resourceId, byId, onSelect, onClose }: {
   const focusHeading = useRef(false);
   const loaded = data?.id === resourceId;
 
-  // Escape closes the panel from anywhere except text inputs.
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.target instanceof HTMLInputElement) return;
-      onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [onClose]);
+  useEscape(onClose);
 
   // Following a relation link replaces the clicked button; move focus to the new
   // heading instead of losing it.
