@@ -247,3 +247,18 @@ Orientierung: ca. 6 Wochen bei substanzieller Wochenkapazität **[Annahme, häng
 
 ### Ausdrücklich nach v0.1
 Prometheus/Loki-Connector, Kubernetes, Proxmox, OIDC/RBAC, Postgres-Support, Plugin-Loader für externe Connectoren, i18n (de/en), Mehrinstanzbetrieb, kontrollierter Änderungsmodus (separates Sicherheitsdesign, eigenes Threat Model).
+
+---
+
+## 8. Entscheidungen vom 2026-10-20
+
+| # | Frage | Entscheidung | Folge |
+|---|---|---|---|
+| 1 | Lizenz | **Apache-2.0** | DCO statt CLA (keine kommerzielle Dual-Lizenz geplant). |
+| 2 | Infrastruktur | **Für beliebige Systeme**, nicht nur die eigene | Generisches Connector-Interface mit Multi-Source ab M1. Docker-Connector mit mehreren Hosts. Nach v0.1 in dieser Reihenfolge: Prometheus, Proxmox, Kubernetes. |
+| 3 | KI-Anbieter | **Vom Benutzer wählbar** | `none` (Default), `anthropic` (empfohlen, offizielles SDK, Modell konfigurierbar), `openai-compatible` (lokal: Ollama, LM Studio, vLLM). Ohne LLM gibt es einen deterministischen Bericht. |
+| 4 | Name | **Nexus3d** | «ORACLE» entfällt. Der Agent heisst im Code `diagnosis`, in der UI «Investigate». |
+| 5 | Zielgruppe | **Self-Hoster mit mehreren Systemen (VPS u. a.)** | Mehrere Hosts sind Pflicht. Weil VPS im Internet hängen, sind Auth und sichere Defaults (Bind `127.0.0.1`, Doku für Reverse Proxy und privates Netz) besonders wichtig. |
+| 6 | Arbeitsweise | **Solo, Vibe Coding** | Qualität über automatisierte Gates, unabhängiges Review per Subagent und Abnahme über Screenshots und Demos. Für Kontinuität zwischen Sessions sorgen `docs/STATUS.md` und `AGENTS.md`. |
+| 7 | Sichtbarkeit | **Bis v0.1 privat** | Umstellen muss der Repo-Owner in den GitHub-Einstellungen (dafür habe ich kein Werkzeug). Hinweis: Auf GitHub Free sind Branch-Protection-Regeln für private Repos nicht verfügbar, und Actions-Minuten sind begrenzt. Deshalb bleibt die CI schlank, und `main` ist bis zur Veröffentlichung nur per Konvention geschützt. |
+| 8 | Branches | **Nur `main` (freigegeben) und `dev` (Arbeit)** | Merge `dev` → `main` nur nach Freigabe, als Fast-Forward. Subagenten nur für Review, Recherche und parallele Arbeit in lokalen Worktrees (Master-Prompt §11a). |
