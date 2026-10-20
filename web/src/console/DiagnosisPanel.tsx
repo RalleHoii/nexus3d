@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 
 import type { Evidence, Report, Resource } from "../api/client";
 import { useCancelDiagnosis, useDiagnosis } from "../api/queries";
@@ -45,8 +45,8 @@ function EvidenceChips({ ids, byId, onOpen }: {
 function List({ items }: { items: readonly string[] }) {
   return (
     <ul className="list-disc space-y-1 pl-4 text-sm text-muted marker:text-faint">
-      {items.map((item) => (
-        <li key={item}>{item}</li>
+      {items.map((item, i) => (
+        <li key={i}>{item}</li>
       ))}
     </ul>
   );
@@ -61,7 +61,11 @@ export function DiagnosisPanel({ runId, byId, onSelectResource, onClose }: {
   const { data: run, isError } = useDiagnosis(runId);
   const cancel = useCancelDiagnosis();
   const [open, setOpen] = useState<Evidence | null>(null);
-  useEscape(onClose);
+  const closeEvidence = useCallback(() => {
+    setOpen(null);
+  }, []);
+  // While evidence is shown, Escape closes only the evidence, wherever the focus is.
+  useEscape(open ? closeEvidence : onClose);
 
   const evidence = new Map((run?.evidence ?? []).map((e) => [e.id, e]));
   const active = run?.state === "queued" || run?.state === "running";
@@ -227,12 +231,7 @@ export function DiagnosisPanel({ runId, byId, onSelectResource, onClose }: {
         </>
       )}
       {open && (
-        <EvidenceDialog
-          evidence={open}
-          onClose={() => {
-            setOpen(null);
-          }}
-        />
+        <EvidenceDialog evidence={open} onClose={closeEvidence} />
       )}
     </aside>
   );

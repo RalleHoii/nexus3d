@@ -19,6 +19,8 @@ export function EvidenceDialog({ evidence, onClose }: { evidence: Evidence; onCl
     <div
       role="dialog"
       aria-modal="true"
+      // Clicks on text inside keep the focus in the dialog, so Tab stays trapped.
+      tabIndex={-1}
       aria-label={`Evidence ${evidence.tool}`}
       className="fixed inset-0 z-50 grid place-items-center bg-bg/70 p-6"
       onKeyDown={(event) => {

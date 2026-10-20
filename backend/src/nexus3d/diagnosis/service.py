@@ -19,6 +19,7 @@ from nexus3d.diagnosis.workflow import (
     Target,
     build_scope,
     investigate,
+    mentions_simulated,
     resolve_target,
 )
 from nexus3d.domain import AuditAction, AuditOutcome, RunState, TargetKind
@@ -76,6 +77,7 @@ class DiagnosisService:
         self._slots = asyncio.Semaphore(concurrency)
         self._tasks: dict[uuid.UUID, asyncio.Task[None]] = {}
         self._cancel: set[uuid.UUID] = set()
+        self._reserved = 0
 
     def recover(self) -> int:
         """Runs left active by a previous process can never finish: mark them failed."""
@@ -90,9 +92,15 @@ class DiagnosisService:
             return len(rows)
 
     async def start(self, kind: TargetKind, target_id: uuid.UUID, actor: str) -> RunView | None:
-        if len(self._tasks) >= MAX_ACTIVE_RUNS:
+        # Check and reserve without awaiting in between, so concurrent requests cannot
+        # all pass the check.
+        if len(self._tasks) + self._reserved >= MAX_ACTIVE_RUNS:
             raise TooManyRunsError
-        created = await asyncio.to_thread(self._create, kind, target_id, actor)
+        self._reserved += 1
+        try:
+            created = await asyncio.to_thread(self._create, kind, target_id, actor)
+        finally:
+            self._reserved -= 1
         if created is None:
             return None
         view, target = created
@@ -130,7 +138,14 @@ class DiagnosisService:
             )
             return _view(row), target
 
-    def cancel(self, run_id: uuid.UUID, actor: str) -> RunView | None:
+    async def cancel(self, run_id: uuid.UUID, actor: str) -> RunView | None:
+        view = await asyncio.to_thread(self._request_cancel, run_id, actor)
+        task = self._tasks.get(run_id)
+        if view is not None and view.state is RunState.QUEUED and task is not None:
+            task.cancel()  # still waiting for a slot: nothing to finish cleanly
+        return view
+
+    def _request_cancel(self, run_id: uuid.UUID, actor: str) -> RunView | None:
         with transaction(self._factory) as session:
             row = session.get(DiagnosisRunRow, run_id)
             if row is None:
@@ -166,53 +181,96 @@ class DiagnosisService:
                     setattr(row, key, value)
 
     async def _execute(self, run_id: uuid.UUID, target: Target, actor: str) -> None:
-        async with self._slots:
-            scope_ids = await asyncio.to_thread(self._scope, target)
-            self._set(run_id, state=RunState.RUNNING, started_at=self._clock.now())
-            scope = RunScope(
-                run_id=run_id,
-                actor=actor,
-                resource_ids=scope_ids,
-                max_calls=self._max_calls,
-                deadline=time.monotonic() + self._max_seconds,
-            )
-            inv = Investigation(self._registry, scope, cancelled=lambda: run_id in self._cancel)
-            state, failure, report = RunState.SUCCEEDED, None, None
-            try:
-                draft = await investigate(inv, self._factory, target)
-                report = validate_report(draft, {c.evidence.id for c, _ in inv.calls if c.evidence})
-            except Cancelled:
-                state, failure = RunState.CANCELLED, None
-            except Exception:
-                log.exception("diagnosis run %s failed", run_id)
-                state, failure = RunState.FAILED, "internal_error"
-            finally:
-                self._cancel.discard(run_id)
-            simulated = bool(report and any("simulation" in u for u in report.uncertainties))
-            with transaction(self._factory) as session:
-                row = session.get(DiagnosisRunRow, run_id)
-                if row is None:
-                    return
-                row.state = state
-                row.failure = failure
-                row.finished_at = self._clock.now()
-                row.tool_calls = scope.calls
-                row.simulated = simulated
-                if report is not None:
-                    row.report = report.model_dump(mode="json")
-                    row.verdict = report.verdict
-                record(
-                    session,
-                    at=self._clock.now(),
-                    actor="system",
-                    action=AuditAction.DIAGNOSIS_FINISHED,
-                    outcome=AuditOutcome.SUCCESS
-                    if state is RunState.SUCCEEDED
-                    else AuditOutcome.FAILED,
-                    detail=f"{state.value}"
-                    + (f", verdict {report.verdict.value}" if report else ""),
-                    run_id=run_id,
+        state: RunState = RunState.FAILED
+        failure: str | None = "internal_error"
+        report: Report | None = None
+        inv: Investigation | None = None
+        scope: RunScope | None = None
+        try:
+            async with self._slots:
+                if run_id in self._cancel:
+                    raise Cancelled
+                scope_ids = await asyncio.to_thread(self._scope, target)
+                await asyncio.to_thread(
+                    self._set, run_id, state=RunState.RUNNING, started_at=self._clock.now()
                 )
+                scope = RunScope(
+                    run_id=run_id,
+                    actor=actor,
+                    resource_ids=scope_ids,
+                    max_calls=self._max_calls,
+                    deadline=time.monotonic() + self._max_seconds,
+                )
+                inv = Investigation(self._registry, scope, cancelled=lambda: run_id in self._cancel)
+                draft = await investigate(inv, self._factory, target)
+                if run_id in self._cancel:
+                    raise Cancelled
+                evidence_ids = {c.evidence.id for c, _ in inv.calls if c.evidence}
+                report = validate_report(draft, evidence_ids)
+                state, failure = RunState.SUCCEEDED, None
+        except Cancelled:
+            state, failure = RunState.CANCELLED, None
+        except asyncio.CancelledError:
+            if run_id not in self._cancel:
+                state, failure = RunState.FAILED, "interrupted"  # shutting down
+                raise
+            state, failure = RunState.CANCELLED, None
+        except Exception:
+            log.exception("diagnosis run %s failed", run_id)
+        finally:
+            self._cancel.discard(run_id)
+            simulated = inv is not None and any(
+                c.evidence is not None and mentions_simulated(c.evidence.content)
+                for c, _ in inv.calls
+            )
+            try:
+                # Shielded: the end state is written even while the task is cancelled.
+                await asyncio.shield(
+                    asyncio.to_thread(
+                        self._finish,
+                        run_id,
+                        state,
+                        failure,
+                        report,
+                        scope.calls if scope else 0,
+                        simulated,
+                    )
+                )
+            except Exception:
+                log.exception("could not record the end of diagnosis run %s", run_id)
+
+    def _finish(
+        self,
+        run_id: uuid.UUID,
+        state: RunState,
+        failure: str | None,
+        report: Report | None,
+        tool_calls: int,
+        simulated: bool,
+    ) -> None:
+        with transaction(self._factory) as session:
+            row = session.get(DiagnosisRunRow, run_id)
+            if row is None:
+                return
+            row.state = state
+            row.failure = failure
+            row.finished_at = self._clock.now()
+            row.tool_calls = tool_calls
+            row.simulated = simulated
+            if report is not None:
+                row.report = report.model_dump(mode="json")
+                row.verdict = report.verdict
+            record(
+                session,
+                at=self._clock.now(),
+                actor="system",
+                action=AuditAction.DIAGNOSIS_FINISHED,
+                outcome=AuditOutcome.SUCCESS
+                if state is RunState.SUCCEEDED
+                else AuditOutcome.FAILED,
+                detail=state.value + (f", verdict {report.verdict.value}" if report else ""),
+                run_id=run_id,
+            )
 
     def _scope(self, target: Target) -> frozenset[uuid.UUID]:
         with self._factory() as session:

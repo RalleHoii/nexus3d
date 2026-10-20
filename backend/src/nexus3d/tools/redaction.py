@@ -17,11 +17,14 @@ _PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"(?<=://)[^/\s:@]+:[^/\s@]+(?=@)"), REDACTED),
     # Authorization headers / bearer tokens.
     (re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}"), r"\1 " + REDACTED),
-    # key=value or key: value for well-known secret names.
+    # key=value, key: value and "key": "value" for names that contain a secret word,
+    # also with prefixes and suffixes (DB_PASSWORD, access_token, x-api-key).
     (
         re.compile(
-            r"(?i)\b(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|"
-            r"client[_-]?secret|private[_-]?key|authorization)\b(\s*[:=]\s*)(\"[^\"]*\"|'[^']*'|\S+)"
+            r"(?i)(?<![A-Za-z0-9])([A-Za-z0-9_.-]{0,40}?"
+            r"(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|"
+            r"authorization|credentials?)"
+            r"[A-Za-z0-9_.-]{0,40}[\"']?)(\s*[:=]\s*)(\"[^\"]*\"|'[^']*'|[^\s,;}]+)"
         ),
         r"\1\2" + REDACTED,
     ),

@@ -60,8 +60,8 @@ def get_diagnosis(run_id: uuid.UUID, context: ContextDep) -> RunDetailView:
 
 
 @router.post("/{run_id}/cancel", operation_id="cancelDiagnosis")
-def cancel_diagnosis(run_id: uuid.UUID, context: ContextDep, user: UserDep) -> RunView:
-    run = _service(context).cancel(run_id, user.username)
+async def cancel_diagnosis(run_id: uuid.UUID, context: ContextDep, user: UserDep) -> RunView:
+    run = await _service(context).cancel(run_id, user.username)
     if run is None:
         raise HTTPException(404, "Diagnosis not found")
     return run

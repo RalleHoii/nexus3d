@@ -31,15 +31,22 @@ boundary has to be in code that a model cannot talk its way around.
   `password=`-style pairs, well-known token formats) and **truncated** before
   they are stored. Each successful call becomes immutable **evidence** with a
   SHA-256 of its content, the source, observation and collection time.
-- Every attempt, including refused and failed ones, writes exactly one tool
-  call row and one audit entry, in the same transaction.
+- Every attempt, including refused, failed and cancelled ones, writes exactly
+  one tool call row and one audit entry, in the same transaction. Database
+  work runs in worker threads, so the per-call limit applies to it and the
+  event loop stays responsive.
+- When a result is too large, time-ordered lists (log lines, changes) lose
+  their oldest entries first, other lists their last.
 
 ### Diagnosis
 
 - A run targets a resource or an incident and moves
   `queued → running → succeeded | failed | cancelled`. At most two run at a
-  time and ten are queued or running; further requests get HTTP 429. Runs left
-  active by a previous process are marked failed at start.
+  time and ten are queued or running; further requests get HTTP 429. A queued
+  run is cancelled at once, a running one before its next check. The end
+  state is always written, also when a step fails or the server shuts down
+  (`failed`, reason `interrupted`); runs left active by a crashed process are
+  marked failed at start.
 - Baseline plan (no LLM): dependencies of the target, status of the target
   and of every dependency that does not look healthy, then logs and recent
   changes of the three most likely causes.
@@ -48,7 +55,8 @@ boundary has to be in code that a model cannot talk its way around.
   and by corroborating evidence (error logs, a recent change). The verdict is
   `identified` only if one candidate is ahead, corroborated and explains every
   failure; `probable` if it is ahead or tied; `inconclusive` if there is no
-  candidate. A healthy target says so instead of guessing.
+  candidate. If the target itself is not failing, the report says so and
+  names no cause, even when some of its dependencies fail.
 - The **report** separates facts from hypotheses and lists causes,
   uncertainties, missing data, suggested next steps (never executed) and every
   check made. A server-side **citation check** runs on every report: facts

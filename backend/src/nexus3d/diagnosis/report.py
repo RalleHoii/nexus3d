@@ -76,14 +76,21 @@ def validate_report(report: Report, evidence_ids: Set[uuid.UUID]) -> Report:
         findings.append(finding.model_copy(update={"kind": kind, "evidence_ids": cited}))
 
     causes: list[Cause] = []
-    for cause in report.causes:
+    for cause in sorted(report.causes, key=lambda c: c.rank):
         cited = [e for e in cause.evidence_ids if e in evidence_ids]
         if len(cited) != len(cause.evidence_ids):
             notes.append(f"Removed references to unknown evidence from cause {cause.resource_name}")
         causes.append(cause.model_copy(update={"evidence_ids": cited}))
 
+    checks: list[Check] = []
+    for check in report.checks:
+        if check.evidence_id is not None and check.evidence_id not in evidence_ids:
+            notes.append(f"Removed a reference to unknown evidence from check {check.tool}")
+            check = check.model_copy(update={"evidence_id": None})
+        checks.append(check)
+
     verdict, confidence = report.verdict, report.confidence
-    top = causes[0] if causes else None
+    top = causes[0] if causes else None  # the best-ranked cause
     if verdict is Verdict.IDENTIFIED and (top is None or not top.evidence_ids):
         verdict, confidence = Verdict.PROBABLE, Confidence.MEDIUM
         notes.append("Verdict lowered to probable: the top cause cites no evidence")
@@ -95,6 +102,7 @@ def validate_report(report: Report, evidence_ids: Set[uuid.UUID]) -> Report:
         update={
             "findings": findings,
             "causes": causes,
+            "checks": checks,
             "verdict": verdict,
             "confidence": confidence,
             "validation_notes": [*report.validation_notes, *notes],

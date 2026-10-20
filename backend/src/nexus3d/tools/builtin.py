@@ -1,7 +1,12 @@
-"""The built-in read-only diagnosis tools."""
+"""The built-in read-only diagnosis tools.
 
+Database reads run in a worker thread, so they neither block the event loop nor
+escape the registry's per-call time limit.
+"""
+
+import asyncio
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Annotated, Any, ClassVar
 
 from pydantic import Field
@@ -11,6 +16,7 @@ from nexus3d.domain import Capability, EventKind, propagates
 from nexus3d.incidents.models import EventRow
 from nexus3d.inventory.models import RelationRow, ResourceRow, SourceRow
 from nexus3d.inventory.queries import get_resource
+from nexus3d.inventory.views import ResourceDetailView
 from nexus3d.tools.registry import Tool, ToolArgs, ToolEnv, ToolOutput, ToolUnsupportedError
 
 
@@ -30,6 +36,33 @@ def _resource(env: ToolEnv, resource_id: uuid.UUID) -> tuple[ResourceRow, str]:
         return row, source.name if source else "unknown"
 
 
+def _stored_detail(
+    env: ToolEnv, resource_id: uuid.UUID, now: datetime
+) -> ResourceDetailView | None:
+    with env.factory() as session:
+        return get_resource(session, resource_id, now)
+
+
+def _status_events(env: ToolEnv, resource_id: uuid.UUID, since: datetime) -> list[EventRow]:
+    """Newest 100 status changes since ``since``, oldest first."""
+    with env.factory() as session:
+        rows = list(
+            session.scalars(
+                select(EventRow)
+                .where(
+                    EventRow.resource_id == resource_id,
+                    EventRow.kind == EventKind.STATUS_CHANGED,
+                    EventRow.at >= since,
+                )
+                .order_by(EventRow.id.desc())
+                .limit(100)
+            )
+        )
+        for row in rows:
+            session.expunge(row)
+        return rows[::-1]
+
+
 class CheckStatusArgs(ToolArgs):
     pass
 
@@ -43,7 +76,7 @@ class CheckStatus(Tool):
     Args: ClassVar[type[ToolArgs]] = CheckStatusArgs
 
     async def run(self, args: ToolArgs, env: ToolEnv) -> ToolOutput:
-        resource, source = _resource(env, args.resource_id)
+        resource, source = await asyncio.to_thread(_resource, env, args.resource_id)
         live = Capability.GET_STATUS in env.gateway.capabilities(source)
         now = env.clock.now()
         if live:
@@ -65,8 +98,7 @@ class CheckStatus(Tool):
             ]
             observed = max((s.observed_at for s in signals), default=None)
         else:
-            with env.factory() as session:
-                detail = get_resource(session, resource.id, now)
+            detail = await asyncio.to_thread(_stored_detail, env, resource.id, now)
             stored = detail.signals if detail else []
             items = [
                 {
@@ -107,50 +139,54 @@ class ListDependencies(Tool):
 
     async def run(self, args: ToolArgs, env: ToolEnv) -> ToolOutput:
         args = _expect(args, DependenciesArgs)
-        resource, source = _resource(env, args.resource_id)
-        now = env.clock.now()
-        with env.factory() as session:
-            relations = [r for r in session.scalars(select(RelationRow)) if propagates(r.type)]
-            names = {r.id: (r.name, r.type.value) for r in session.scalars(select(ResourceRow))}
-
-            def walk(direction: str) -> list[dict[str, Any]]:
-                found: list[dict[str, Any]] = []
-                frontier = {resource.id}
-                seen = {resource.id}
-                for hop in range(1, args.depth + 1):
-                    nxt: set[uuid.UUID] = set()
-                    for rel in relations:
-                        a, b = (
-                            (rel.from_id, rel.to_id)
-                            if direction == "out"
-                            else (
-                                rel.to_id,
-                                rel.from_id,
-                            )
-                        )
-                        if a in frontier and b not in seen:
-                            seen.add(b)
-                            nxt.add(b)
-                            detail = get_resource(session, b, now)
-                            found.append(
-                                {
-                                    "resource_id": str(b),
-                                    "name": names.get(b, ("?", "?"))[0],
-                                    "type": names.get(b, ("?", "?"))[1],
-                                    "relation": rel.type.value,
-                                    "hops": hop,
-                                    "status": detail.status.value if detail else "unknown",
-                                }
-                            )
-                    frontier = nxt
-                return found
-
-            content = {
-                "resource": resource.name,
-                "depends_on": walk("out"),
-                "depended_on_by": walk("in"),
-            }
+        resource, source = await asyncio.to_thread(_resource, env, args.resource_id)
+        content = await asyncio.to_thread(_dependencies, env, resource, args.depth)
         return ToolOutput(content=content, resource_id=resource.id, source=source, observed_at=None)
+
+
+def _dependencies(env: ToolEnv, resource: ResourceRow, depth: int) -> dict[str, Any]:
+    now = env.clock.now()
+    with env.factory() as session:
+        relations = [r for r in session.scalars(select(RelationRow)) if propagates(r.type)]
+        names = {r.id: (r.name, r.type.value) for r in session.scalars(select(ResourceRow))}
+
+        def walk(direction: str) -> list[dict[str, Any]]:
+            found: list[dict[str, Any]] = []
+            frontier = {resource.id}
+            seen = {resource.id}
+            for hop in range(1, depth + 1):
+                nxt: set[uuid.UUID] = set()
+                for rel in relations:
+                    a, b = (
+                        (rel.from_id, rel.to_id)
+                        if direction == "out"
+                        else (
+                            rel.to_id,
+                            rel.from_id,
+                        )
+                    )
+                    if a in frontier and b not in seen:
+                        seen.add(b)
+                        nxt.add(b)
+                        detail = get_resource(session, b, now)
+                        found.append(
+                            {
+                                "resource_id": str(b),
+                                "name": names.get(b, ("?", "?"))[0],
+                                "type": names.get(b, ("?", "?"))[1],
+                                "relation": rel.type.value,
+                                "hops": hop,
+                                "status": detail.status.value if detail else "unknown",
+                            }
+                        )
+                frontier = nxt
+            return found
+
+        return {
+            "resource": resource.name,
+            "depends_on": walk("out"),
+            "depended_on_by": walk("in"),
+        }
 
 
 class RecentChangesArgs(ToolArgs):
@@ -166,21 +202,9 @@ class RecentChanges(Tool):
 
     async def run(self, args: ToolArgs, env: ToolEnv) -> ToolOutput:
         args = _expect(args, RecentChangesArgs)
-        resource, source = _resource(env, args.resource_id)
+        resource, source = await asyncio.to_thread(_resource, env, args.resource_id)
         since = env.clock.now() - timedelta(minutes=args.window_minutes)
-        with env.factory() as session:
-            rows = list(
-                session.scalars(
-                    select(EventRow)
-                    .where(
-                        EventRow.resource_id == resource.id,
-                        EventRow.kind == EventKind.STATUS_CHANGED,
-                        EventRow.at >= since,
-                    )
-                    .order_by(EventRow.id)
-                    .limit(100)
-                )
-            )
+        rows = await asyncio.to_thread(_status_events, env, resource.id, since)
         changes = [
             {
                 "at": r.at.isoformat(),
@@ -217,7 +241,7 @@ class ReadLogs(Tool):
 
     async def run(self, args: ToolArgs, env: ToolEnv) -> ToolOutput:
         args = _expect(args, ReadLogsArgs)
-        resource, source = _resource(env, args.resource_id)
+        resource, source = await asyncio.to_thread(_resource, env, args.resource_id)
         if Capability.QUERY_LOGS not in env.gateway.capabilities(source):
             raise ToolUnsupportedError(f"source {source!r} does not provide logs")
         since = env.clock.now() - timedelta(minutes=args.window_minutes)

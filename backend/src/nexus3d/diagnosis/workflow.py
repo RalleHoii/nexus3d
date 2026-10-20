@@ -119,11 +119,11 @@ class Investigation:
         return any(r.error == "budget_exhausted" for r, _ in self.calls)
 
 
-def _mentions_simulated(value: Any) -> bool:
+def mentions_simulated(value: Any) -> bool:
     if isinstance(value, dict):
-        return value.get("simulated") is True or any(_mentions_simulated(v) for v in value.values())
+        return value.get("simulated") is True or any(mentions_simulated(v) for v in value.values())
     if isinstance(value, list):
-        return any(_mentions_simulated(v) for v in value)
+        return any(mentions_simulated(v) for v in value)
     return False
 
 
@@ -204,7 +204,7 @@ async def investigate(
                 suspicious.append(uuid.UUID(d["resource_id"]))
     suspicious += [m for m in target.focus if m != target.entry]
     for rid in dict.fromkeys(suspicious):
-        if len(status) > MAX_STATUS_CHECKS or rid not in inv.scope.resource_ids:
+        if len(status) >= MAX_STATUS_CHECKS or rid not in inv.scope.resource_ids:
             continue
         status[rid] = await inv.call("check_status", rid)
 
@@ -245,7 +245,7 @@ async def investigate(
     candidates.sort(key=lambda c: (-base_rank(c)[0], -base_rank(c)[1], -corroboration(c), name(c)))
 
     simulated = any(
-        _mentions_simulated(ev.content)
+        mentions_simulated(ev.content)
         for ev in [deps, *status.values(), *logs.values(), *changes.values()]
         if ev
     )
@@ -289,13 +289,23 @@ async def investigate(
             )
 
     entry_status = current[target.entry]
-    if not failing:
-        summary = (
-            f"No failure found: {name(target.entry)} reports {entry_status.value} and none of its "
-            "checked dependencies is failing."
-            if entry_status is not Status.UNKNOWN
-            else f"{name(target.entry)} has no fresh status; nothing can be concluded."
-        )
+    # The symptom itself must fail; a failing dependency of a healthy resource is not
+    # the cause of anything the user asked about.
+    symptoms = {target.entry, *target.focus}
+    if not (symptoms & failing):
+        if entry_status is Status.UNKNOWN:
+            summary = f"{name(target.entry)} has no fresh status; nothing can be concluded."
+        elif failing:
+            listed = ", ".join(sorted(name(f) for f in failing))
+            summary = (
+                f"No failure found: {name(target.entry)} reports {entry_status.value}. "
+                f"Some of its dependencies are failing ({listed}) without affecting it so far."
+            )
+        else:
+            summary = (
+                f"No failure found: {name(target.entry)} reports {entry_status.value} and none "
+                "of its checked dependencies is failing."
+            )
         return Report(
             verdict=Verdict.INCONCLUSIVE,
             confidence=Confidence.LOW,

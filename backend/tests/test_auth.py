@@ -1,3 +1,8 @@
+import re
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from nexus3d.domain.clock import FixedClock
@@ -11,12 +16,26 @@ def _audit(client: TestClient) -> list[dict[str, object]]:
     return items
 
 
-def test_protected_endpoints_require_a_session(anon_client: TestClient) -> None:
-    for path in ("/api/v1/resources", "/api/v1/topology", "/api/v1/incidents", "/api/v1/audit"):
-        response = anon_client.get(path)
-        assert response.status_code == 401, path
-        assert response.headers["content-type"] == "application/problem+json"
-    assert anon_client.get("/api/v1/health").status_code == 200
+PUBLIC = {"/api/v1/health", "/api/v1/auth/session", "/api/v1/auth/login", "/api/v1/auth/setup"}
+
+
+def test_every_endpoint_but_health_and_sign_in_requires_a_session(
+    anon_client: TestClient,
+) -> None:
+    app = anon_client.app
+    assert isinstance(app, FastAPI)
+    checked = 0
+    for template, operations in app.openapi()["paths"].items():
+        path = re.sub(r"\{[^}]+\}", str(uuid.uuid4()), template)
+        for method in operations:
+            response = anon_client.request(method.upper(), path)
+            if template in PUBLIC:
+                assert response.status_code != 401, (method, template)
+                continue
+            checked += 1
+            assert response.status_code == 401, (method, template)
+            assert response.headers["content-type"] == "application/problem+json"
+    assert checked >= 15
 
 
 def test_fresh_installation_requires_setup(anon_client: TestClient) -> None:
@@ -109,6 +128,45 @@ def test_repeated_failures_are_throttled(client: TestClient) -> None:
     assert codes == [401, 401, 401, 401, 401, 429]
     right = {"username": ADMIN[0], "password": ADMIN[1]}
     assert client.post("/api/v1/auth/login", json=right).status_code == 429
+
+
+def test_parallel_guesses_cannot_pass_the_limit(client: TestClient) -> None:
+    client.post("/api/v1/auth/logout")
+    wrong = {"username": ADMIN[0], "password": "guess-guess-guess"}
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        codes = list(
+            pool.map(lambda _: client.post("/api/v1/auth/login", json=wrong).status_code, range(20))
+        )
+
+    assert codes.count(401) == 5
+    assert codes.count(429) == 15
+
+
+def test_guessing_many_usernames_is_throttled_per_address(client: TestClient) -> None:
+    client.post("/api/v1/auth/logout")
+    codes = [
+        client.post(
+            "/api/v1/auth/login", json={"username": f"user{i}", "password": "guess-guess-guess"}
+        ).status_code
+        for i in range(25)
+    ]
+
+    assert codes == [401] * 20 + [429] * 5
+
+
+def test_setup_attempts_after_setup_are_not_audited(client: TestClient) -> None:
+    body = {"token": "wrong-token-123456789", "username": "intruder", "password": ADMIN[1]}
+    for _ in range(10):
+        assert client.post("/api/v1/auth/setup", json=body).status_code == 403
+
+    assert not [e for e in _audit(client) if e["actor"] == "intruder"]
+
+
+def test_wrong_setup_tokens_are_throttled(anon_client: TestClient) -> None:
+    body = {"token": "wrong-token-123456789", "username": "admin", "password": ADMIN[1]}
+    codes = [anon_client.post("/api/v1/auth/setup", json=body).status_code for _ in range(7)]
+
+    assert codes == [403] * 5 + [429] * 2
 
 
 def test_logout_ends_the_session(client: TestClient) -> None:

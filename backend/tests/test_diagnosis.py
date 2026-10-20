@@ -86,6 +86,21 @@ def test_healthy_resource_gives_an_honest_inconclusive(client: TestClient) -> No
     assert report["causes"] == []
 
 
+def test_healthy_resource_with_a_failing_dependency_names_no_cause(
+    client: TestClient, clock: FixedClock
+) -> None:
+    _fault(client, clock, "disk-full")
+    shop_api = _resources(client)["shop-api"]
+    assert shop_api["status"] == "healthy"
+
+    report = _run(client, "resource", shop_api["id"])["report"]
+
+    assert report["verdict"] == "inconclusive"
+    assert report["causes"] == []
+    assert "homeserver" in report["summary"]
+    assert any("homeserver" in f["statement"] for f in report["findings"])
+
+
 def test_incident_can_be_investigated(client: TestClient, clock: FixedClock) -> None:
     _fault(client, clock, "database-outage")
     incident = next(
@@ -250,3 +265,42 @@ def test_a_verdict_without_causes_is_inconclusive() -> None:
     checked = validate_report(_report(verdict=Verdict.PROBABLE), set())
 
     assert checked.verdict is Verdict.INCONCLUSIVE
+
+
+def test_the_best_ranked_cause_decides_the_verdict() -> None:
+    known = uuid.uuid4()
+
+    def cause(rank: int, evidence: list[uuid.UUID]) -> Cause:
+        return Cause(
+            resource_id=uuid.uuid4(),
+            resource_name=f"c{rank}",
+            rank=rank,
+            explanation="x",
+            evidence_ids=evidence,
+        )
+
+    report = _report(causes=[cause(2, [known]), cause(1, [])])
+
+    checked = validate_report(report, {known})
+
+    assert [c.rank for c in checked.causes] == [1, 2]
+    assert checked.verdict is Verdict.PROBABLE
+
+
+def test_checks_cannot_reference_unknown_evidence() -> None:
+    from nexus3d.diagnosis.report import Check
+    from nexus3d.domain import ToolOutcome
+
+    check = Check(
+        tool="read_logs",
+        resource_id=None,
+        resource_name=None,
+        outcome=ToolOutcome.SUCCESS,
+        error=None,
+        evidence_id=uuid.uuid4(),
+    )
+
+    checked = validate_report(_report(checks=[check]), set())
+
+    assert checked.checks[0].evidence_id is None
+    assert checked.validation_notes

@@ -29,6 +29,7 @@ from nexus3d.tools.registry import (
     ToolOutput,
     ToolRegistrationError,
     ToolRegistry,
+    _truncate,
 )
 
 
@@ -349,6 +350,18 @@ def test_large_results_are_truncated(
     assert 0 < len(result.evidence.content["lines"]) < 200
 
 
+def test_truncation_keeps_the_newest_log_lines() -> None:
+    lines = [{"n": i, "message": "x" * 100} for i in range(100)]
+    deps = [{"n": i, "name": "y" * 100} for i in range(100)]
+
+    content, truncated = _truncate({"lines": lines, "depends_on": deps}, 8 * 1024)
+
+    assert truncated
+    assert content["lines"][-1]["n"] == 99  # newest last, kept
+    assert content["lines"][0]["n"] > 0
+    assert content["depends_on"][0]["n"] == 0  # nearest first, kept
+
+
 def test_dependencies_and_changes(
     registry: ToolRegistry, session_factory: SessionFactory, mock: MockConnector, clock: FixedClock
 ) -> None:
@@ -387,6 +400,13 @@ _FAKE_API_KEY = "abcd" + "1234efgh"
         (f"{_FAKE_AWS_KEY} leaked", _FAKE_AWS_KEY),
         ("-----BEGIN RSA PRIVATE KEY-----\nMIIE\n-----END RSA PRIVATE KEY-----", "MIIE"),
         (f"token {_FAKE_JWT}", "eyJhbGci"),
+        ("DB_PASSWORD=hunter2hunter2", "hunter2hunter2"),
+        ("access_token=abcdef123456", "abcdef123456"),
+        ("refresh_token: abc", "abc"),
+        ('{"password": "hunter2"}', "hunter2"),
+        ("{'client_secret': 'xyz789xyz'}", "xyz789xyz"),
+        ("X-Api-Key: k3yk3yk3y", "k3yk3yk3y"),
+        ("POSTGRES_PASSWORD='s p a c e'", "s p a c e"),
     ],
 )
 def test_redaction(text: str, leak: str) -> None:

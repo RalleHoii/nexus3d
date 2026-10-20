@@ -208,6 +208,18 @@ const auditPage: AuditPage = {
   next_cursor: null,
 };
 
+const running: RunDetail = {
+  ...run,
+  id: "d2",
+  state: "running",
+  verdict: null,
+  finished_at: null,
+  report: null,
+  evidence: [],
+};
+
+let started: RunDetail = run;
+let cancelled = false;
 let simulation: Simulation | null = null;
 
 function respond(body: unknown): Promise<Response> {
@@ -219,13 +231,22 @@ let topology: Topology = baseTopology;
 beforeEach(() => {
   topology = baseTopology;
   simulation = null;
+  started = run;
+  cancelled = false;
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string, init?: RequestInit) => {
       if (url === "/api/v1/diagnoses" && init?.method === "POST") {
-        return Promise.resolve(Response.json(run, { status: 202 }));
+        return Promise.resolve(Response.json(started, { status: 202 }));
       }
       if (url === "/api/v1/diagnoses/d1") return respond(run);
+      if (url === "/api/v1/diagnoses/d2/cancel" && init?.method === "POST") {
+        cancelled = true;
+        return respond({ ...running, state: "cancelled" });
+      }
+      if (url === "/api/v1/diagnoses/d2") {
+        return respond(cancelled ? { ...running, state: "cancelled" } : running);
+      }
       if (url.startsWith("/api/v1/diagnoses?")) return respond([]);
       if (url.startsWith("/api/v1/audit?")) return respond(auditPage);
       if (url === "/api/v1/topology") return respond(topology);
@@ -445,7 +466,9 @@ describe("Console", () => {
     expect(dialog.querySelector("script")).toBeNull();
     expect(within(dialog).getByText("1 value(s) redacted")).toBeDefined();
 
-    fireEvent.keyDown(dialog, { key: "Escape" });
+    // Escape with the focus outside the dialog (e.g. after clicking its text).
+    (document.activeElement as HTMLElement | null)?.blur();
+    fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
     // Escape closed only the dialog, not the investigation.
     expect(screen.getByRole("complementary", { name: "Investigation" })).toBeDefined();
@@ -459,5 +482,20 @@ describe("Console", () => {
     const log = await screen.findByRole("region", { name: "Audit log" });
     expect(await within(log).findByText("tool_call")).toBeDefined();
     expect(within(log).getByText("read_logs")).toBeDefined();
+  });
+
+  it("cancels a running investigation", async () => {
+    started = running;
+    renderConsole();
+    fireEvent.click(await screen.findByRole("button", { name: /shop-api/ }));
+    const details = await screen.findByRole("complementary", { name: "Resource details" });
+    fireEvent.click(await within(details).findByRole("button", { name: "Investigate this resource" }));
+    const panel = await screen.findByRole("complementary", { name: "Investigation" });
+    expect(await within(panel).findByText("Running read-only checks…")).toBeDefined();
+
+    fireEvent.click(within(panel).getByRole("button", { name: "Cancel" }));
+
+    expect(await within(panel).findByText("The investigation was cancelled.")).toBeDefined();
+    expect(cancelled).toBe(true);
   });
 });

@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
-from nexus3d.api.context import ContextDep, SessionDep
+from nexus3d.api.context import AppContext, ContextDep, SessionDep
 from nexus3d.api.problems import PROBLEM_RESPONSES
 from nexus3d.api.security import (
     SESSION_COOKIE,
@@ -57,6 +57,19 @@ def _client(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+# Attempts per client address and window, over all usernames (password spraying).
+ADDRESS_LIMIT = 20
+
+
+def _throttled(context: AppContext, *checks: tuple[str, int | None]) -> None:
+    for key, limit in checks:
+        wait = context.throttle.attempt(key, limit)
+        if wait is not None:
+            raise HTTPException(
+                429, "Too many attempts; try again later", headers={"Retry-After": str(wait)}
+            )
+
+
 @router.get("/session", operation_id="getSession")
 def get_session(request: Request, session: SessionDep, context: ContextDep) -> SessionView:
     token = request.cookies.get(SESSION_COOKIE)
@@ -80,7 +93,11 @@ def complete_setup(
     """Create the first account with the one-time setup token from the server log."""
     check_origin(request)
     now = context.clock.now()
-    if service.has_users(session) or not context.setup_token.consume(body.token):
+    if service.has_users(session):
+        # Not an attempt on anything: nothing to audit, so this cannot flood the log.
+        raise HTTPException(403, "Setup is not available or the token is wrong")
+    _throttled(context, (f"setup|{_client(request)}", None))
+    if not context.setup_token.consume(body.token):
         record(
             session,
             at=now,
@@ -118,15 +135,10 @@ def login(
 ) -> SessionView:
     check_origin(request)
     now = context.clock.now()
-    key = f"{body.username.lower()}|{_client(request)}"
-    wait = context.throttle.retry_after(key)
-    if wait is not None:
-        raise HTTPException(
-            429, "Too many failed logins; try again later", headers={"Retry-After": str(wait)}
-        )
+    key = f"login|{body.username.lower()}|{_client(request)}"
+    _throttled(context, (key, None), (f"address|{_client(request)}", ADDRESS_LIMIT))
     user = service.authenticate(session, body.username, body.password)
     if user is None:
-        context.throttle.failed(key)
         record(
             session,
             at=now,

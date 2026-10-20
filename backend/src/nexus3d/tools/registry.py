@@ -156,6 +156,10 @@ def canonical_json(content: Mapping[str, Any]) -> str:
     return json.dumps(content, sort_keys=True, separators=(",", ":"), default=str)
 
 
+# Lists ordered oldest to newest: truncation drops their oldest entries, not the newest.
+_TIME_ORDERED = frozenset({"lines", "changes"})
+
+
 def _truncate(content: dict[str, Any], limit: int) -> tuple[dict[str, Any], bool]:
     """Shrink the largest list until the JSON fits; then cut long strings."""
     if len(canonical_json(content).encode()) <= limit:
@@ -166,7 +170,7 @@ def _truncate(content: dict[str, Any], limit: int) -> tuple[dict[str, Any], bool
         key = max(lists, key=lambda k: len(content[k]))
         if not content[key]:
             break
-        content[key] = content[key][:-1]
+        content[key] = content[key][1:] if key in _TIME_ORDERED else content[key][:-1]
     if len(canonical_json(content).encode()) > limit:
         content = {
             k: (v[:500] + "…" if isinstance(v, str) and len(v) > 500 else v)
@@ -209,41 +213,49 @@ class ToolRegistry:
         at = self._env.clock.now()
         scope.calls += 1  # every attempt counts, also refused ones
 
-        def refuse(reason: str, args: dict[str, Any] | None = None) -> ToolCallResult:
-            return self._finish(scope, name, at, started, ToolOutcome.DENIED, reason, args, None)
+        async def done(
+            outcome: ToolOutcome,
+            error: str | None,
+            arguments: dict[str, Any] | None,
+            output: ToolOutput | None = None,
+        ) -> ToolCallResult:
+            # Shielded: the call is recorded even if the run is cancelled meanwhile.
+            return await asyncio.shield(
+                asyncio.to_thread(
+                    self._finish, scope, name, at, started, outcome, error, arguments, output
+                )
+            )
 
         tool = self._tools.get(name)
         if tool is None:
-            return refuse("unknown_tool")
+            return await done(ToolOutcome.DENIED, "unknown_tool", None)
         try:
             args = tool.Args.model_validate(dict(raw_args))
         except ValidationError as exc:
             fields = sorted({str(e["loc"][0]) for e in exc.errors() if e.get("loc")})
-            return refuse(f"invalid_arguments: {', '.join(fields) or 'shape'}")
+            reason = f"invalid_arguments: {', '.join(fields) or 'shape'}"
+            return await done(ToolOutcome.DENIED, reason, None)
         arguments = args.model_dump(mode="json")
         if args.resource_id not in scope.resource_ids:
-            return refuse("out_of_scope", arguments)
+            return await done(ToolOutcome.DENIED, "out_of_scope", arguments)
         if scope.calls > scope.max_calls or time.monotonic() >= scope.deadline:
-            return refuse("budget_exhausted", arguments)
+            return await done(ToolOutcome.DENIED, "budget_exhausted", arguments)
 
         remaining = max(0.0, scope.deadline - time.monotonic())
         try:
             async with asyncio.timeout(min(budget.PER_CALL_SECONDS, remaining)):
                 output = await tool.run(args, self._env)
         except ToolUnsupportedError as exc:
-            return self._finish(
-                scope, name, at, started, ToolOutcome.FAILED, f"unsupported: {exc}", arguments, None
-            )
+            return await done(ToolOutcome.FAILED, f"unsupported: {exc}", arguments)
         except TimeoutError:
-            return self._finish(
-                scope, name, at, started, ToolOutcome.FAILED, "timeout", arguments, None
-            )
+            return await done(ToolOutcome.FAILED, "timeout", arguments)
+        except asyncio.CancelledError:
+            await done(ToolOutcome.FAILED, "cancelled", arguments)
+            raise
         except Exception:
             log.exception("tool %s failed", name)
-            return self._finish(
-                scope, name, at, started, ToolOutcome.FAILED, "internal_error", arguments, None
-            )
-        return self._finish(scope, name, at, started, ToolOutcome.SUCCESS, None, arguments, output)
+            return await done(ToolOutcome.FAILED, "internal_error", arguments)
+        return await done(ToolOutcome.SUCCESS, None, arguments, output)
 
     def _finish(
         self,

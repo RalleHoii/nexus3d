@@ -3,8 +3,9 @@
 import hashlib
 import hmac
 import secrets
+import threading
 import time
-from collections import defaultdict, deque
+from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -19,9 +20,11 @@ SESSION_LIFETIME = timedelta(days=7)
 MIN_PASSWORD_LENGTH = 12
 USERNAME_PATTERN = r"^[a-zA-Z0-9_.-]{3,64}$"
 
-_hasher = PasswordHasher()  # argon2id with library defaults
+_hasher = PasswordHasher()  # argon2id with library defaults (64 MiB per hash)
 # Verified against when the user does not exist, so timing does not reveal usernames.
 _DUMMY_HASH = _hasher.hash(secrets.token_urlsafe(16))
+# Bounds memory and worker threads spent on hashing, whoever sends the requests.
+_HASH_SLOTS = threading.BoundedSemaphore(2)
 
 
 def _digest(token: str) -> str:
@@ -29,7 +32,13 @@ def _digest(token: str) -> str:
 
 
 def hash_password(password: str) -> str:
-    return _hasher.hash(password)
+    with _HASH_SLOTS:
+        return _hasher.hash(password)
+
+
+def _verify(password_hash: str, password: str) -> None:
+    with _HASH_SLOTS:
+        _hasher.verify(password_hash, password)
 
 
 def has_users(session: Session) -> bool:
@@ -48,7 +57,7 @@ def create_user(session: Session, username: str, password: str, now: datetime) -
 def authenticate(session: Session, username: str, password: str) -> UserRow | None:
     user = session.scalar(select(UserRow).where(UserRow.username == username))
     try:
-        _hasher.verify(user.password_hash if user else _DUMMY_HASH, password)
+        _verify(user.password_hash if user else _DUMMY_HASH, password)
     except (VerificationError, InvalidHashError):
         return None
     if user is None:
@@ -109,37 +118,51 @@ class SetupToken:
 
     def __init__(self, preset: str | None = None) -> None:
         self.value: str | None = preset or secrets.token_urlsafe(24)
+        self._lock = threading.Lock()
 
     def consume(self, candidate: str) -> bool:
-        if self.value is None or not tokens_match(self.value, candidate):
-            return False
-        self.value = None
-        return True
+        with self._lock:
+            if self.value is None or not tokens_match(self.value, candidate):
+                return False
+            self.value = None
+            return True
 
 
 class LoginThrottle:
-    """At most ``limit`` failed logins per key within ``window`` seconds."""
+    """At most ``limit`` attempts per key within ``window`` seconds; success resets a key.
+
+    An attempt is counted before the password is checked, so parallel requests
+    cannot get past the limit while earlier ones are still being verified.
+    """
+
+    _SWEEP_AT = 10_000
 
     def __init__(self, limit: int = 5, window: float = 300) -> None:
         self.limit = limit
         self.window = window
-        self._failures: dict[str, deque[float]] = defaultdict(deque)
+        self._attempts: dict[str, deque[float]] = {}
+        self._lock = threading.Lock()
 
-    def _prune(self, key: str, now: float) -> deque[float]:
-        attempts = self._failures[key]
+    def _recent(self, key: str, now: float) -> deque[float]:
+        attempts = self._attempts.get(key) or deque()
         while attempts and now - attempts[0] > self.window:
             attempts.popleft()
         return attempts
 
-    def retry_after(self, key: str) -> int | None:
+    def attempt(self, key: str, limit: int | None = None) -> int | None:
+        """Count an attempt; seconds to wait instead if the key is over its limit."""
+        limit = self.limit if limit is None else limit
         now = time.monotonic()
-        attempts = self._prune(key, now)
-        if len(attempts) < self.limit:
+        with self._lock:
+            if len(self._attempts) > self._SWEEP_AT:
+                self._attempts = {k: a for k in self._attempts if (a := self._recent(k, now))}
+            attempts = self._recent(key, now)
+            if len(attempts) >= limit:
+                return max(1, int(self.window - (now - attempts[0])))
+            attempts.append(now)
+            self._attempts[key] = attempts
             return None
-        return max(1, int(self.window - (now - attempts[0])))
-
-    def failed(self, key: str) -> None:
-        self._failures[key].append(time.monotonic())
 
     def succeeded(self, key: str) -> None:
-        self._failures.pop(key, None)
+        with self._lock:
+            self._attempts.pop(key, None)

@@ -86,7 +86,16 @@ _Last updated: 2026-10-20_
   content as escaped text, 3D focus on affected resources and causes.
 - Acceptance: for all five fault scenarios the top cause matches the ground truth; a
   healthy resource yields an honest "no failure found".
-- Tests: 133 backend, 38 frontend, 15 end-to-end.
+- Independent review by a subagent: sign-in throttle made race-free (plus a per-address
+  limit and bounded password hashing), setup no longer floods the audit log, redaction
+  covers prefixed and quoted secret names, a healthy target never gets a cause, run limit
+  and cancellation race-free, the end state of a run is always written, cancelled tool calls
+  are audited, tool DB work moved off the event loop, truncation keeps the newest log lines,
+  Escape in the evidence dialog closes only the dialog. Every API route is now checked for
+  authentication by a test.
+- CI's secret scan had been failing since M4b on fake credentials in redaction tests;
+  fixed (fixtures assembled at runtime, the historical findings ignored by fingerprint).
+- Tests: 152 backend, 39 frontend, 15 end-to-end.
 
 ## Next milestone: M5 LLM providers
 
