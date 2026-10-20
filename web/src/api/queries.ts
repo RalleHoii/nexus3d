@@ -63,6 +63,51 @@ export function useSimulation() {
   });
 }
 
+const ACTIVE_RUN_POLL_MS = 700;
+
+export function useDiagnosis(id: string | null) {
+  return useQuery({
+    queryKey: ["diagnosis", id],
+    queryFn: ({ signal }) => api.diagnosis(id ?? "", signal),
+    enabled: id !== null,
+    // Poll while the run is active; a finished run never changes.
+    refetchInterval: (query) => {
+      const state = query.state.data?.state;
+      return state === "queued" || state === "running" ? ACTIVE_RUN_POLL_MS : false;
+    },
+  });
+}
+
+export function useDiagnosesFor(targetId: string | null) {
+  return useQuery({
+    queryKey: ["diagnoses", targetId],
+    queryFn: ({ signal }) => api.diagnosesFor(targetId ?? "", signal),
+    enabled: targetId !== null,
+  });
+}
+
+export function useStartDiagnosis(onStarted: (runId: string) => void) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ kind, id }: { kind: "resource" | "incident"; id: string }) =>
+      api.startDiagnosis(kind, id),
+    onSuccess: (run) => {
+      void client.invalidateQueries({ queryKey: ["diagnoses"] });
+      onStarted(run.id);
+    },
+  });
+}
+
+export function useCancelDiagnosis() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: api.cancelDiagnosis,
+    onSuccess: (run) => {
+      void client.invalidateQueries({ queryKey: ["diagnosis", run.id] });
+    },
+  });
+}
+
 /** Everything that can change when the backend reports a new event. */
 export const LIVE_QUERY_KEYS = [
   ["topology"],

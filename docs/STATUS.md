@@ -67,11 +67,33 @@ _Last updated: 2026-10-20_
   simulated data flagged down to signals, monotonic event order, pruning, SSE limits.
 - Tests: 73 backend, 32 frontend, 11 end-to-end.
 
-## Next milestone: M4 Diagnosis without LLM, audit log, authentication
+### M4 Diagnosis without LLM, audit log, authentication
 
-See `docs/phase-0/01-analyse-und-plan.md` §7. Authentication was added to M4 (gap in the
-original plan): it must exist before real connectors and before the simulation and
-diagnosis endpoints are reachable from other machines.
+- Authentication (ADR 0010): local accounts with argon2id, one-time setup token for the
+  first account, session cookie with only its hash stored, per-session CSRF token plus
+  origin check, sign-in throttling. Everything except health and sign-in requires a
+  session. Sign-in screen in the UI.
+- Append-only audit log of sign-ins, simulation changes, investigations and every tool
+  call; audit view in the console.
+- Read-only tool registry (ADR 0011): four typed tools, arguments restricted to ids and
+  bounded values, per-run scope and hard budgets, redaction and truncation, immutable
+  hashed evidence, exactly one audit entry per attempt.
+- Deterministic diagnosis: plan, candidate ranking, verdict (identified / probable /
+  inconclusive), report with facts vs. hypotheses and a server-side citation check. Runs
+  are cancellable, capped (2 running, 10 active) and recovered after a restart.
+- UI: "Investigate" in the resource and incident panels with recent runs, investigation
+  panel with verdict, causes, findings and evidence chips, evidence dialog showing the raw
+  content as escaped text, 3D focus on affected resources and causes.
+- Acceptance: for all five fault scenarios the top cause matches the ground truth; a
+  healthy resource yields an honest "no failure found".
+- Tests: 133 backend, 38 frontend, 15 end-to-end.
+
+## Next milestone: M5 LLM providers
+
+See `docs/phase-0/01-analyse-und-plan.md` §7: provider adapters (none / Anthropic /
+OpenAI-compatible, ADR 0005), the model plans tool calls and drafts the report under the
+same scope, budget and citation check; prompt-injection fixtures and an evaluation over
+the golden scenarios against the deterministic baseline.
 
 ## Open (maintainer)
 
@@ -81,9 +103,6 @@ diagnosis endpoints are reachable from other machines.
 
 ## Known issues and decisions pending
 
-- **Authentication is not implemented yet.** The backend binds to 127.0.0.1 by default.
-  Local admin login must land before the first real connector (planned together with the
-  audit log in M4).
 - Relations declared by the user (M6) and discovered by a connector share the unique key
   `(from, to, type)`; the merge rule must be decided before declared relations exist.
 - No Docker daemon in the cloud dev container: Compose and the Docker connector can only be
@@ -93,8 +112,10 @@ diagnosis endpoints are reachable from other machines.
   hardware (`/?perf=300`, ADR 0008).
 - Labels in dense rows (e.g. five edge resources in one zone) can still overlap.
 - `THREE.Clock` deprecation warning comes from React Three Fiber internals.
-- Simulation endpoints change state and are unauthenticated until M4 (loopback only).
 - The incident panel lists incident events only, not the status changes of its members.
+- Login throttling and the diagnosis run queue are in memory, per process (ADR 0010/0011).
+- Evidence, tool calls and audit entries are not pruned yet; retention is open.
+- Redaction is pattern-based; connectors must still drop secret fields at the source.
 - No hysteresis yet: a flapping resource opens and resolves incidents on every sync
   (resolved incidents are capped at 500).
 

@@ -1,13 +1,15 @@
 import { lazy, Suspense, useMemo, useState } from "react";
 
 import type { Resource, Status } from "../api/client";
-import { useIncident, useTopology } from "../api/queries";
+import { useDiagnosis, useIncident, useTopology } from "../api/queries";
 import { useEventStream } from "../api/stream";
 import { type Filters, isFiltering, matches, NO_FILTERS } from "../topology/filters";
 import { supportsWebGL } from "../scene/webgl";
+import { AuditLog } from "./AuditLog";
 import { DetailPanel } from "./DetailPanel";
+import { DiagnosisPanel } from "./DiagnosisPanel";
 import { FilterBar } from "./FilterBar";
-import { Header } from "./Header";
+import { Header, type View } from "./Header";
 import { IncidentList } from "./IncidentList";
 import { IncidentPanel } from "./IncidentPanel";
 import { ResourceList } from "./ResourceList";
@@ -29,14 +31,14 @@ function focusElement(selector: string) {
   target?.focus();
 }
 
-type Selection = { kind: "resource"; id: string } | { kind: "incident"; id: string } | null;
+type Selection = { kind: "resource" | "incident" | "diagnosis"; id: string } | null;
 
 export function Console() {
   useEventStream();
   const query = useTopology();
   const topology = query.data;
   const canRender3d = useMemo(() => supportsWebGL(), []);
-  const [view, setView] = useState<"3d" | "list">(canRender3d ? "3d" : "list");
+  const [view, setView] = useState<View>(canRender3d ? "3d" : "list");
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [selection, setSelection] = useState<Selection>(null);
   const [fitToken, setFitToken] = useState(0);
@@ -61,14 +63,26 @@ export function Console() {
   const selectedResource =
     selection?.kind === "resource" && byId.has(selection.id) ? selection.id : null;
   const selectedIncident = selection?.kind === "incident" ? selection.id : null;
+  const selectedRun = selection?.kind === "diagnosis" ? selection.id : null;
 
-  // A focused incident highlights its failing members and what depends on them.
+  // A focused incident highlights its failing members and what depends on them;
+  // a finished investigation highlights what it examined as affected and its causes.
   const incident = useIncident(selectedIncident);
+  const run = useDiagnosis(selectedRun);
   const focusIds = useMemo(() => {
     const data = incident.data;
-    if (!data || data.id !== selectedIncident) return null;
-    return new Set([...data.members.map((m) => m.resource_id), ...data.impacted_ids]);
-  }, [incident.data, selectedIncident]);
+    if (data && data.id === selectedIncident) {
+      return new Set([...data.members.map((m) => m.resource_id), ...data.impacted_ids]);
+    }
+    const report = run.data?.id === selectedRun ? run.data.report : null;
+    if (report) {
+      return new Set([
+        ...report.affected_resource_ids,
+        ...report.causes.map((c) => c.resource_id),
+      ]);
+    }
+    return null;
+  }, [incident.data, selectedIncident, run.data, selectedRun]);
 
   const selectResource = (id: string) => {
     setSelection({ kind: "resource", id });
@@ -76,11 +90,15 @@ export function Console() {
   const selectIncident = (id: string) => {
     setSelection({ kind: "incident", id });
   };
+  const openRun = (id: string) => {
+    setSelection({ kind: "diagnosis", id });
+  };
   const show3d = view === "3d" && canRender3d;
+  const shownView: View = view === "audit" ? "audit" : show3d ? "3d" : "list";
 
   return (
     <div className="flex h-svh flex-col">
-      <Header view={show3d ? "3d" : "list"} onView={setView} canRender3d={canRender3d} />
+      <Header view={shownView} onView={setView} canRender3d={canRender3d} />
       <SimulationBanner />
       {!canRender3d && (
         <p role="status" className="border-b border-line bg-raised px-4 py-2 text-sm text-muted">
@@ -93,95 +111,114 @@ export function Console() {
           {String(resources.length)} resources and the relations between them are shown.
         </p>
       )}
-      <main tabIndex={-1} className="flex min-h-0 flex-1 focus:outline-none">
-        <section
-          aria-label="Inventory"
-          className={`flex shrink-0 flex-col border-r border-line ${show3d ? "w-[320px]" : "w-full max-w-xl"}`}
-        >
-          <IncidentList selectedId={selectedIncident} onSelect={selectIncident} />
-          <FilterBar
-            filters={filters}
-            onChange={setFilters}
-            presentTypes={presentTypes}
-            counts={counts}
-          />
-          <p className="mono-label px-4 py-2 text-faint">
-            {isFiltering(filters)
-              ? `${String(visible.length)} of ${String(resources.length)} resources`
-              : `${String(resources.length)} resources`}
-          </p>
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            {topology ? (
-              <ResourceList
-                resources={visible}
-                selectedId={selectedResource}
-                onSelect={selectResource}
-                wide={!show3d}
-              />
-            ) : (
-              <p className="p-4 text-sm text-muted">
-                {query.isError ? "Could not load the topology." : "Loading topology…"}
-              </p>
-            )}
-          </div>
-        </section>
-        <div className="flex min-w-0 flex-1 flex-col">
-          {show3d && (
-            <section className="relative min-h-0 flex-1" aria-label="Topology">
-              {topology && (
-                <Suspense fallback={<p className="p-4 text-sm text-muted">Loading 3D view…</p>}>
-                  <TopologyScene
-                    topology={topology}
-                    visibleIds={visibleIds}
-                    selectedId={selectedResource}
-                    onSelect={(id) => {
-                      setSelection(id === null ? null : { kind: "resource", id });
-                    }}
-                    fitToken={fitToken}
-                    focusIds={focusIds}
-                  />
-                </Suspense>
+      {view === "audit" ? (
+        <main tabIndex={-1} className="flex min-h-0 flex-1 focus:outline-none">
+          <AuditLog />
+        </main>
+      ) : (
+        <main tabIndex={-1} className="flex min-h-0 flex-1 focus:outline-none">
+          <section
+            aria-label="Inventory"
+            className={`flex shrink-0 flex-col border-r border-line ${show3d ? "w-[320px]" : "w-full max-w-xl"}`}
+          >
+            <IncidentList selectedId={selectedIncident} onSelect={selectIncident} />
+            <FilterBar
+              filters={filters}
+              onChange={setFilters}
+              presentTypes={presentTypes}
+              counts={counts}
+            />
+            <p className="mono-label px-4 py-2 text-faint">
+              {isFiltering(filters)
+                ? `${String(visible.length)} of ${String(resources.length)} resources`
+                : `${String(resources.length)} resources`}
+            </p>
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {topology ? (
+                <ResourceList
+                  resources={visible}
+                  selectedId={selectedResource}
+                  onSelect={selectResource}
+                  wide={!show3d}
+                />
+              ) : (
+                <p className="p-4 text-sm text-muted">
+                  {query.isError ? "Could not load the topology." : "Loading topology…"}
+                </p>
               )}
-              <button
-                type="button"
-                onClick={() => {
-                  setFitToken((n) => n + 1);
-                }}
-                className="mono-label absolute bottom-4 right-4 rounded-md border border-line bg-raised px-3 py-1.5 text-muted hover:border-line-strong hover:text-fg"
-              >
-                Fit view
-              </button>
-            </section>
+            </div>
+          </section>
+          <div className="flex min-w-0 flex-1 flex-col">
+            {show3d && (
+              <section className="relative min-h-0 flex-1" aria-label="Topology">
+                {topology && (
+                  <Suspense fallback={<p className="p-4 text-sm text-muted">Loading 3D view…</p>}>
+                    <TopologyScene
+                      topology={topology}
+                      visibleIds={visibleIds}
+                      selectedId={selectedResource}
+                      onSelect={(id) => {
+                        setSelection(id === null ? null : { kind: "resource", id });
+                      }}
+                      fitToken={fitToken}
+                      focusIds={focusIds}
+                    />
+                  </Suspense>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFitToken((n) => n + 1);
+                  }}
+                  className="mono-label absolute bottom-4 right-4 rounded-md border border-line bg-raised px-3 py-1.5 text-muted hover:border-line-strong hover:text-fg"
+                >
+                  Fit view
+                </button>
+              </section>
+            )}
+            <Timeline
+              onSelectResource={selectResource}
+              onSelectIncident={selectIncident}
+              className={show3d ? "h-44 shrink-0 border-t border-line" : "min-h-0 flex-1"}
+            />
+          </div>
+          {selectedResource && (
+            <DetailPanel
+              resourceId={selectedResource}
+              byId={byId}
+              onSelect={selectResource}
+              onInvestigation={openRun}
+              onClose={() => {
+                setSelection(null);
+                focusElement(`[data-resource-id="${CSS.escape(selectedResource)}"]`);
+              }}
+            />
           )}
-          <Timeline
-            onSelectResource={selectResource}
-            onSelectIncident={selectIncident}
-            className={show3d ? "h-44 shrink-0 border-t border-line" : "min-h-0 flex-1"}
-          />
-        </div>
-        {selectedResource && (
-          <DetailPanel
-            resourceId={selectedResource}
-            byId={byId}
-            onSelect={selectResource}
-            onClose={() => {
-              setSelection(null);
-              focusElement(`[data-resource-id="${CSS.escape(selectedResource)}"]`);
-            }}
-          />
-        )}
-        {selectedIncident && (
-          <IncidentPanel
-            incidentId={selectedIncident}
-            byId={byId}
-            onSelectResource={selectResource}
-            onClose={() => {
-              setSelection(null);
-              focusElement(`[data-incident-id="${CSS.escape(selectedIncident)}"]`);
-            }}
-          />
-        )}
-      </main>
+          {selectedIncident && (
+            <IncidentPanel
+              incidentId={selectedIncident}
+              byId={byId}
+              onSelectResource={selectResource}
+              onInvestigation={openRun}
+              onClose={() => {
+                setSelection(null);
+                focusElement(`[data-incident-id="${CSS.escape(selectedIncident)}"]`);
+              }}
+            />
+          )}
+          {selectedRun && (
+            <DiagnosisPanel
+              runId={selectedRun}
+              byId={byId}
+              onSelectResource={selectResource}
+              onClose={() => {
+                setSelection(null);
+                focusElement("main");
+              }}
+            />
+          )}
+        </main>
+      )}
     </div>
   );
 }

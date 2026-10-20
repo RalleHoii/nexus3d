@@ -4,13 +4,15 @@ import { STATUS_LABEL } from "../topology/vocabulary";
 import { StatusIcon } from "../ui/StatusIcon";
 import { localTime, timeAgo } from "../ui/time";
 import { useEscape } from "../ui/useEscape";
-import { Section } from "./DetailPanel";
+import { Section } from "./Section";
+import { InvestigateSection } from "./Investigate";
 import { TimelineList } from "./Timeline";
 
-export function IncidentPanel({ incidentId, byId, onSelectResource, onClose }: {
+export function IncidentPanel({ incidentId, byId, onSelectResource, onInvestigation, onClose }: {
   incidentId: string;
   byId: ReadonlyMap<string, Resource>;
   onSelectResource: (id: string) => void;
+  onInvestigation: (runId: string) => void;
   onClose: () => void;
 }) {
   const { data, isError } = useIncident(incidentId);
@@ -71,6 +73,7 @@ export function IncidentPanel({ incidentId, byId, onSelectResource, onClose }: {
 
       {data && (
         <>
+          <InvestigateSection kind="incident" targetId={data.id} onOpen={onInvestigation} />
           <Section title="Failing resources">
             <ul className="space-y-1">
               {failing.map((m) => (

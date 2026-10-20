@@ -27,7 +27,8 @@ test("a simulated outage appears as an incident without reloading", async ({ pag
   await expect(
     page.getByRole("list", { name: "Resources" }).getByRole("button", { name: /postgres/ }),
   ).toContainText("Database");
-  await expect(timeline(page).getByText("postgres: healthy → down")).toBeVisible();
+  // Newest first; earlier specs may have run the same fault.
+  await expect(timeline(page).getByText("postgres: healthy → down").first()).toBeVisible();
 
   await card.click();
   const panel = page.getByRole("complementary", { name: "Incident details" });

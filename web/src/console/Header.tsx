@@ -73,16 +73,20 @@ function UserMenu() {
   );
 }
 
+export type View = "3d" | "list" | "audit";
+
+const VIEW_LABEL: Record<View, string> = { "3d": "Topology", list: "List", audit: "Audit" };
+
 export function Header({ view, onView, canRender3d }: {
-  view: "3d" | "list";
-  onView: (view: "3d" | "list") => void;
+  view: View;
+  onView: (view: View) => void;
   canRender3d: boolean;
 }) {
   return (
     <header className="flex h-12 shrink-0 items-center gap-6 border-b border-line px-4">
       <Wordmark />
       <div role="group" aria-label="View" className="flex rounded-md border border-line p-0.5">
-        {(["3d", "list"] as const).map((v) => (
+        {(["3d", "list", "audit"] as const).map((v) => (
           <button
             key={v}
             type="button"
@@ -93,7 +97,7 @@ export function Header({ view, onView, canRender3d }: {
             }}
             className="mono-label rounded px-2.5 py-1 text-muted aria-pressed:bg-elev aria-pressed:text-fg disabled:opacity-40"
           >
-            {v === "3d" ? "Topology" : "List"}
+            {VIEW_LABEL[v]}
           </button>
         ))}
       </div>

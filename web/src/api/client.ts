@@ -19,6 +19,11 @@ export type Simulation = Schemas["SimulationView"];
 export type SessionInfo = Schemas["SessionView"];
 export type AuditEvent = Schemas["AuditEventView"];
 export type AuditPage = Schemas["AuditPage"];
+export type Run = Schemas["RunView"];
+export type RunDetail = Schemas["RunDetailView"];
+export type Evidence = Schemas["EvidenceView"];
+export type Report = Schemas["Report"];
+export type TargetKind = Schemas["TargetKind"];
 
 export class ApiError extends Error {
   constructor(
@@ -97,6 +102,17 @@ export const api = {
   setup: (token: string, username: string, password: string) =>
     request<SessionInfo>("POST", "/api/v1/auth/setup", undefined, { token, username, password }),
   logout: () => request<SessionInfo>("POST", "/api/v1/auth/logout"),
+  startDiagnosis: (targetKind: TargetKind, targetId: string) =>
+    request<Run>("POST", "/api/v1/diagnoses", undefined, {
+      target_kind: targetKind,
+      target_id: targetId,
+    }),
+  diagnosis: (id: string, signal?: AbortSignal) =>
+    getJson<RunDetail>(`/api/v1/diagnoses/${encodeURIComponent(id)}`, signal),
+  diagnosesFor: (targetId: string, signal?: AbortSignal) =>
+    getJson<Run[]>(`/api/v1/diagnoses?limit=5&target_id=${encodeURIComponent(targetId)}`, signal),
+  cancelDiagnosis: (id: string) =>
+    request<Run>("POST", `/api/v1/diagnoses/${encodeURIComponent(id)}/cancel`),
   audit: (cursor: string | null, signal?: AbortSignal) =>
     getJson<AuditPage>(
       `/api/v1/audit?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,

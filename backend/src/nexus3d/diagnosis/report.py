@@ -9,18 +9,25 @@ become hypotheses, references to unknown evidence are dropped, and a verdict of
 import uuid
 from collections.abc import Set
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from nexus3d.domain import Confidence, FindingKind, ToolOutcome, Verdict
 
+# Defaults only help whoever writes a report; a served report always has every field.
+_SERVED_IN_FULL = ConfigDict(json_schema_serialization_defaults_required=True)
+
 
 class Finding(BaseModel):
+    model_config = _SERVED_IN_FULL
+
     kind: FindingKind
     statement: str = Field(max_length=500)
     evidence_ids: list[uuid.UUID] = Field(default_factory=list)
 
 
 class Cause(BaseModel):
+    model_config = _SERVED_IN_FULL
+
     resource_id: uuid.UUID
     resource_name: str
     rank: int = Field(ge=1)
@@ -38,6 +45,8 @@ class Check(BaseModel):
 
 
 class Report(BaseModel):
+    model_config = _SERVED_IN_FULL
+
     verdict: Verdict
     confidence: Confidence
     summary: str = Field(max_length=1000)

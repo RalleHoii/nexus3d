@@ -32,6 +32,10 @@ make dev     # backend on http://127.0.0.1:8000, frontend on http://127.0.0.1:51
 make check   # all linters, type checks and tests
 ```
 
+On first start the backend logs a one-time setup token; open the console and
+use it to create the first account. Serving Nexus3d over HTTPS behind a reverse
+proxy? Set `NEXUS3D_COOKIE_SECURE=true` (see [`.env.example`](.env.example)).
+
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow, and
 [`docs/adr/`](docs/adr/) for architecture decisions.
 

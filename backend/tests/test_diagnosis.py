@@ -133,6 +133,25 @@ def test_unknown_target_is_404(client: TestClient) -> None:
     assert client.post("/api/v1/diagnoses", json=body).status_code == 404
 
 
+def test_too_many_active_runs_are_refused(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("nexus3d.diagnosis.service.MAX_ACTIVE_RUNS", 0)
+    body = {"target_kind": "resource", "target_id": _resources(client)["postgres"]["id"]}
+
+    response = client.post("/api/v1/diagnoses", json=body)
+
+    assert response.status_code == 429
+    assert response.headers["content-type"] == "application/problem+json"
+    assert client.get("/api/v1/diagnoses").json() == []
+
+
+def test_finished_runs_release_their_slot(client: TestClient) -> None:
+    postgres = _resources(client)["postgres"]["id"]
+    for _ in range(12):
+        assert _run(client, "resource", postgres)["state"] == "succeeded"
+
+
 def test_interrupted_runs_are_marked_failed_on_start(database_url: str, clock: FixedClock) -> None:
     from nexus3d.db import create_db_engine, create_session_factory, run_migrations, transaction
     from nexus3d.diagnosis.models import DiagnosisRunRow

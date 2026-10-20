@@ -1,0 +1,60 @@
+import { expect, test } from "@playwright/test";
+
+import { apiCall } from "./helpers";
+
+test.beforeEach(async ({ page }) => {
+  await apiCall(page, "DELETE", "/api/v1/simulation/faults");
+  await page.goto("/");
+  await expect(page.getByRole("list", { name: "Resources" }).getByRole("button")).toHaveCount(25);
+});
+
+test.afterEach(async ({ page }) => {
+  await apiCall(page, "DELETE", "/api/v1/simulation/faults");
+});
+
+test("investigating an incident names the cause with cited evidence", async ({
+  page,
+}, testInfo) => {
+  await apiCall(page, "PUT", "/api/v1/simulation/faults/database-outage");
+  await page
+    .getByRole("region", { name: "Open incidents" })
+    .getByRole("button", { name: /postgres down/ })
+    .click({ timeout: 3_000 });
+  const incident = page.getByRole("complementary", { name: "Incident details" });
+  await incident.getByRole("button", { name: "Investigate this incident" }).click();
+
+  const panel = page.getByRole("complementary", { name: "Investigation" });
+  await expect(panel.getByText(/^(Cause identified|Probable cause)$/)).toBeVisible({
+    timeout: 10_000,
+  });
+  const causes = panel.locator("section").filter({ has: page.getByRole("heading", { name: "Causes" }) });
+  await expect(causes.getByRole("listitem").first()).toContainText("postgres");
+  await testInfo.attach("investigation", { body: await page.screenshot(), contentType: "image/png" });
+
+  await causes.getByRole("button", { name: /read_logs · postgres/ }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Evidence read_logs" });
+  await expect(dialog).toContainText("PANIC");
+  await testInfo.attach("evidence", { body: await page.screenshot(), contentType: "image/png" });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(panel).toBeVisible();
+
+  // Every check of the run is in the audit log.
+  await page.getByRole("button", { name: "Audit", exact: true }).click();
+  const log = page.getByRole("region", { name: "Audit log" });
+  await expect(log.getByRole("cell", { name: "tool_call" }).first()).toBeVisible();
+  await expect(log.getByRole("cell", { name: "diagnosis_started" }).first()).toBeVisible();
+  await testInfo.attach("audit", { body: await page.screenshot(), contentType: "image/png" });
+});
+
+test("investigating a healthy resource finds no failure", async ({ page }) => {
+  await page.getByRole("list", { name: "Resources" }).getByRole("button", { name: /prometheus/ }).click();
+  await page
+    .getByRole("complementary", { name: "Resource details" })
+    .getByRole("button", { name: "Investigate this resource" })
+    .click();
+
+  const panel = page.getByRole("complementary", { name: "Investigation" });
+  await expect(panel.getByText("Inconclusive", { exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect(panel).toContainText(/No failure/i);
+});

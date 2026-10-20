@@ -15,3 +15,5 @@ To change a decision, add a new ADR that supersedes the old one.
 | [0007](0007-design-system.md) | Visual design system | accepted |
 | [0008](0008-topology-rendering.md) | 3D topology rendering and performance budget | accepted |
 | [0009](0009-incidents-and-simulation.md) | Incident detection, timeline and fault simulation | accepted |
+| [0010](0010-authentication.md) | Local authentication with session cookies | accepted |
+| [0011](0011-tools-and-diagnosis.md) | Read-only tools, evidence and the deterministic diagnosis | accepted |

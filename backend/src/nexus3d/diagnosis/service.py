@@ -31,6 +31,12 @@ from nexus3d.tools.registry import RunScope, ToolRegistry
 log = logging.getLogger(__name__)
 
 ACTIVE = (RunState.QUEUED, RunState.RUNNING)
+MAX_ACTIVE_RUNS = 10
+"""Queued plus running; further requests are refused until one finishes."""
+
+
+class TooManyRunsError(Exception):
+    pass
 
 
 def _view(row: DiagnosisRunRow) -> RunView:
@@ -84,11 +90,15 @@ class DiagnosisService:
             return len(rows)
 
     async def start(self, kind: TargetKind, target_id: uuid.UUID, actor: str) -> RunView | None:
+        if len(self._tasks) >= MAX_ACTIVE_RUNS:
+            raise TooManyRunsError
         created = await asyncio.to_thread(self._create, kind, target_id, actor)
         if created is None:
             return None
         view, target = created
-        self._tasks[view.id] = asyncio.create_task(self._execute(view.id, target, actor))
+        task = asyncio.create_task(self._execute(view.id, target, actor))
+        self._tasks[view.id] = task
+        task.add_done_callback(lambda _: self._tasks.pop(view.id, None))
         return view
 
     def _create(
@@ -143,9 +153,10 @@ class DiagnosisService:
             await asyncio.shield(task)
 
     async def shutdown(self) -> None:
-        for task in self._tasks.values():
+        tasks = list(self._tasks.values())
+        for task in tasks:
             task.cancel()
-        await asyncio.gather(*self._tasks.values(), return_exceptions=True)
+        await asyncio.gather(*tasks, return_exceptions=True)
 
     def _set(self, run_id: uuid.UUID, **fields: object) -> None:
         with transaction(self._factory) as session:

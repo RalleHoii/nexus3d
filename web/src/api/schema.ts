@@ -447,7 +447,7 @@ export interface components {
         /** Cause */
         Cause: {
             /** Evidence Ids */
-            evidence_ids?: string[];
+            evidence_ids: string[];
             /** Explanation */
             explanation: string;
             /** Rank */
@@ -570,7 +570,7 @@ export interface components {
         /** Finding */
         Finding: {
             /** Evidence Ids */
-            evidence_ids?: string[];
+            evidence_ids: string[];
             kind: components["schemas"]["FindingKind"];
             /** Statement */
             statement: string;
@@ -784,7 +784,7 @@ export interface components {
              * Validation Notes
              * @description Corrections made by the citation check.
              */
-            validation_notes?: string[];
+            validation_notes: string[];
             verdict: components["schemas"]["Verdict"];
         };
         /** ResourceDetailView */
@@ -1494,6 +1494,16 @@ export interface operations {
             };
             /** @description Unprocessable Content */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -7,16 +7,9 @@ import { RELATION_VERB, STATUS_LABEL, TYPE_LABEL } from "../topology/vocabulary"
 import { StatusIcon } from "../ui/StatusIcon";
 import { localTime, timeAgo } from "../ui/time";
 import { useEscape } from "../ui/useEscape";
+import { InvestigateSection } from "./Investigate";
+import { Section } from "./Section";
 import { SimBadge } from "./SimBadge";
-
-export function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section className="border-t border-line px-4 py-3">
-      <h3 className="mono-label mb-2 text-faint">{title}</h3>
-      {children}
-    </section>
-  );
-}
 
 function RelationList({ relations, direction, byId, onSelect }: {
   relations: readonly Relation[];
@@ -53,10 +46,11 @@ function RelationList({ relations, direction, byId, onSelect }: {
   );
 }
 
-export function DetailPanel({ resourceId, byId, onSelect, onClose }: {
+export function DetailPanel({ resourceId, byId, onSelect, onInvestigation, onClose }: {
   resourceId: string;
   byId: ReadonlyMap<string, Resource>;
   onSelect: (id: string) => void;
+  onInvestigation: (runId: string) => void;
   onClose: () => void;
 }) {
   const { data, isError } = useResource(resourceId);
@@ -123,6 +117,7 @@ export function DetailPanel({ resourceId, byId, onSelect, onClose }: {
 
       {data && (
         <>
+          <InvestigateSection kind="resource" targetId={data.id} onOpen={onInvestigation} />
           <Section title="Signals">
             {data.signals.length === 0 ? (
               <p className="text-sm text-muted">

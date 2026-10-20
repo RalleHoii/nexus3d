@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from nexus3d.api.context import AppContext, ContextDep
 from nexus3d.api.problems import PROBLEM_RESPONSES
 from nexus3d.api.security import UserDep
-from nexus3d.diagnosis.service import DiagnosisService
+from nexus3d.diagnosis.service import DiagnosisService, TooManyRunsError
 from nexus3d.diagnosis.views import RunDetailView, RunView
 from nexus3d.domain import TargetKind
 
@@ -24,10 +24,18 @@ def _service(context: AppContext) -> DiagnosisService:
     return service
 
 
-@router.post("", operation_id="startDiagnosis", status_code=status.HTTP_202_ACCEPTED)
+@router.post(
+    "",
+    operation_id="startDiagnosis",
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={429: PROBLEM_RESPONSES[404]},
+)
 async def start_diagnosis(body: StartRequest, context: ContextDep, user: UserDep) -> RunView:
     """Start a read-only investigation. Poll the run until it is no longer active."""
-    run = await _service(context).start(body.target_kind, body.target_id, user.username)
+    try:
+        run = await _service(context).start(body.target_kind, body.target_id, user.username)
+    except TooManyRunsError:
+        raise HTTPException(429, "Too many investigations in progress") from None
     if run is None:
         raise HTTPException(404, "Target not found")
     return run
