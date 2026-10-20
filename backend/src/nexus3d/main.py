@@ -15,7 +15,7 @@ from nexus3d.api.problems import install_problem_handlers
 from nexus3d.db import create_db_engine, create_session_factory, run_migrations
 from nexus3d.domain.clock import Clock, SystemClock
 from nexus3d.settings import Settings, get_settings
-from nexus3d.sources import build_sources, sync_all, sync_forever
+from nexus3d.sources import build_sources, retire_unconfigured, sync_all, sync_forever
 
 
 def create_app(settings: Settings | None = None, clock: Clock | None = None) -> FastAPI:
@@ -33,6 +33,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             clock=clock,
             capabilities={s.name: s.connector.capabilities for s in sources},
         )
+        await asyncio.to_thread(retire_unconfigured, sources, factory, clock)
         await sync_all(sources, factory, clock)
         task = asyncio.create_task(
             sync_forever(sources, factory, clock, settings.sync_interval_seconds)

@@ -62,3 +62,15 @@ class Capability(StrEnum):
     DISCOVER_RELATIONS = "discover_relations"
     QUERY_METRICS = "query_metrics"
     QUERY_LOGS = "query_logs"
+
+
+class SyncErrorCode(StrEnum):
+    """Why a source sync failed. Deliberately coarse: raw error messages can contain
+    credentials, hostnames or response bodies and are only written to server logs."""
+
+    UNREACHABLE = "unreachable"
+    TIMEOUT = "timeout"
+    AUTH = "auth"
+    UNSUPPORTED = "unsupported"
+    INVALID_DATA = "invalid_data"
+    INTERNAL = "internal"

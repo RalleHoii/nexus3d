@@ -1,6 +1,6 @@
 import asyncio
 from collections.abc import Sequence
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import ClassVar
 
 from sqlalchemy import select
@@ -17,21 +17,28 @@ from nexus3d.domain import Capability, RelationType, ResourceType, Status
 from nexus3d.domain.clock import FixedClock
 from nexus3d.inventory import queries
 from nexus3d.inventory.models import RelationRow, ResourceRow, SourceRow
-from nexus3d.sources import ConfiguredSource, sync_source
+from nexus3d.sources import ConfiguredSource, retire_unconfigured, sync_source
 
 
 class FakeConnector(Connector):
     kind: ClassVar[str] = "fake"
-    capabilities: ClassVar[frozenset[Capability]] = frozenset({Capability.SYNC_RESOURCES})
+    capabilities: ClassVar[frozenset[Capability]] = frozenset(
+        {Capability.SYNC_RESOURCES, Capability.GET_STATUS}
+    )
 
     def __init__(self, clock: FixedClock) -> None:
         self.clock = clock
         self.resources = ["host", "app"]
-        self.fail = False
+        self.fail: Exception | None = None
+        self.observed_offset = timedelta(0)
+        self.signals = ["availability"]
+        self.delay = 0.0
 
     async def sync_resources(self) -> InventorySnapshot:
         if self.fail:
-            raise ConnectionError("unreachable")
+            raise self.fail
+        if self.delay:
+            await asyncio.sleep(self.delay)
         return InventorySnapshot(
             resources=[
                 ResourceRecord(external_id=r, type=ResourceType.CONTAINER, name=r)
@@ -51,20 +58,31 @@ class FakeConnector(Connector):
         return [
             StatusObservation(
                 external_id=r,
-                signal="availability",
+                signal=signal,
                 status=Status.HEALTHY,
-                observed_at=self.clock.now(),
+                observed_at=self.clock.now() + self.observed_offset,
                 ttl_seconds=60,
             )
             for r in [*self.resources, "ghost"]
+            for signal in self.signals
         ]
 
     async def close(self) -> None:
         return None
 
 
-def _sync(source: ConfiguredSource, factory: SessionFactory, clock: FixedClock) -> None:
-    asyncio.run(sync_source(source, factory, clock))
+def _sync(
+    source: ConfiguredSource, factory: SessionFactory, clock: FixedClock, time_limit: float = 5
+) -> None:
+    asyncio.run(sync_source(source, factory, clock, time_limit=time_limit))
+
+
+def _source_error(factory: SessionFactory) -> str | None:
+    with factory() as session:
+        row = session.scalar(select(SourceRow))
+        assert row is not None
+        error: str | None = row.last_sync_error
+        return error
 
 
 def _ids(factory: SessionFactory) -> dict[str, str]:
@@ -119,14 +137,118 @@ def test_failed_sync_keeps_data_and_status_goes_stale(
     source = ConfiguredSource("fake", connector)
     _sync(source, session_factory, clock)
 
-    connector.fail = True
+    connector.fail = ConnectionError("unreachable")
     clock.set(clock.now() + timedelta(seconds=120))
     _sync(source, session_factory, clock)
 
     with session_factory() as session:
         row = session.scalar(select(SourceRow))
         assert row is not None
-        assert row.last_sync_error == "ConnectionError: unreachable"
+        assert row.last_sync_error == "unreachable"
         page = queries.list_resources(session, clock.now())
         assert len(page.items) == 2
         assert all(r.status == Status.UNKNOWN and r.stale for r in page.items)
+
+
+def test_sync_error_exposes_only_a_code(session_factory: SessionFactory, clock: FixedClock) -> None:
+    connector = FakeConnector(clock)
+    connector.fail = ConnectionError("https://admin:hunter2@192.0.2.1/api refused")
+
+    _sync(ConfiguredSource("fake", connector), session_factory, clock)
+
+    assert _source_error(session_factory) == "unreachable"
+
+
+def test_invalid_connector_output_is_rejected_without_partial_writes(
+    session_factory: SessionFactory, clock: FixedClock
+) -> None:
+    connector = FakeConnector(clock)
+    connector.resources = ["host", "host"]
+
+    _sync(ConfiguredSource("fake", connector), session_factory, clock)
+
+    assert _source_error(session_factory) == "invalid_data"
+    assert _ids(session_factory) == {}
+
+
+def test_naive_observation_time_is_rejected(
+    session_factory: SessionFactory, clock: FixedClock
+) -> None:
+    class NaiveClock(FixedClock):
+        def now(self) -> datetime:
+            return super().now().replace(tzinfo=None)
+
+    connector = FakeConnector(NaiveClock(clock.now()))
+
+    _sync(ConfiguredSource("fake", connector), session_factory, clock)
+
+    assert _source_error(session_factory) == "invalid_data"
+
+
+def test_slow_connector_times_out(session_factory: SessionFactory, clock: FixedClock) -> None:
+    connector = FakeConnector(clock)
+    connector.delay = 1
+
+    _sync(ConfiguredSource("fake", connector), session_factory, clock, time_limit=0.05)
+
+    assert _source_error(session_factory) == "timeout"
+
+
+def test_connector_without_status_capability_still_syncs_resources(
+    session_factory: SessionFactory, clock: FixedClock
+) -> None:
+    class InventoryOnly(FakeConnector):
+        capabilities: ClassVar[frozenset[Capability]] = frozenset({Capability.SYNC_RESOURCES})
+
+        async def get_status(self) -> Sequence[StatusObservation]:
+            raise AssertionError("must not be called")
+
+    _sync(ConfiguredSource("fake", InventoryOnly(clock)), session_factory, clock)
+
+    assert _source_error(session_factory) is None
+    assert set(_ids(session_factory)) == {"host", "app"}
+
+
+def test_observation_from_the_future_does_not_extend_freshness(
+    session_factory: SessionFactory, clock: FixedClock
+) -> None:
+    connector = FakeConnector(clock)
+    connector.observed_offset = timedelta(days=1)
+    _sync(ConfiguredSource("fake", connector), session_factory, clock)
+
+    clock.set(clock.now() + timedelta(seconds=61))
+
+    with session_factory() as session:
+        page = queries.list_resources(session, clock.now())
+        assert all(r.status == Status.UNKNOWN and r.stale for r in page.items)
+
+
+def test_signal_no_longer_reported_is_dropped(
+    session_factory: SessionFactory, clock: FixedClock
+) -> None:
+    connector = FakeConnector(clock)
+    connector.signals = ["availability", "latency"]
+    source = ConfiguredSource("fake", connector)
+    _sync(source, session_factory, clock)
+
+    connector.signals = ["availability"]
+    _sync(source, session_factory, clock)
+
+    with session_factory() as session:
+        app = session.scalar(select(ResourceRow).where(ResourceRow.external_id == "app"))
+        assert app is not None
+        detail = queries.get_resource(session, app.id, clock.now())
+        assert detail is not None
+        assert [s.signal for s in detail.signals] == ["availability"]
+        assert detail.status == Status.HEALTHY
+
+
+def test_resources_of_unconfigured_sources_are_retired(
+    session_factory: SessionFactory, clock: FixedClock
+) -> None:
+    _sync(ConfiguredSource("old", FakeConnector(clock)), session_factory, clock)
+
+    retire_unconfigured([], session_factory, clock)
+
+    with session_factory() as session:
+        assert queries.list_resources(session, clock.now()).items == []

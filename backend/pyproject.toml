@@ -51,6 +51,7 @@ addopts = "-ra --strict-markers"
 
 # Module boundaries (see docs/adr/0001-modular-monolith.md and ADR 0004).
 # Packages without code yet still carry their contracts so the rules hold from day one.
+# New top-level packages must be added to the forbidden lists below.
 [tool.importlinter]
 root_package = "nexus3d"
 
@@ -72,7 +73,8 @@ type = "forbidden"
 source_modules = ["nexus3d.domain"]
 forbidden_modules = [
     "nexus3d.api", "nexus3d.connectors", "nexus3d.db", "nexus3d.diagnosis", "nexus3d.inventory",
-    "nexus3d.llm", "nexus3d.main", "nexus3d.settings", "nexus3d.sources", "nexus3d.tools",
+    "nexus3d.llm", "nexus3d.main", "nexus3d.migrations", "nexus3d.openapi", "nexus3d.settings",
+    "nexus3d.sources", "nexus3d.tools",
 ]
 
 [[tool.importlinter.contracts]]
@@ -81,7 +83,8 @@ type = "forbidden"
 source_modules = ["nexus3d.connectors"]
 forbidden_modules = [
     "nexus3d.api", "nexus3d.db", "nexus3d.diagnosis", "nexus3d.inventory", "nexus3d.llm",
-    "nexus3d.main", "nexus3d.settings", "nexus3d.sources", "nexus3d.tools",
+    "nexus3d.main", "nexus3d.migrations", "nexus3d.openapi", "nexus3d.settings", "nexus3d.sources",
+    "nexus3d.tools",
 ]
 
 [[tool.importlinter.contracts]]

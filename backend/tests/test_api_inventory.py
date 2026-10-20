@@ -1,9 +1,13 @@
 from datetime import timedelta
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 from nexus3d.domain.clock import FixedClock
+from nexus3d.inventory import queries
+from nexus3d.main import create_app
+from nexus3d.settings import Settings
 
 
 def _resources(client: TestClient, **params: Any) -> list[dict[str, Any]]:
@@ -120,3 +124,50 @@ def test_invalid_query_returns_problem_json(client: TestClient) -> None:
     body = response.json()
     assert body["title"] == "Unprocessable Content"
     assert {tuple(e["loc"]) for e in body["errors"]} == {("query", "cursor"), ("query", "limit")}
+
+
+def test_status_filter_paginates_across_batches(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    unpaged = [r["id"] for r in _resources(client, status="healthy", limit=500)]
+    monkeypatch.setattr(queries, "_BATCH_SIZE", 3)
+
+    paged: list[str] = []
+    cursor = None
+    while True:
+        params: dict[str, Any] = {"status": "healthy", "limit": 2}
+        if cursor:
+            params["cursor"] = cursor
+        body = client.get("/api/v1/resources", params=params).json()
+        paged += [r["id"] for r in body["items"]]
+        cursor = body["next_cursor"]
+        if cursor is None:
+            break
+
+    assert paged == unpaged
+
+
+def test_method_not_allowed_keeps_allow_header(client: TestClient) -> None:
+    response = client.post("/api/v1/resources")
+
+    assert response.status_code == 405
+    assert response.headers["allow"] == "GET"
+    assert response.headers["content-type"] == "application/problem+json"
+
+
+def test_unexpected_error_does_not_leak_details(database_url: str, clock: FixedClock) -> None:
+    app = create_app(Settings(database_url=database_url, demo=False), clock)
+
+    @app.get("/boom")
+    def boom() -> None:
+        raise RuntimeError("secret internal detail")
+
+    with TestClient(app, raise_server_exceptions=False) as test_client:
+        response = test_client.get("/boom")
+
+    assert response.status_code == 500
+    assert response.json() == {
+        "type": "about:blank",
+        "title": "Internal Server Error",
+        "status": 500,
+    }

@@ -490,13 +490,12 @@
           "last_sync_error": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/SyncErrorCode"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Last Sync Error"
+            ]
           },
           "name": {
             "title": "Name",
@@ -522,6 +521,19 @@
           "unknown"
         ],
         "title": "Status",
+        "type": "string"
+      },
+      "SyncErrorCode": {
+        "description": "Why a source sync failed. Deliberately coarse: raw error messages can contain\ncredentials, hostnames or response bodies and are only written to server logs.",
+        "enum": [
+          "unreachable",
+          "timeout",
+          "auth",
+          "unsupported",
+          "invalid_data",
+          "internal"
+        ],
+        "title": "SyncErrorCode",
         "type": "string"
       },
       "TopologyView": {

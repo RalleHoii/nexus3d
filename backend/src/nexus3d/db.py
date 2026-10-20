@@ -9,7 +9,7 @@ from typing import Any
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import DateTime, Engine, create_engine, event
+from sqlalchemy import Connection, DateTime, Engine, create_engine, event
 from sqlalchemy.engine.interfaces import DBAPIConnection
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.pool import ConnectionPoolEntry
@@ -59,10 +59,38 @@ def create_db_engine(url: str) -> Engine:
     return engine
 
 
+@contextmanager
+def migration_connection(engine: Engine) -> Iterator[Connection]:
+    """Connection for schema changes, inside one transaction.
+
+    On SQLite, Alembic's batch mode rebuilds tables (copy, drop, rename). With
+    foreign keys enabled, dropping the old table would fire ``ON DELETE CASCADE``
+    and silently delete dependent rows, so they are disabled for the duration
+    and integrity is checked before committing.
+    """
+    sqlite = engine.dialect.name == "sqlite"
+    with engine.connect() as connection:
+        if sqlite:
+            # Only effective outside a transaction.
+            connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
+            connection.commit()
+        try:
+            with connection.begin():
+                yield connection
+                if sqlite:
+                    violations = connection.exec_driver_sql("PRAGMA foreign_key_check").all()
+                    if violations:
+                        raise RuntimeError(f"foreign key violations after migration: {violations}")
+        finally:
+            if sqlite:
+                connection.exec_driver_sql("PRAGMA foreign_keys=ON")
+                connection.commit()
+
+
 def run_migrations(engine: Engine) -> None:
     config = Config()
     config.set_main_option("script_location", str(resources.files("nexus3d") / "migrations"))
-    with engine.begin() as connection:
+    with migration_connection(engine) as connection:
         config.attributes["connection"] = connection
         command.upgrade(config, "head")
 

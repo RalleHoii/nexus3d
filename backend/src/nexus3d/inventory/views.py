@@ -12,6 +12,7 @@ from nexus3d.domain import (
     RelationType,
     ResourceType,
     Status,
+    SyncErrorCode,
 )
 
 
@@ -21,7 +22,7 @@ class SourceView(BaseModel):
     kind: str
     capabilities: list[Capability]
     last_sync_at: datetime | None
-    last_sync_error: str | None
+    last_sync_error: SyncErrorCode | None
 
 
 class SignalView(BaseModel):

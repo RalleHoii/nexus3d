@@ -14,8 +14,8 @@ def _run(connection: Connection) -> None:
         target_metadata=target_metadata,
         render_as_batch=True,  # SQLite needs batch mode for ALTER TABLE
     )
-    with context.begin_transaction():
-        context.run_migrations()
+    # The caller (nexus3d.db.migration_connection) owns the transaction.
+    context.run_migrations()
 
 
 connection = config.attributes.get("connection")
@@ -27,5 +27,7 @@ else:
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
     )
-    with engine.connect() as conn:
+    from nexus3d.db import migration_connection
+
+    with migration_connection(engine) as conn:
         _run(conn)

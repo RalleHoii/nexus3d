@@ -2,18 +2,24 @@
 
 import logging
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from nexus3d.connectors.base import InventorySnapshot, StatusObservation
-from nexus3d.domain import RelationOrigin, RelationType
+from nexus3d.domain import RelationOrigin, RelationType, SyncErrorCode
 from nexus3d.inventory.models import RelationRow, ResourceRow, SourceRow, StatusSampleRow
 
 log = logging.getLogger(__name__)
+
+CLOCK_SKEW_WARNING = timedelta(minutes=5)
+
+
+class InvalidConnectorDataError(ValueError):
+    pass
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,6 +31,23 @@ class SyncResult:
     """Relations or observations referencing unknown resources."""
 
 
+def validate_connector_output(
+    snapshot: InventorySnapshot | None, observations: Sequence[StatusObservation]
+) -> None:
+    """Reject output that would corrupt the inventory, before anything is written."""
+    if snapshot is not None:
+        seen: set[str] = set()
+        for record in snapshot.resources:
+            if record.external_id in seen:
+                raise InvalidConnectorDataError(f"duplicate external_id {record.external_id!r}")
+            seen.add(record.external_id)
+    for obs in observations:
+        if obs.observed_at.tzinfo is None:
+            raise InvalidConnectorDataError(f"naive observed_at for {obs.external_id!r}")
+        if obs.ttl_seconds <= 0:
+            raise InvalidConnectorDataError(f"non-positive ttl for {obs.external_id!r}")
+
+
 def ensure_source(session: Session, name: str, kind: str, now: datetime) -> SourceRow:
     source = session.scalar(select(SourceRow).where(SourceRow.name == name))
     if source is None:
@@ -34,13 +57,9 @@ def ensure_source(session: Session, name: str, kind: str, now: datetime) -> Sour
     return source
 
 
-def apply_sync(
-    session: Session,
-    source: SourceRow,
-    snapshot: InventorySnapshot,
-    observations: Sequence[StatusObservation],
-    now: datetime,
-) -> SyncResult:
+def _apply_resources(
+    session: Session, source: SourceRow, snapshot: InventorySnapshot, now: datetime
+) -> tuple[dict[str, ResourceRow], int, int]:
     existing = {
         row.external_id: row
         for row in session.scalars(select(ResourceRow).where(ResourceRow.source_id == source.id))
@@ -100,34 +119,91 @@ def apply_sync(
                 origin=RelationOrigin.DISCOVERED,
             )
         )
+    return by_external, skipped, len(wanted)
+
+
+def apply_sync(
+    session: Session,
+    source: SourceRow,
+    snapshot: InventorySnapshot | None,
+    observations: Sequence[StatusObservation] | None,
+    now: datetime,
+) -> SyncResult:
+    """Apply one sync. ``None`` means the connector does not provide that capability:
+    the corresponding stored data is left untouched."""
+    validate_connector_output(snapshot, observations or [])
+    if snapshot is not None:
+        by_external, skipped, relations = _apply_resources(session, source, snapshot, now)
+    else:
+        relations = 0
+        by_external, skipped = (
+            {
+                row.external_id: row
+                for row in session.scalars(
+                    select(ResourceRow).where(
+                        ResourceRow.source_id == source.id, ResourceRow.removed_at.is_(None)
+                    )
+                )
+            },
+            0,
+        )
 
     applied = 0
-    for obs in observations:
-        resource = by_external.get(obs.external_id)
-        if resource is None:
-            skipped += 1
-            continue
-        sample = session.get(StatusSampleRow, (resource.id, obs.signal))
-        if sample is None:
-            sample = StatusSampleRow(resource_id=resource.id, signal=obs.signal)
-            session.add(sample)
-        sample.status = obs.status
-        sample.observed_at = obs.observed_at
-        sample.collected_at = now
-        sample.ttl_seconds = obs.ttl_seconds
-        sample.detail = obs.detail
-        applied += 1
+    if observations is not None:
+        reported: set[tuple[uuid.UUID, str]] = set()
+        for obs in observations:
+            resource = by_external.get(obs.external_id)
+            if resource is None:
+                skipped += 1
+                continue
+            observed_at = obs.observed_at
+            if observed_at > now:
+                # A source clock running ahead must not extend freshness.
+                if observed_at - now > CLOCK_SKEW_WARNING:
+                    log.warning("source %s: observation from the future clamped", source.name)
+                observed_at = now
+            sample = session.get(StatusSampleRow, (resource.id, obs.signal))
+            if sample is None:
+                sample = StatusSampleRow(resource_id=resource.id, signal=obs.signal)
+                session.add(sample)
+            sample.status = obs.status
+            sample.observed_at = observed_at
+            sample.collected_at = now
+            sample.ttl_seconds = obs.ttl_seconds
+            sample.detail = obs.detail
+            reported.add((resource.id, obs.signal))
+            applied += 1
+        # Signals the source no longer reports would otherwise linger as unknown forever.
+        source_resource_ids = select(ResourceRow.id).where(ResourceRow.source_id == source.id)
+        for sample in session.scalars(
+            select(StatusSampleRow).where(StatusSampleRow.resource_id.in_(source_resource_ids))
+        ):
+            if (sample.resource_id, sample.signal) not in reported:
+                session.delete(sample)
 
     source.last_sync_at = now
     source.last_sync_error = None
     return SyncResult(
         resources=len(by_external),
-        relations=len(wanted),
+        relations=relations,
         observations=applied,
         skipped=skipped,
     )
 
 
-def record_sync_failure(session: Session, source: SourceRow, error: str) -> None:
+def record_sync_failure(source: SourceRow, code: SyncErrorCode) -> None:
     """Keep existing data; status samples age out to ``unknown`` via their TTL."""
-    source.last_sync_error = error[:500]
+    source.last_sync_error = code.value
+
+
+def retire_unconfigured_sources(
+    session: Session, configured: Collection[str], now: datetime
+) -> None:
+    """Resources of sources that are no longer configured must not appear as present."""
+    for source in session.scalars(select(SourceRow).where(SourceRow.name.not_in(configured))):
+        for row in session.scalars(
+            select(ResourceRow).where(
+                ResourceRow.source_id == source.id, ResourceRow.removed_at.is_(None)
+            )
+        ):
+            row.removed_at = now

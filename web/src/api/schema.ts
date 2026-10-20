@@ -321,8 +321,7 @@ export interface components {
             kind: string;
             /** Last Sync At */
             last_sync_at: string | null;
-            /** Last Sync Error */
-            last_sync_error: string | null;
+            last_sync_error: components["schemas"]["SyncErrorCode"] | null;
             /** Name */
             name: string;
         };
@@ -331,6 +330,13 @@ export interface components {
          * @enum {string}
          */
         Status: "healthy" | "degraded" | "down" | "unknown";
+        /**
+         * SyncErrorCode
+         * @description Why a source sync failed. Deliberately coarse: raw error messages can contain
+         *     credentials, hostnames or response bodies and are only written to server logs.
+         * @enum {string}
+         */
+        SyncErrorCode: "unreachable" | "timeout" | "auth" | "unsupported" | "invalid_data" | "internal";
         /** TopologyView */
         TopologyView: {
             /**

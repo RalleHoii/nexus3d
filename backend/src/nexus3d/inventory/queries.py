@@ -9,7 +9,7 @@ from datetime import datetime
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from nexus3d.domain import Capability, ResourceType, Status
+from nexus3d.domain import Capability, ResourceType, Status, SyncErrorCode
 from nexus3d.inventory.models import RelationRow, ResourceRow, SourceRow, StatusSampleRow
 from nexus3d.inventory.status import evaluate_signal, overall_status
 from nexus3d.inventory.views import (
@@ -22,6 +22,7 @@ from nexus3d.inventory.views import (
 )
 
 TOPOLOGY_LIMIT = 5000
+_BATCH_SIZE = 200
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,7 +42,7 @@ def list_sources(
             kind=row.kind,
             capabilities=sorted(capabilities.get(row.name, frozenset())),
             last_sync_at=row.last_sync_at,
-            last_sync_error=row.last_sync_error,
+            last_sync_error=SyncErrorCode(row.last_sync_error) if row.last_sync_error else None,
         )
         for row in rows
     ]
@@ -117,7 +118,7 @@ def list_resources(
 
     items: list[ResourceView] = []
     has_more = False
-    batch_size = max(limit, 200)
+    batch_size = max(limit, _BATCH_SIZE)
     offset = 0
     while not has_more:
         rows = list(session.scalars(query.offset(offset).limit(batch_size)))
