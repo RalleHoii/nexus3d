@@ -1,6 +1,6 @@
 import { lazy, Suspense, useMemo, useState } from "react";
 
-import type { Resource, Status, Topology } from "../api/client";
+import type { Resource, Status } from "../api/client";
 import { useTopology } from "../api/queries";
 import { type Filters, isFiltering, matches, NO_FILTERS } from "../topology/filters";
 import { supportsWebGL } from "../scene/webgl";
@@ -17,9 +17,13 @@ function byAttention(a: Resource, b: Resource): number {
   return SEVERITY[a.status] - SEVERITY[b.status] || a.name.localeCompare(b.name);
 }
 
-export function Console({ topologyOverride }: { topologyOverride?: Topology }) {
+function focusListItem(id: string) {
+  document.querySelector<HTMLElement>(`[data-resource-id="${CSS.escape(id)}"]`)?.focus();
+}
+
+export function Console() {
   const query = useTopology();
-  const topology = topologyOverride ?? query.data;
+  const topology = query.data;
   const canRender3d = useMemo(() => supportsWebGL(), []);
   const [view, setView] = useState<"3d" | "list">(canRender3d ? "3d" : "list");
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
@@ -40,6 +44,9 @@ export function Console({ topologyOverride }: { topologyOverride?: Topology }) {
     return c;
   }, [resources]);
 
+  // A resource that disappears on refresh drops the selection for good, so the
+  // panel does not reopen by itself if it comes back later.
+  if (selectedId !== null && topology && !byId.has(selectedId)) setSelectedId(null);
   const selected = selectedId !== null && byId.has(selectedId) ? selectedId : null;
   const show3d = view === "3d" && canRender3d;
 
@@ -51,8 +58,14 @@ export function Console({ topologyOverride }: { topologyOverride?: Topology }) {
           3D topology unavailable: this browser has no WebGL. The list view shows the same data.
         </p>
       )}
-      <div className="flex min-h-0 flex-1">
-        <nav
+      {topology?.truncated && (
+        <p role="alert" className="border-b border-line bg-raised px-4 py-2 text-sm text-degraded">
+          The inventory is larger than the display limit. Only the first{" "}
+          {String(resources.length)} resources and the relations between them are shown.
+        </p>
+      )}
+      <main className="flex min-h-0 flex-1">
+        <section
           aria-label="Inventory"
           className={`flex shrink-0 flex-col border-r border-line ${show3d ? "w-[320px]" : "w-full max-w-3xl"}`}
         >
@@ -81,9 +94,9 @@ export function Console({ topologyOverride }: { topologyOverride?: Topology }) {
               </p>
             )}
           </div>
-        </nav>
+        </section>
         {show3d && (
-          <main className="relative min-w-0 flex-1" aria-label="Topology">
+          <section className="relative min-w-0 flex-1" aria-label="Topology">
             {topology && (
               <Suspense fallback={<p className="p-4 text-sm text-muted">Loading 3D view…</p>}>
                 <TopologyScene
@@ -104,7 +117,7 @@ export function Console({ topologyOverride }: { topologyOverride?: Topology }) {
             >
               Fit view
             </button>
-          </main>
+          </section>
         )}
         {!show3d && <div className="flex-1" />}
         {selected && (
@@ -114,10 +127,11 @@ export function Console({ topologyOverride }: { topologyOverride?: Topology }) {
             onSelect={setSelectedId}
             onClose={() => {
               setSelectedId(null);
+              focusListItem(selected);
             }}
           />
         )}
-      </div>
+      </main>
     </div>
   );
 }

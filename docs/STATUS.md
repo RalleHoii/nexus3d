@@ -41,8 +41,12 @@ _Last updated: 2026-10-20_
 - Selection is shared between 3D, list and detail panel; clicking empty space clears it.
 - No-WebGL fallback to the list view.
 - Untrusted data is never rendered as HTML (lint rule + test).
-- Tests: 20 unit/component tests (Vitest), 7 end-to-end tests (Playwright, software
-  WebGL, real clicks into the scene); CI job `e2e` uploads the report with screenshots.
+- Truncated topologies are announced; a selection whose resource disappears is dropped;
+  Escape closes the detail panel and focus returns to the list.
+- Tests: 23 unit/component tests (Vitest), 8 end-to-end tests (Playwright, software
+  WebGL, real clicks into the scene, pixel check that filtering dims the 3D view, no
+  console errors); CI job `e2e` uploads the report with screenshots.
+- Independent review by a subagent; all findings addressed.
 - Performance harness `/?perf=N` (dev only). The 300-resource target is not yet
   verified on a GPU (see ADR 0008).
 

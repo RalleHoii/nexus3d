@@ -1,3 +1,5 @@
+import { useEffect, useRef } from "react";
+
 import type { Relation, Resource } from "../api/client";
 import { useResource } from "../api/queries";
 import { SHARED_ZONE } from "../topology/layout";
@@ -56,6 +58,35 @@ export function DetailPanel({ resourceId, byId, onSelect, onClose }: {
   onClose: () => void;
 }) {
   const { data, isError } = useResource(resourceId);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const focusHeading = useRef(false);
+  const loaded = data?.id === resourceId;
+
+  // Escape closes the panel from anywhere except text inputs.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.target instanceof HTMLInputElement) return;
+      onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [onClose]);
+
+  // Following a relation link replaces the clicked button; move focus to the new
+  // heading instead of losing it.
+  useEffect(() => {
+    if (loaded && focusHeading.current) {
+      focusHeading.current = false;
+      heading.current?.focus();
+    }
+  }, [loaded, resourceId]);
+
+  const follow = (id: string) => {
+    focusHeading.current = true;
+    onSelect(id);
+  };
 
   return (
     <aside
@@ -68,7 +99,13 @@ export function DetailPanel({ resourceId, byId, onSelect, onClose }: {
             <p className="mono-label text-faint">
               {TYPE_LABEL[data.type]} · {data.zone ?? SHARED_ZONE}
             </p>
-            <h2 className="mt-1 truncate text-xl font-medium tracking-[-0.02em]">{data.name}</h2>
+            <h2
+              ref={heading}
+              tabIndex={-1}
+              className="mt-1 truncate text-xl font-medium tracking-[-0.02em] focus:outline-none"
+            >
+              {data.name}
+            </h2>
             <p className="mt-2 flex items-center gap-2 text-sm">
               <StatusIcon status={data.status} />
               {STATUS_LABEL[data.status]}
@@ -132,13 +169,13 @@ export function DetailPanel({ resourceId, byId, onSelect, onClose }: {
                   relations={data.relations_out}
                   direction="out"
                   byId={byId}
-                  onSelect={onSelect}
+                  onSelect={follow}
                 />
                 <RelationList
                   relations={data.relations_in}
                   direction="in"
                   byId={byId}
-                  onSelect={onSelect}
+                  onSelect={follow}
                 />
               </div>
             </Section>

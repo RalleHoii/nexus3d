@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Resource, ResourceDetail, Source, Topology } from "../api/client";
@@ -25,7 +25,7 @@ const api = resource("1", "shop-api", { type: "service" });
 const db = resource("2", "postgres", { type: "database", status: "degraded" });
 const grafana = resource("3", "grafana", { status: "unknown", stale: true });
 
-const topology: Topology = {
+const baseTopology: Topology = {
   generated_at: "2026-01-15T12:00:00Z",
   resources: [api, db, grafana],
   relations: [{ id: "r1", type: "connects_to", origin: "discovered", from_id: "1", to_id: "2" }],
@@ -58,7 +58,7 @@ const apiDetail: ResourceDetail = {
       detail: "HTTP 200",
     },
   ],
-  relations_out: topology.relations,
+  relations_out: baseTopology.relations,
   relations_in: [],
 };
 
@@ -66,7 +66,10 @@ function respond(body: unknown): Promise<Response> {
   return Promise.resolve(Response.json(body));
 }
 
+let topology: Topology = baseTopology;
+
 beforeEach(() => {
+  topology = baseTopology;
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string) => {
@@ -85,12 +88,15 @@ afterEach(() => {
 
 function renderConsole() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  render(
     <QueryClientProvider client={client}>
       <Console />
     </QueryClientProvider>,
   );
+  return client;
 }
+
+const details = () => screen.queryByRole("complementary", { name: "Resource details" });
 
 describe("Console", () => {
   it("falls back to the list view without WebGL", async () => {
@@ -144,5 +150,43 @@ describe("Console", () => {
     const panel = await screen.findByRole("complementary", { name: "Resource details" });
     expect(await within(panel).findByText("<img src=x onerror=alert(1)>")).toBeDefined();
     expect(panel.querySelector("img")).toBeNull();
+  });
+
+  it("closes the details with Escape and returns focus to the list", async () => {
+    renderConsole();
+    const item = await screen.findByRole("button", { name: /shop-api/ });
+    fireEvent.click(item);
+    await screen.findByRole("complementary", { name: "Resource details" });
+
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    expect(details()).toBeNull();
+    expect(document.activeElement).toBe(item);
+  });
+
+  it("warns when the topology is truncated", async () => {
+    topology = { ...baseTopology, truncated: true };
+    renderConsole();
+
+    expect((await screen.findByRole("alert")).textContent).toContain("display limit");
+  });
+
+  it("drops the selection when the resource disappears", async () => {
+    const client = renderConsole();
+    fireEvent.click(await screen.findByRole("button", { name: /shop-api/ }));
+    await screen.findByRole("complementary", { name: "Resource details" });
+
+    act(() => {
+      client.setQueryData(["topology"], { ...baseTopology, resources: [db, grafana] });
+    });
+    await waitFor(() => {
+      expect(details()).toBeNull();
+    });
+
+    act(() => {
+      client.setQueryData(["topology"], baseTopology);
+    });
+    expect(await screen.findByRole("button", { name: /shop-api/ })).toBeDefined();
+    expect(details()).toBeNull();
   });
 });

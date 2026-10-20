@@ -17,10 +17,12 @@ testable end to end.
   (service, container, VM), data, infra (host, network). No force simulation:
   the same inventory always produces the same picture.
 - **Encoding:** shape = resource type (one shared geometry per type); status =
-  colour plus material style (healthy neutral, degraded amber, down red and
-  pulsing, unknown wireframe). Labels and the list repeat the status icon.
-  Filtered-out resources and their edges are dimmed, not removed, so the
-  picture does not jump.
+  colour plus material style (healthy neutral, degraded amber, down red with a
+  square ground ring and a pulse unless reduced motion is requested, unknown
+  wireframe). Labels and the list repeat the status icon. Filtered-out
+  resources and their edges are dimmed, not removed, so the picture does not
+  jump. Materials are always `transparent` and only `opacity` changes: toggling
+  `transparent` at runtime does not recompile the shader in three.js.
 - **Labels** are a plain DOM layer above the canvas, positioned by projecting
   anchor points on every rendered frame. drei's `Html` was dropped: each
   instance creates its own React root, and the first instance reliably

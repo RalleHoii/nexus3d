@@ -19,6 +19,7 @@ export function ResourceList({ resources, selectedId, onSelect, wide = false }: 
           <button
             type="button"
             aria-current={r.id === selectedId}
+            data-resource-id={r.id}
             onClick={() => {
               onSelect(r.id);
             }}

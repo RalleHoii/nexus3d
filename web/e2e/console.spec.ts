@@ -24,6 +24,29 @@ async function clickIn3d(page: Page, name: string): Promise<void> {
   await page.mouse.click(point.x, point.y);
 }
 
+/** Average brightness (0-255) of a 9x9 patch of the rendered page around `point`. */
+async function brightness(page: Page, point: { x: number; y: number }): Promise<number> {
+  const clip = { x: point.x - 4, y: point.y - 4, width: 9, height: 9 };
+  const png = (await page.screenshot({ clip })).toString("base64");
+  return page.evaluate(async (data) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${data}`;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("no 2d context");
+    context.drawImage(image, 0, 0);
+    const pixels = context.getImageData(0, 0, image.width, image.height).data;
+    let sum = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      sum += ((pixels[i] ?? 0) + (pixels[i + 1] ?? 0) + (pixels[i + 2] ?? 0)) / 3;
+    }
+    return sum / (pixels.length / 4);
+  }, png);
+}
+
 const details = (page: Page) => page.getByRole("complementary", { name: "Resource details" });
 const list = (page: Page) => page.getByRole("list", { name: "Resources" });
 
@@ -56,7 +79,7 @@ test("clicking empty space in the 3D view clears the selection", async ({ page }
   await clickIn3d(page, "traefik");
   await expect(details(page)).toBeVisible();
 
-  const canvas = page.getByRole("main", { name: "Topology" });
+  const canvas = page.getByRole("region", { name: "Topology" });
   const box = await canvas.boundingBox();
   if (!box) throw new Error("no canvas");
   await page.mouse.click(box.x + 20, box.y + 20);
@@ -89,8 +112,37 @@ test("the list view works without the 3D canvas", async ({ page }) => {
   await expect(details(page).getByRole("heading", { name: "redis" })).toBeVisible();
 });
 
-test("overview screenshot", async ({ page }, testInfo) => {
+test("filtering dims resources in the 3D view", async ({ page }) => {
+  const id = await resourceId(page, "app-vps");
   await page.waitForFunction(() => "__nexus3d" in window);
-  await page.waitForTimeout(500);
+  const point = await page.evaluate(
+    (resource) => (window as unknown as { __nexus3d: Probe }).__nexus3d.project(resource),
+    id,
+  );
+  if (!point) throw new Error("app-vps is not in the scene");
+  const before = await brightness(page, point);
+
+  await page
+    .getByRole("group", { name: "Filter by status" })
+    .getByRole("button", { name: /Degraded/ })
+    .click();
+  await expect(list(page).getByRole("button")).toHaveCount(1);
+
+  await expect.poll(() => brightness(page, point)).toBeLessThan(before * 0.6);
+});
+
+test("renders without console errors", async ({ page }, testInfo) => {
+  const errors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.reload();
+  await page.waitForFunction(() => "__nexus3d" in window);
+  await clickIn3d(page, "postgres");
+  await expect(details(page)).toBeVisible();
+
+  // React StrictMode in dev is fine; real errors are not.
+  expect(errors).toEqual([]);
   await testInfo.attach("overview", { body: await page.screenshot(), contentType: "image/png" });
 });

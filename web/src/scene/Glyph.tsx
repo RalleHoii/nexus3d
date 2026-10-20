@@ -116,10 +116,20 @@ export function Glyph({
           roughness={0.55}
           metalness={0.1}
           wireframe={status === "unknown"}
-          transparent={dimmed}
+          // Always transparent: toggling `transparent` at runtime would need a shader
+          // recompile (three bakes OPAQUE into the program), so only opacity varies.
+          transparent
+          depthWrite={!dimmed}
           opacity={opacity}
         />
       </mesh>
+      {status === "down" && (
+        // Non-motion cue for "down" (ADR 0007): a status ring, also with reduced motion.
+        <mesh position={[0, -NODE_Y + 0.05, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[0.62, 0.74, 4, 1, Math.PI / 4]} />
+          <meshBasicMaterial color={color} transparent opacity={opacity} />
+        </mesh>
+      )}
       {(selected || hovered) && (
         <mesh position={[0, -NODE_Y + 0.06, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <ringGeometry args={[0.85, selected ? 1.0 : 0.92, 48]} />

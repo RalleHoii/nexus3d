@@ -50,7 +50,7 @@ function Lines({ segments, color, opacity }: { segments: Segment[]; color: strin
   }, [segments]);
   if (segments.length === 0) return null;
   return (
-    <lineSegments key={positions.length}>
+    <lineSegments key={positions.length} frustumCulled={false}>
       <bufferGeometry>
         <bufferAttribute attach="attributes-position" args={[positions, 3]} />
       </bufferGeometry>
@@ -210,25 +210,34 @@ function fitDistance(camera: PerspectiveCamera, layout: Layout, aspect: number):
 function CameraRig({ layout, fitToken }: { layout: Layout; fitToken: number }) {
   const camera = useThree((s) => s.camera) as PerspectiveCamera;
   const size = useThree((s) => s.size);
-  const controls = useThree((s) => s.controls) as {
-    target: Vector3;
-    update: () => void;
-  } | null;
+  const get = useThree((s) => s.get);
   const invalidate = useThree((s) => s.invalidate);
   const fitted = useRef("");
+  const empty = layout.positions.size === 0;
 
   useEffect(() => {
     const { width, height } = size;
-    const key = `${String(layout.width)}:${String(layout.depth)}:${String(fitToken)}`;
+    // Background refreshes must not move the camera: refit only on first render,
+    // when the first resources arrive, and on "Fit view".
+    const key = `${String(empty)}:${String(fitToken)}`;
     if (width === 0 || height === 0 || fitted.current === key) return;
     fitted.current = key;
     const distance = fitDistance(camera, layout, width / height);
     camera.position.copy(VIEW_DIRECTION).multiplyScalar(distance);
     camera.lookAt(0, 0, 0);
-    controls?.target.set(0, 0, 0);
-    controls?.update();
+    const controls = get().controls as {
+      target: Vector3;
+      maxDistance: number;
+      update: () => void;
+    } | null;
+    if (controls) {
+      // Never let the zoom limit undo the fit (narrow viewports need more distance).
+      controls.maxDistance = Math.max(distance * 2.5, 60);
+      controls.target.set(0, 0, 0);
+      controls.update();
+    }
     invalidate();
-  }, [camera, controls, size, layout, fitToken, invalidate]);
+  }, [camera, get, size, layout, empty, fitToken, invalidate]);
 
   return null;
 }
@@ -258,6 +267,7 @@ function TestProbe({ layout }: { layout: Layout }) {
       project(id: string): { x: number; y: number } | null {
         const p = layout.positions.get(id);
         if (!p) return null;
+        camera.updateMatrixWorld();
         const v = new Vector3(p.x, NODE_Y, p.z).project(camera);
         const rect = canvas.getBoundingClientRect();
         return {
@@ -305,7 +315,6 @@ export default function TopologyScene({
   const showAllLabels = topology.resources.length <= ALL_LABELS_UP_TO;
   const focusId = hoveredId ?? selectedId;
   const focus = topology.resources.find((r) => r.id === focusId);
-  const maxDistance = Math.max(layout.width, layout.depth, 20) * 3;
   const elements = useRef(new Map<string, HTMLElement>());
 
   const anchors = useMemo(() => {
@@ -383,7 +392,6 @@ export default function TopologyScene({
           enableDamping
           maxPolarAngle={Math.PI / 2.3}
           minDistance={6}
-          maxDistance={maxDistance}
         />
         <CameraRig layout={layout} fitToken={fitToken} />
         <Animator active={animate && topology.resources.some((r) => r.status === "down")} />
