@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from nexus3d.auth.service import LoginThrottle, SetupToken
 from nexus3d.db import SessionFactory
+from nexus3d.diagnosis.service import DiagnosisService
 from nexus3d.domain import Capability
 from nexus3d.domain.clock import Clock
 from nexus3d.incidents.broadcast import Broadcaster
@@ -25,6 +26,7 @@ class AppContext:
     throttle: LoginThrottle
     cookie_secure: bool
     allowed_origins: frozenset[str]
+    diagnosis: DiagnosisService
 
 
 def get_context(request: Request) -> AppContext:

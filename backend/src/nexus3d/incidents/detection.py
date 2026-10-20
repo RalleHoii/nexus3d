@@ -63,7 +63,7 @@ def blast_radius(graph: DependencyGraph, failing: Iterable[uuid.UUID]) -> set[uu
     return seen - start
 
 
-def _dependency_closure(graph: DependencyGraph, node: uuid.UUID) -> set[uuid.UUID]:
+def dependency_closure(graph: DependencyGraph, node: uuid.UUID) -> set[uuid.UUID]:
     """Everything ``node`` transitively depends on (excluding itself)."""
     seen: set[uuid.UUID] = set()
     queue = deque([node])
@@ -90,7 +90,7 @@ def _assign(
     """
     failing = set(since)
     explained_by = {
-        n: {d for d in _dependency_closure(graph, n) & failing if since[d] <= since[n]}
+        n: {d for d in dependency_closure(graph, n) & failing if since[d] <= since[n]}
         for n in failing
     }
     origins = {n for n, deps in explained_by.items() if not deps}

@@ -95,6 +95,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/diagnoses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Diagnoses
+         * @description Newest first.
+         */
+        get: operations["listDiagnoses"];
+        put?: never;
+        /**
+         * Start Diagnosis
+         * @description Start a read-only investigation. Poll the run until it is no longer active.
+         */
+        post: operations["startDiagnosis"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/diagnoses/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Diagnosis */
+        get: operations["getDiagnosis"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/diagnoses/{run_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Diagnosis */
+        post: operations["cancelDiagnosis"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/events": {
         parameters: {
             query?: never;
@@ -386,6 +444,41 @@ export interface components {
          * @enum {string}
          */
         Capability: "sync_resources" | "get_status" | "discover_relations" | "query_metrics" | "query_logs";
+        /** Cause */
+        Cause: {
+            /** Evidence Ids */
+            evidence_ids?: string[];
+            /** Explanation */
+            explanation: string;
+            /** Rank */
+            rank: number;
+            /**
+             * Resource Id
+             * Format: uuid
+             */
+            resource_id: string;
+            /** Resource Name */
+            resource_name: string;
+        };
+        /** Check */
+        Check: {
+            /** Error */
+            error: string | null;
+            /** Evidence Id */
+            evidence_id: string | null;
+            outcome: components["schemas"]["ToolOutcome"];
+            /** Resource Id */
+            resource_id: string | null;
+            /** Resource Name */
+            resource_name: string | null;
+            /** Tool */
+            tool: string;
+        };
+        /**
+         * Confidence
+         * @enum {string}
+         */
+        Confidence: "low" | "medium" | "high";
         /**
          * EventKind
          * @enum {string}
@@ -427,6 +520,42 @@ export interface components {
             simulated: boolean;
             to_status: components["schemas"]["Status"] | null;
         };
+        /** EvidenceView */
+        EvidenceView: {
+            /**
+             * Collected At
+             * Format: date-time
+             */
+            collected_at: string;
+            /** Content */
+            content: {
+                [key: string]: unknown;
+            };
+            /** Content Sha256 */
+            content_sha256: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Observed At */
+            observed_at: string | null;
+            /** Redactions */
+            redactions: number;
+            /**
+             * Resource Id
+             * Format: uuid
+             */
+            resource_id: string;
+            /** Resource Name */
+            resource_name: string | null;
+            /** Source */
+            source: string;
+            /** Tool */
+            tool: string;
+            /** Truncated */
+            truncated: boolean;
+        };
         /** FaultView */
         FaultView: {
             /** Active */
@@ -438,6 +567,19 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** Finding */
+        Finding: {
+            /** Evidence Ids */
+            evidence_ids?: string[];
+            kind: components["schemas"]["FindingKind"];
+            /** Statement */
+            statement: string;
+        };
+        /**
+         * FindingKind
+         * @enum {string}
+         */
+        FindingKind: "fact" | "hypothesis";
         /** Health */
         Health: {
             /**
@@ -616,6 +758,35 @@ export interface components {
             to_id: string;
             type: components["schemas"]["RelationType"];
         };
+        /** Report */
+        Report: {
+            /** Affected Resource Ids */
+            affected_resource_ids: string[];
+            /** Causes */
+            causes: components["schemas"]["Cause"][];
+            /** Checks */
+            checks: components["schemas"]["Check"][];
+            confidence: components["schemas"]["Confidence"];
+            /** Findings */
+            findings: components["schemas"]["Finding"][];
+            /** Missing Data */
+            missing_data: string[];
+            /**
+             * Next Steps
+             * @description Suggestions only; Nexus3d never acts on them.
+             */
+            next_steps: string[];
+            /** Summary */
+            summary: string;
+            /** Uncertainties */
+            uncertainties: string[];
+            /**
+             * Validation Notes
+             * @description Corrections made by the citation check.
+             */
+            validation_notes?: string[];
+            verdict: components["schemas"]["Verdict"];
+        };
         /** ResourceDetailView */
         ResourceDetailView: {
             /** Attributes */
@@ -722,6 +893,86 @@ export interface components {
             /** Zone */
             zone: string | null;
         };
+        /** RunDetailView */
+        RunDetailView: {
+            /** Calls */
+            calls: components["schemas"]["ToolCallView"][];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Evidence */
+            evidence: components["schemas"]["EvidenceView"][];
+            /** Failure */
+            failure: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            report: components["schemas"]["Report"] | null;
+            /** Requested By */
+            requested_by: string;
+            /** Simulated */
+            simulated: boolean;
+            /** Started At */
+            started_at: string | null;
+            state: components["schemas"]["RunState"];
+            /**
+             * Target Id
+             * Format: uuid
+             */
+            target_id: string;
+            target_kind: components["schemas"]["TargetKind"];
+            /** Target Name */
+            target_name: string;
+            /** Tool Calls */
+            tool_calls: number;
+            verdict: components["schemas"]["Verdict"] | null;
+        };
+        /**
+         * RunState
+         * @enum {string}
+         */
+        RunState: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+        /** RunView */
+        RunView: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Failure */
+            failure: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Requested By */
+            requested_by: string;
+            /** Simulated */
+            simulated: boolean;
+            /** Started At */
+            started_at: string | null;
+            state: components["schemas"]["RunState"];
+            /**
+             * Target Id
+             * Format: uuid
+             */
+            target_id: string;
+            target_kind: components["schemas"]["TargetKind"];
+            /** Target Name */
+            target_name: string;
+            /** Tool Calls */
+            tool_calls: number;
+            verdict: components["schemas"]["Verdict"] | null;
+        };
         /** SessionView */
         SessionView: {
             /** Authenticated */
@@ -805,6 +1056,15 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** StartRequest */
+        StartRequest: {
+            /**
+             * Target Id
+             * Format: uuid
+             */
+            target_id: string;
+            target_kind: components["schemas"]["TargetKind"];
+        };
         /**
          * Status
          * @enum {string}
@@ -817,6 +1077,42 @@ export interface components {
          * @enum {string}
          */
         SyncErrorCode: "unreachable" | "timeout" | "auth" | "unsupported" | "invalid_data" | "internal";
+        /**
+         * TargetKind
+         * @enum {string}
+         */
+        TargetKind: "resource" | "incident";
+        /** ToolCallView */
+        ToolCallView: {
+            /** Arguments */
+            arguments: {
+                [key: string]: unknown;
+            } | null;
+            /** Duration Ms */
+            duration_ms: number;
+            /** Error */
+            error: string | null;
+            /** Evidence Id */
+            evidence_id: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            outcome: components["schemas"]["ToolOutcome"];
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Tool */
+            tool: string;
+        };
+        /**
+         * ToolOutcome
+         * @enum {string}
+         */
+        ToolOutcome: "success" | "denied" | "failed";
         /** TopologyView */
         TopologyView: {
             /**
@@ -834,6 +1130,11 @@ export interface components {
              */
             truncated: boolean;
         };
+        /**
+         * Verdict
+         * @enum {string}
+         */
+        Verdict: "identified" | "probable" | "inconclusive";
     };
     responses: never;
     parameters: never;
@@ -1072,6 +1373,217 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionView"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    listDiagnoses: {
+        parameters: {
+            query?: {
+                target_id?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunView"][];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    startDiagnosis: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunView"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    getDiagnosis: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunDetailView"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    cancelDiagnosis: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunView"];
                 };
             };
             /** @description Not Found */

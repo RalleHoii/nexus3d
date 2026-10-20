@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     allowed_origins: list[str] = []
     """Extra origins (e.g. ``https://nexus.example``) allowed to make changes, for reverse
     proxies that rewrite the Host header. Same-origin requests are always allowed."""
+    diagnosis_max_tool_calls: int = Field(default=20, ge=1, le=20)
+    """Tool calls per diagnosis run (hard limit 20)."""
+    diagnosis_max_seconds: float = Field(default=90, gt=0, le=90)
+    """Run time per diagnosis (hard limit 90 s)."""
     cookie_secure: bool = False
     """Mark the session cookie Secure. Enable when served over HTTPS (recommended)."""
     setup_token: str | None = Field(default=None, min_length=16)

@@ -1,0 +1,93 @@
+"""Report schema and the server-side citation check.
+
+Every factual statement must cite evidence collected by the same run. The check
+runs on every report, whoever wrote it (rules now, a model later): uncited facts
+become hypotheses, references to unknown evidence are dropped, and a verdict of
+``identified`` needs a cited cause.
+"""
+
+import uuid
+from collections.abc import Set
+
+from pydantic import BaseModel, Field
+
+from nexus3d.domain import Confidence, FindingKind, ToolOutcome, Verdict
+
+
+class Finding(BaseModel):
+    kind: FindingKind
+    statement: str = Field(max_length=500)
+    evidence_ids: list[uuid.UUID] = Field(default_factory=list)
+
+
+class Cause(BaseModel):
+    resource_id: uuid.UUID
+    resource_name: str
+    rank: int = Field(ge=1)
+    explanation: str = Field(max_length=500)
+    evidence_ids: list[uuid.UUID] = Field(default_factory=list)
+
+
+class Check(BaseModel):
+    tool: str
+    resource_id: uuid.UUID | None
+    resource_name: str | None
+    outcome: ToolOutcome
+    error: str | None
+    evidence_id: uuid.UUID | None
+
+
+class Report(BaseModel):
+    verdict: Verdict
+    confidence: Confidence
+    summary: str = Field(max_length=1000)
+    affected_resource_ids: list[uuid.UUID]
+    causes: list[Cause]
+    findings: list[Finding]
+    checks: list[Check]
+    uncertainties: list[str]
+    next_steps: list[str] = Field(description="Suggestions only; Nexus3d never acts on them.")
+    missing_data: list[str]
+    validation_notes: list[str] = Field(
+        default_factory=list, description="Corrections made by the citation check."
+    )
+
+
+def validate_report(report: Report, evidence_ids: Set[uuid.UUID]) -> Report:
+    notes: list[str] = []
+    findings: list[Finding] = []
+    for finding in report.findings:
+        cited = [e for e in finding.evidence_ids if e in evidence_ids]
+        if len(cited) != len(finding.evidence_ids):
+            notes.append(f"Removed references to unknown evidence from: {finding.statement!r}")
+        kind = finding.kind
+        if kind is FindingKind.FACT and not cited:
+            kind = FindingKind.HYPOTHESIS
+            notes.append(f"No evidence cited, marked as hypothesis: {finding.statement!r}")
+        findings.append(finding.model_copy(update={"kind": kind, "evidence_ids": cited}))
+
+    causes: list[Cause] = []
+    for cause in report.causes:
+        cited = [e for e in cause.evidence_ids if e in evidence_ids]
+        if len(cited) != len(cause.evidence_ids):
+            notes.append(f"Removed references to unknown evidence from cause {cause.resource_name}")
+        causes.append(cause.model_copy(update={"evidence_ids": cited}))
+
+    verdict, confidence = report.verdict, report.confidence
+    top = causes[0] if causes else None
+    if verdict is Verdict.IDENTIFIED and (top is None or not top.evidence_ids):
+        verdict, confidence = Verdict.PROBABLE, Confidence.MEDIUM
+        notes.append("Verdict lowered to probable: the top cause cites no evidence")
+    if verdict is not Verdict.INCONCLUSIVE and top is None:
+        verdict, confidence = Verdict.INCONCLUSIVE, Confidence.LOW
+        notes.append("Verdict lowered to inconclusive: no cause given")
+
+    return report.model_copy(
+        update={
+            "findings": findings,
+            "causes": causes,
+            "verdict": verdict,
+            "confidence": confidence,
+            "validation_notes": [*report.validation_notes, *notes],
+        }
+    )

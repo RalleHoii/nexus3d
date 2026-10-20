@@ -129,3 +129,38 @@ class ToolOutcome(StrEnum):
     """Refused before running: unknown tool, invalid arguments, out of scope, budget."""
     FAILED = "failed"
     """Allowed, but failed: unsupported by the source, timeout, error."""
+
+
+class RunState(StrEnum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+class Verdict(StrEnum):
+    IDENTIFIED = "identified"
+    """One cause explains all failures and is corroborated by independent evidence."""
+    PROBABLE = "probable"
+    """A most likely cause, but not fully corroborated or not explaining everything."""
+    INCONCLUSIVE = "inconclusive"
+    """No cause can be named from the available evidence (or nothing is wrong)."""
+
+
+class Confidence(StrEnum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
+class TargetKind(StrEnum):
+    RESOURCE = "resource"
+    INCIDENT = "incident"
+
+
+class FindingKind(StrEnum):
+    FACT = "fact"
+    """Observed; must cite evidence."""
+    HYPOTHESIS = "hypothesis"
+    """Inferred; may cite evidence that supports it."""

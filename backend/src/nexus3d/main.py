@@ -15,10 +15,19 @@ from nexus3d.api.context import AppContext
 from nexus3d.api.problems import install_problem_handlers
 from nexus3d.auth.service import LoginThrottle, SetupToken, has_users
 from nexus3d.db import create_db_engine, create_session_factory, run_migrations
+from nexus3d.diagnosis.service import DiagnosisService
 from nexus3d.domain.clock import Clock, SystemClock
 from nexus3d.incidents.broadcast import Broadcaster
 from nexus3d.settings import Settings, get_settings
-from nexus3d.sources import Runtime, build_simulation, build_sources, retire_unconfigured
+from nexus3d.sources import (
+    ConnectorGateway,
+    Runtime,
+    build_simulation,
+    build_sources,
+    retire_unconfigured,
+)
+from nexus3d.tools.builtin import BUILTIN_TOOLS
+from nexus3d.tools.registry import ToolEnv, ToolRegistry
 
 log = logging.getLogger("nexus3d")
 
@@ -34,6 +43,18 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         factory = create_session_factory(engine)
         sources = build_sources(settings, clock)
         runtime = Runtime(sources, factory, clock, Broadcaster())
+        registry = ToolRegistry(ToolEnv(factory, ConnectorGateway(sources), clock))
+        for tool in BUILTIN_TOOLS:
+            registry.register(tool)
+        diagnosis = DiagnosisService(
+            factory,
+            clock,
+            registry,
+            max_tool_calls=settings.diagnosis_max_tool_calls,
+            max_seconds=settings.diagnosis_max_seconds,
+        )
+        if interrupted := diagnosis.recover():
+            log.warning("marked %d interrupted diagnosis run(s) as failed", interrupted)
         setup_token = SetupToken(settings.setup_token)
         with factory() as session:
             if not has_users(session) and settings.setup_token is None:
@@ -52,6 +73,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             throttle=LoginThrottle(),
             cookie_secure=settings.cookie_secure,
             allowed_origins=frozenset(o.rstrip("/") for o in settings.allowed_origins),
+            diagnosis=diagnosis,
         )
         await asyncio.to_thread(retire_unconfigured, sources, factory, clock)
         await runtime.refresh()
@@ -60,6 +82,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             yield
         finally:
             task.cancel()
+            await diagnosis.shutdown()
             with contextlib.suppress(asyncio.CancelledError):
                 await task
             for source in sources:
