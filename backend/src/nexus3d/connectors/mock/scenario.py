@@ -22,6 +22,12 @@ class ScenarioSignal(_Strict):
     ttl_seconds: int = Field(default=120, gt=0)
 
 
+class ScenarioLog(_Strict):
+    level: str = Field(pattern=r"^(debug|info|warning|error|critical)$")
+    message: str
+    age_seconds: int = Field(default=60, ge=0)
+
+
 class ScenarioResource(_Strict):
     id: str = Field(min_length=1)
     type: ResourceType
@@ -29,6 +35,7 @@ class ScenarioResource(_Strict):
     zone: str | None = None
     attributes: dict[str, AttributeValue] = Field(default_factory=dict)
     signals: dict[str, ScenarioSignal] = Field(default_factory=dict)
+    logs: list[ScenarioLog] = Field(default_factory=list)
 
 
 class ScenarioRelation(_Strict):
@@ -45,6 +52,10 @@ class FaultSignal(_Strict):
     ttl_seconds: int = Field(default=120, gt=0)
 
 
+class FaultLog(ScenarioLog):
+    resource: str
+
+
 class ScenarioFault(_Strict):
     """A controlled failure for demos and tests. Overrides signals of the mock only."""
 
@@ -54,6 +65,7 @@ class ScenarioFault(_Strict):
     expected_origin: str
     """Resource id that actually causes the fault (ground truth for evaluations)."""
     signals: list[FaultSignal] = Field(min_length=1)
+    logs: list[FaultLog] = Field(default_factory=list)
 
 
 class Scenario(_Strict):
@@ -78,7 +90,11 @@ class Scenario(_Strict):
         if len(fault_names) != len(set(fault_names)):
             raise ValueError("duplicate fault names")
         for fault in self.faults:
-            refs = [fault.expected_origin, *(s.resource for s in fault.signals)]
+            refs = [
+                fault.expected_origin,
+                *(s.resource for s in fault.signals),
+                *(log.resource for log in fault.logs),
+            ]
             for ref in refs:
                 if ref not in known:
                     raise ValueError(f"fault {fault.name!r} references unknown resource {ref!r}")

@@ -59,6 +59,16 @@ class StatusObservation:
     """Produced by a fault simulation (mock connector only), not observed."""
 
 
+@dataclass(frozen=True, slots=True)
+class LogEntry:
+    at: datetime
+    """Timezone-aware UTC."""
+    level: str
+    message: str
+    """Untrusted text from the infrastructure."""
+    simulated: bool = False
+
+
 class Connector(ABC):
     kind: ClassVar[str]
     capabilities: ClassVar[frozenset[Capability]]
@@ -68,6 +78,10 @@ class Connector(ABC):
 
     async def get_status(self) -> Sequence[StatusObservation]:
         raise CapabilityNotSupportedError(self.kind, Capability.GET_STATUS)
+
+    async def query_logs(self, external_id: str, since: datetime, limit: int) -> Sequence[LogEntry]:
+        """Newest last, at most ``limit`` entries not older than ``since``."""
+        raise CapabilityNotSupportedError(self.kind, Capability.QUERY_LOGS)
 
     @abstractmethod
     async def close(self) -> None:

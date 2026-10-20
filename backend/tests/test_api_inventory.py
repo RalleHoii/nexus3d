@@ -30,7 +30,7 @@ def test_sources_report_capabilities(client: TestClient) -> None:
 
     assert source["name"] == "demo"
     assert source["kind"] == "mock"
-    assert "query_logs" not in source["capabilities"]
+    assert "query_metrics" not in source["capabilities"]  # declared unsupported
     assert "sync_resources" in source["capabilities"]
     assert source["last_sync_error"] is None
 

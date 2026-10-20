@@ -6,6 +6,7 @@ import logging
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 
 from sqlalchemy import select
 
@@ -34,6 +35,7 @@ from nexus3d.simulation import (
     SimulationView,
     UnknownFaultError,
 )
+from nexus3d.tools.gateway import LiveSignal, LogLine
 
 log = logging.getLogger(__name__)
 
@@ -281,6 +283,42 @@ class MockSimulation:
         for name in self._connector.active_faults:
             await self._toggle(name, False)
         return self.view()
+
+
+class ConnectorGateway:
+    """SourceGateway for the diagnosis tools: read-only views onto the connectors."""
+
+    def __init__(self, sources: list[ConfiguredSource]) -> None:
+        self._connectors = {s.name: s.connector for s in sources}
+
+    def capabilities(self, source_name: str) -> frozenset[Capability]:
+        connector = self._connectors.get(source_name)
+        return connector.capabilities if connector else frozenset()
+
+    async def live_status(self, source_name: str, external_id: str) -> list[LiveSignal]:
+        connector = self._connectors[source_name]
+        observations = await connector.get_status()
+        return [
+            LiveSignal(
+                signal=o.signal,
+                status=o.status,
+                observed_at=o.observed_at,
+                ttl_seconds=o.ttl_seconds,
+                detail=o.detail,
+                simulated=o.simulated,
+            )
+            for o in observations
+            if o.external_id == external_id
+        ]
+
+    async def logs(
+        self, source_name: str, external_id: str, since: datetime, limit: int
+    ) -> list[LogLine]:
+        entries = await self._connectors[source_name].query_logs(external_id, since, limit)
+        return [
+            LogLine(at=e.at, level=e.level, message=e.message, simulated=e.simulated)
+            for e in entries
+        ]
 
 
 def build_simulation(settings: Settings, runtime: Runtime) -> SimulationController | None:

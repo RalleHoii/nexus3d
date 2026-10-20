@@ -121,3 +121,11 @@ class AuditOutcome(StrEnum):
     """Refused by a rule: bad credentials, invalid arguments, out of scope, budget."""
     FAILED = "failed"
     """Allowed, but failed while running."""
+
+
+class ToolOutcome(StrEnum):
+    SUCCESS = "success"
+    DENIED = "denied"
+    """Refused before running: unknown tool, invalid arguments, out of scope, budget."""
+    FAILED = "failed"
+    """Allowed, but failed: unsupported by the source, timeout, error."""

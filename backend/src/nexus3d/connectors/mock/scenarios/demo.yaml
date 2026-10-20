@@ -17,6 +17,8 @@ resources:
     zone: edge-vps
     attributes: { image: "traefik:v3", ports: "80,443" }
     signals: { availability: { status: healthy } }
+    logs:
+      - { level: info, message: "Configuration loaded from docker provider", age_seconds: 3600 }
   - id: status-page
     type: container
     name: status-page
@@ -79,6 +81,9 @@ resources:
     zone: app-vps
     attributes: { image: "shop-api:1.8.2", port: 8080 }
     signals: { availability: { status: healthy }, latency: { status: healthy, detail: "p95 140 ms" } }
+    logs:
+      - { level: info, message: "GET /api/products 200 38ms", age_seconds: 30 }
+      - { level: info, message: "POST /api/cart 201 52ms", age_seconds: 20 }
   - id: shop-worker
     type: container
     name: shop-worker
@@ -117,6 +122,9 @@ resources:
     zone: homeserver
     attributes: { image: "postgres:17", engine: postgresql }
     signals: { availability: { status: healthy }, connections: { status: healthy, detail: "42 of 200" } }
+    logs:
+      - { level: info, message: "checkpoint complete: wrote 1840 buffers (11.2%)", age_seconds: 1200 }
+      - { level: info, message: "automatic vacuum of table \"shop.public.orders\": index scans: 1", age_seconds: 400 }
   - id: nextcloud
     type: container
     name: nextcloud
@@ -131,6 +139,8 @@ resources:
     signals:
       availability: { status: healthy }
       backup: { status: degraded, detail: "Last successful backup 26 hours ago (expected every 24 h)" }
+    logs:
+      - { level: warning, message: "Backup skipped: repository lock held by another process", age_seconds: 7200 }
   - id: prometheus
     type: service
     name: prometheus
@@ -234,6 +244,12 @@ faults:
       - { resource: site-shop, signal: http, status: degraded, detail: "HTTP 502 on checkout pages" }
       - { resource: site-cloud, signal: http, status: down, detail: "HTTP 503 in 1.2 s" }
       - { resource: backup, signal: backup, status: down, detail: "pg_dump failed: connection refused" }
+    logs:
+      - { resource: postgres, level: info, message: "received fast shutdown request", age_seconds: 95 }
+      - { resource: postgres, level: critical, message: "PANIC: could not write to file \"pg_wal/xlogtemp.31\": Input/output error", age_seconds: 90 }
+      - { resource: shop-api, level: error, message: "database error: connection refused (postgres:5432)", age_seconds: 60 }
+      - { resource: shop-api, level: error, message: "GET /api/orders 503 5002ms", age_seconds: 30 }
+      - { resource: nextcloud, level: error, message: "SQLSTATE[08006] could not connect to server: Connection refused", age_seconds: 45 }
 
   - name: certificate-expired
     title: Expired TLS certificate
@@ -242,6 +258,8 @@ faults:
     signals:
       - { resource: cert-shop, signal: validity, status: down, detail: "Expired 3 hours ago" }
       - { resource: site-shop, signal: http, status: down, detail: "TLS handshake failed: certificate has expired" }
+    logs:
+      - { resource: traefik, level: error, message: "Unable to obtain ACME certificate for domains \"shop.example\": rate limit exceeded", age_seconds: 600 }
 
   - name: proxy-misrouting
     title: Proxy misrouting
@@ -250,6 +268,9 @@ faults:
     signals:
       - { resource: traefik, signal: routing, status: degraded, detail: "Router shop@docker: service not found" }
       - { resource: site-shop, signal: http, status: down, detail: "HTTP 404 page not found (served by proxy)" }
+    logs:
+      - { resource: traefik, level: info, message: "Configuration loaded from docker provider", age_seconds: 300 }
+      - { resource: traefik, level: error, message: "service \"shop@docker\" does not exist, entryPoint=websecure routerName=shop@docker", age_seconds: 280 }
 
   - name: mesh-partition
     title: VPN mesh partition
@@ -259,6 +280,9 @@ faults:
       - { resource: wg-mesh, signal: tunnel, status: down, detail: "1 of 3 peers connected (homeserver unreachable)" }
       - { resource: shop-api, signal: latency, status: degraded, detail: "Database timeout after 5 s" }
       - { resource: shop-worker, signal: availability, status: degraded, detail: "Retrying database connection" }
+    logs:
+      - { resource: shop-api, level: error, message: "database timeout after 5000ms (postgres:5432)", age_seconds: 40 }
+      - { resource: shop-worker, level: warning, message: "retrying database connection (attempt 4)", age_seconds: 20 }
 
   - name: disk-full
     title: Disk full on home server
@@ -268,3 +292,7 @@ faults:
       - { resource: homeserver, signal: disk, status: degraded, detail: "/var at 98% (2.1 GB free)" }
       - { resource: postgres, signal: availability, status: degraded, detail: "could not extend file: No space left on device" }
       - { resource: nextcloud, signal: availability, status: degraded, detail: "Uploads failing: insufficient storage" }
+    logs:
+      - { resource: homeserver, level: warning, message: "EXT4-fs warning (device sda3): ext4_da_write_begin: no space left", age_seconds: 300 }
+      - { resource: postgres, level: error, message: "could not extend file \"base/16384/24601\": No space left on device", age_seconds: 240 }
+      - { resource: nextcloud, level: error, message: "Upload failed: Insufficient storage", age_seconds: 120 }

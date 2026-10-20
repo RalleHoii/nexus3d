@@ -105,3 +105,19 @@ name = "The simulation contract knows no implementation"
 type = "forbidden"
 source_modules = ["nexus3d.simulation"]
 forbidden_modules = ["nexus3d.connectors", "nexus3d.sources", "nexus3d.api", "nexus3d.db"]
+
+[[tool.importlinter.contracts]]
+name = "Tools reach infrastructure only through the source gateway"
+type = "forbidden"
+source_modules = ["nexus3d.tools"]
+forbidden_modules = [
+    "nexus3d.api", "nexus3d.connectors", "nexus3d.diagnosis", "nexus3d.llm", "nexus3d.sources",
+]
+
+[[tool.importlinter.contracts]]
+name = "Audit and auth stay independent of infrastructure"
+type = "forbidden"
+source_modules = ["nexus3d.audit", "nexus3d.auth"]
+forbidden_modules = [
+    "nexus3d.api", "nexus3d.connectors", "nexus3d.diagnosis", "nexus3d.sources", "nexus3d.tools",
+]

@@ -1,10 +1,11 @@
 from collections.abc import Sequence
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import ClassVar
 
 from nexus3d.connectors.base import (
     Connector,
     InventorySnapshot,
+    LogEntry,
     RelationRecord,
     ResourceRecord,
     StatusObservation,
@@ -17,7 +18,12 @@ from nexus3d.domain.clock import Clock
 class MockConnector(Connector):
     kind: ClassVar[str] = "mock"
     capabilities: ClassVar[frozenset[Capability]] = frozenset(
-        {Capability.SYNC_RESOURCES, Capability.GET_STATUS, Capability.DISCOVER_RELATIONS}
+        {
+            Capability.SYNC_RESOURCES,
+            Capability.GET_STATUS,
+            Capability.DISCOVER_RELATIONS,
+            Capability.QUERY_LOGS,
+        }
     )
 
     def __init__(self, scenario: Scenario, clock: Clock) -> None:
@@ -92,6 +98,30 @@ class MockConnector(Connector):
                     simulated=True,
                 )
         return list(observations.values())
+
+    async def query_logs(self, external_id: str, since: datetime, limit: int) -> Sequence[LogEntry]:
+        now = self._clock.now()
+        entries = [
+            LogEntry(
+                at=now - timedelta(seconds=log.age_seconds), level=log.level, message=log.message
+            )
+            for r in self._scenario.resources
+            if r.id == external_id
+            for log in r.logs
+        ]
+        for name in self._active:
+            entries += [
+                LogEntry(
+                    at=now - timedelta(seconds=log.age_seconds),
+                    level=log.level,
+                    message=log.message,
+                    simulated=True,
+                )
+                for log in self._faults[name].logs
+                if log.resource == external_id
+            ]
+        recent = sorted((e for e in entries if e.at >= since), key=lambda e: e.at)
+        return recent[-limit:] if limit > 0 else []
 
     async def close(self) -> None:
         return None
