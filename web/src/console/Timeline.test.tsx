@@ -47,4 +47,15 @@ describe("Timeline", () => {
       }),
     ).toBe("Removed resource: down → healthy");
   });
+
+  it("renders events without a target as plain rows, not buttons", () => {
+    render(
+      <TimelineList
+        events={[event, { ...event, id: "e2", incident_id: "i1" }]}
+        onSelectResource={() => undefined}
+      />,
+    );
+
+    expect(screen.queryAllByRole("button")).toHaveLength(0);
+  });
 });

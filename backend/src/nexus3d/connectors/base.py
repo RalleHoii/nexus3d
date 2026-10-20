@@ -55,6 +55,8 @@ class StatusObservation:
     ttl_seconds: int
     """After this long without a fresh observation the status counts as unknown."""
     detail: str | None = None
+    simulated: bool = False
+    """Produced by a fault simulation (mock connector only), not observed."""
 
 
 class Connector(ABC):

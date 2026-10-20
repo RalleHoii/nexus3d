@@ -21,13 +21,18 @@ class Broadcaster:
     """Each subscriber gets a bounded queue. A slow client that overflows it gets
     a ``resync`` message instead of the dropped events and reloads its data."""
 
-    def __init__(self, queue_size: int = 100) -> None:
+    def __init__(self, queue_size: int = 100, max_subscribers: int = 50) -> None:
         self._queue_size = queue_size
+        self.max_subscribers = max_subscribers
         self._subscribers: set[asyncio.Queue[StreamMessage]] = set()
 
     @property
     def subscriber_count(self) -> int:
         return len(self._subscribers)
+
+    @property
+    def full(self) -> bool:
+        return len(self._subscribers) >= self.max_subscribers
 
     def publish(self, events: list[EventView]) -> None:
         """Must be called from the event loop thread."""

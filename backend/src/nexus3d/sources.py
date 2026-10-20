@@ -4,6 +4,7 @@ and keeps the inventory in sync with them."""
 import asyncio
 import logging
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from sqlalchemy import select
@@ -16,7 +17,7 @@ from nexus3d.domain.clock import Clock
 from nexus3d.incidents.broadcast import Broadcaster
 from nexus3d.incidents.detection import evaluate
 from nexus3d.incidents.models import EventRow
-from nexus3d.incidents.queries import event_views, prune_events
+from nexus3d.incidents.queries import event_views, prune_events, prune_incidents
 from nexus3d.incidents.views import EventView
 from nexus3d.inventory.sync import (
     InvalidConnectorDataError,
@@ -26,12 +27,19 @@ from nexus3d.inventory.sync import (
     retire_unconfigured_sources,
 )
 from nexus3d.settings import Settings
-from nexus3d.simulation import FaultView, SimulationController, SimulationView, UnknownFaultError
+from nexus3d.simulation import (
+    FaultView,
+    SimulationController,
+    SimulationFailedError,
+    SimulationView,
+    UnknownFaultError,
+)
 
 log = logging.getLogger(__name__)
 
 SYNC_TIMEOUT_SECONDS = 60.0
 EVENT_RETENTION = 5000
+RESOLVED_INCIDENT_RETENTION = 500
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,7 +152,8 @@ class Runtime:
     """Keeps the inventory and incidents current and publishes new events.
 
     Refreshes are serialised: the periodic loop and simulation changes never
-    interleave.
+    interleave, and a simulation change is applied inside the same critical
+    section as the refresh that reflects it.
     """
 
     def __init__(
@@ -154,37 +163,44 @@ class Runtime:
         clock: Clock,
         broadcaster: Broadcaster,
         event_retention: int = EVENT_RETENTION,
+        resolved_incident_retention: int = RESOLVED_INCIDENT_RETENTION,
     ) -> None:
         self.sources = sources
         self.factory = factory
         self.clock = clock
         self.broadcaster = broadcaster
         self.event_retention = event_retention
+        self.resolved_incident_retention = resolved_incident_retention
         self._lock = asyncio.Lock()
 
-    def simulating(self) -> bool:
-        return any(
-            isinstance(s.connector, MockConnector) and s.connector.active_faults
-            for s in self.sources
-        )
-
-    async def refresh(self, note: Note | None = None) -> None:
-        """Sync all sources, evaluate incidents, publish events. Never raises."""
+    async def refresh(
+        self, note: Note | None = None, change: Callable[[], None] | None = None
+    ) -> bool:
+        """Apply ``change`` (if any), sync all sources, evaluate incidents and publish
+        events. Never raises; returns False if the evaluation failed. Events created
+        before a failure are still published."""
         async with self._lock:
+            if change is not None:
+                change()
             ids: list[uuid.UUID] = []
             for source in self.sources:
                 ids += await sync_source(source, self.factory, self.clock)
+            ok = True
             try:
                 ids += await asyncio.to_thread(self._evaluate, note)
-                views = await asyncio.to_thread(self._load, ids)
             except Exception:
                 log.exception("incident evaluation failed")
-                return
+                ok = False
+            try:
+                views = await asyncio.to_thread(self._load, ids)
+            except Exception:
+                log.exception("loading new events failed")
+                return False
             if views:
                 self.broadcaster.publish(views)
+            return ok
 
     def _evaluate(self, note: Note | None) -> list[uuid.UUID]:
-        simulated = self.simulating()
         with transaction(self.factory) as session:
             now = self.clock.now()
             created = []
@@ -192,21 +208,21 @@ class Runtime:
                 event = EventRow(at=now, kind=note.kind, detail=note.detail, simulated=True)
                 session.add(event)
                 created.append(event)
-            created += evaluate(session, now, simulated=simulated)
+            created += evaluate(session, now)
             session.flush()
             prune_events(session, self.event_retention)
+            prune_incidents(session, self.resolved_incident_retention)
             return [e.id for e in created]
 
     def _load(self, ids: list[uuid.UUID]) -> list[EventView]:
+        """Events in creation order (ids are monotonic)."""
         if not ids:
             return []
         with self.factory() as session:
-            rows = list(
-                session.scalars(select(EventRow).where(EventRow.id.in_(ids)).order_by(EventRow.at))
+            rows = session.scalars(
+                select(EventRow).where(EventRow.id.in_(ids)).order_by(EventRow.id)
             )
-            order = {event_id: i for i, event_id in enumerate(ids)}
-            rows.sort(key=lambda r: order[r.id])
-            return event_views(session, rows)
+            return event_views(session, list(rows))
 
     async def run_forever(self, interval: float) -> None:
         while True:
@@ -242,23 +258,28 @@ class MockSimulation:
                 return fault.title
         raise UnknownFaultError(name)
 
+    async def _toggle(self, name: str, on: bool) -> None:
+        if (name in self._connector.active_faults) == on:
+            return
+        kind = EventKind.SIMULATION_STARTED if on else EventKind.SIMULATION_STOPPED
+        change = self._connector.activate if on else self._connector.deactivate
+        ok = await self._runtime.refresh(Note(kind, self._title(name)), change=lambda: change(name))
+        if not ok:
+            raise SimulationFailedError(name)
+
     async def activate(self, name: str) -> SimulationView:
-        title = self._title(name)
-        if name not in self._connector.active_faults:
-            self._connector.activate(name)
-            await self._runtime.refresh(Note(EventKind.SIMULATION_STARTED, title))
+        self._title(name)  # unknown names fail before anything changes
+        await self._toggle(name, True)
         return self.view()
 
     async def deactivate(self, name: str) -> SimulationView:
-        title = self._title(name)
-        if name in self._connector.active_faults:
-            self._connector.deactivate(name)
-            await self._runtime.refresh(Note(EventKind.SIMULATION_STOPPED, title))
+        self._title(name)
+        await self._toggle(name, False)
         return self.view()
 
     async def clear(self) -> SimulationView:
         for name in self._connector.active_faults:
-            await self.deactivate(name)
+            await self._toggle(name, False)
         return self.view()
 
 

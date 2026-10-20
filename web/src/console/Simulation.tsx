@@ -8,19 +8,16 @@ export function SimulationMenu() {
   const { activate, deactivate, clear } = useSimulationControl();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) return;
-    const close = (event: MouseEvent | KeyboardEvent) => {
-      if (event instanceof KeyboardEvent ? event.key === "Escape" : !root.current?.contains(event.target as Node)) {
-        setOpen(false);
-      }
+    const close = (event: MouseEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
     };
     window.addEventListener("mousedown", close);
-    window.addEventListener("keydown", close);
     return () => {
       window.removeEventListener("mousedown", close);
-      window.removeEventListener("keydown", close);
     };
   }, [open]);
 
@@ -29,8 +26,19 @@ export function SimulationMenu() {
   const active = simulation.faults.filter((f) => f.active);
 
   return (
-    <div ref={root} className="relative">
+    <div
+      ref={root}
+      className="relative"
+      onKeyDown={(event) => {
+        // Escape closes only the menu (not an open detail panel) and keeps focus here.
+        if (event.key !== "Escape" || !open) return;
+        event.stopPropagation();
+        setOpen(false);
+        trigger.current?.focus();
+      }}
+    >
       <button
+        ref={trigger}
         type="button"
         aria-expanded={open}
         aria-controls="simulation-menu"

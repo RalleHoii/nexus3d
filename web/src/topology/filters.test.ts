@@ -13,6 +13,7 @@ const db: Resource = {
   attributes: {},
   status: "degraded",
   stale: false,
+  simulated: false,
   last_seen_at: "2026-01-01T00:00:00Z",
 };
 

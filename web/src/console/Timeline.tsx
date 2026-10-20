@@ -8,22 +8,25 @@ import { SimBadge } from "./SimBadge";
 export function TimelineList({ events, onSelectResource, onSelectIncident, timeZone }: {
   events: readonly TimelineEvent[];
   onSelectResource: (id: string) => void;
-  onSelectIncident: (id: string) => void;
+  /** Without it, incident events link to their resource (or nothing). */
+  onSelectIncident?: (id: string) => void;
   timeZone?: string;
 }) {
   if (events.length === 0) return <p className="px-4 py-2 text-sm text-muted">No events yet.</p>;
   return (
     <ol aria-label="Events" className="divide-y divide-line">
       {events.map((event) => {
-        const target = event.incident_id
-          ? () => {
-              if (event.incident_id) onSelectIncident(event.incident_id);
-            }
-          : event.resource_id
+        const { incident_id: incidentId, resource_id: resourceId } = event;
+        const target =
+          incidentId && onSelectIncident
             ? () => {
-                if (event.resource_id) onSelectResource(event.resource_id);
+                onSelectIncident(incidentId);
               }
-            : undefined;
+            : resourceId
+              ? () => {
+                  onSelectResource(resourceId);
+                }
+              : undefined;
         const content = (
           <>
             <time

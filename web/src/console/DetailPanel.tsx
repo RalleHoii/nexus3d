@@ -7,6 +7,7 @@ import { RELATION_VERB, STATUS_LABEL, TYPE_LABEL } from "../topology/vocabulary"
 import { StatusIcon } from "../ui/StatusIcon";
 import { localTime, timeAgo } from "../ui/time";
 import { useEscape } from "../ui/useEscape";
+import { SimBadge } from "./SimBadge";
 
 export function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -135,6 +136,7 @@ export function DetailPanel({ resourceId, byId, onSelect, onClose }: {
                       <StatusIcon status={s.status} />
                       <span className="font-mono">{s.signal}</span>
                       <span className="text-muted">{STATUS_LABEL[s.status]}</span>
+                      {s.simulated && <SimBadge />}
                       {s.stale && (
                         <span className="mono-label text-unknown">
                           stale · last reported {STATUS_LABEL[s.reported_status].toLowerCase()}

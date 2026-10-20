@@ -41,7 +41,7 @@ def problem_response(
 
 
 PROBLEM_RESPONSES: dict[int | str, dict[str, Any]] = {
-    status: {"model": Problem, "content": {PROBLEM_JSON: {}}} for status in (404, 422)
+    status: {"model": Problem, "content": {PROBLEM_JSON: {}}} for status in (404, 422, 503)
 }
 
 

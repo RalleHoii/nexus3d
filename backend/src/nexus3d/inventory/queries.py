@@ -71,16 +71,31 @@ def _signals(
                 collected_at=s.collected_at,
                 ttl_seconds=s.ttl_seconds,
                 detail=s.detail,
+                simulated=s.simulated,
             )
         )
     return result
 
 
-def current_statuses(session: Session, now: datetime) -> dict[uuid.UUID, Status]:
+@dataclass(frozen=True, slots=True)
+class CurrentState:
+    status: Status
+    simulated: bool
+    """Any current (non-stale) signal is simulated."""
+
+
+def current_state(session: Session, now: datetime) -> dict[uuid.UUID, CurrentState]:
     """Effective status of every present resource (stale signals count as unknown)."""
     rows = list(session.scalars(select(ResourceRow).where(ResourceRow.removed_at.is_(None))))
     signals = _signals(session, [r.id for r in rows], now)
-    return {r.id: overall_status(s.status for s in signals.get(r.id, [])) for r in rows}
+    result = {}
+    for r in rows:
+        own = signals.get(r.id, [])
+        result[r.id] = CurrentState(
+            status=overall_status(s.status for s in own),
+            simulated=any(s.simulated and not s.stale for s in own),
+        )
+    return result
 
 
 def _resource_view(row: ResourceRow, signals: list[SignalView]) -> ResourceView:
@@ -94,6 +109,7 @@ def _resource_view(row: ResourceRow, signals: list[SignalView]) -> ResourceView:
         attributes=row.attributes,
         status=overall_status(s.status for s in signals),
         stale=any(s.stale for s in signals),
+        simulated=any(s.simulated and not s.stale for s in signals),
         last_seen_at=row.last_seen_at,
     )
 

@@ -15,6 +15,9 @@ export function IncidentPanel({ incidentId, byId, onSelectResource, onClose }: {
 }) {
   const { data, isError } = useIncident(incidentId);
   useEscape(onClose);
+  const failing = data?.members.filter((m) => m.status === "down" || m.status === "degraded") ?? [];
+  const recovered =
+    data?.members.filter((m) => m.status !== "down" && m.status !== "degraded") ?? [];
 
   return (
     <aside
@@ -70,7 +73,7 @@ export function IncidentPanel({ incidentId, byId, onSelectResource, onClose }: {
         <>
           <Section title="Failing resources">
             <ul className="space-y-1">
-              {data.members.map((m) => (
+              {failing.map((m) => (
                 <li key={m.resource_id} className="flex items-center gap-2 text-sm">
                   <StatusIcon status={m.status} />
                   <button
@@ -94,6 +97,18 @@ export function IncidentPanel({ incidentId, byId, onSelectResource, onClose }: {
               resource. It comes from the topology alone and is not a diagnosis.
             </p>
           </Section>
+          {recovered.length > 0 && (
+            <Section title="No longer failing">
+              <ul className="space-y-1">
+                {recovered.map((m) => (
+                  <li key={m.resource_id} className="flex items-center gap-2 text-sm text-muted">
+                    <StatusIcon status={m.status} />
+                    {m.resource_name}
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
           {data.impacted_ids.length > 0 && (
             <Section title={`Possibly impacted (${String(data.impacted_ids.length)})`}>
               <p className="mb-2 text-xs text-faint">
@@ -122,11 +137,7 @@ export function IncidentPanel({ incidentId, byId, onSelectResource, onClose }: {
           )}
           <Section title="Events">
             <div className="-mx-4">
-              <TimelineList
-                events={[...data.events].reverse()}
-                onSelectResource={onSelectResource}
-                onSelectIncident={() => undefined}
-              />
+              <TimelineList events={[...data.events].reverse()} onSelectResource={onSelectResource} />
             </div>
           </Section>
         </>

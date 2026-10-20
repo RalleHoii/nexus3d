@@ -1,4 +1,8 @@
+from importlib import resources
+
+from alembic import command
 from alembic.autogenerate import compare_metadata
+from alembic.config import Config
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from sqlalchemy import text
@@ -59,4 +63,32 @@ def test_table_rebuild_in_migration_keeps_dependent_rows(database_url: str) -> N
     with engine.connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM relations")).scalar() == 1
         assert conn.execute(text("PRAGMA foreign_keys")).scalar() == 1
+    engine.dispose()
+
+
+def test_upgrade_keeps_existing_rows(database_url: str) -> None:
+    engine = create_db_engine(database_url)
+    config = Config()
+    config.set_main_option("script_location", str(resources.files("nexus3d") / "migrations"))
+    with migration_connection(engine) as conn:
+        config.attributes["connection"] = conn
+        command.upgrade(config, "0002")
+    with engine.begin() as conn:
+        conn.execute(
+            text("INSERT INTO sources (id, name, kind, created_at) VALUES ('s1', 's', 'k', :d)"),
+            {"d": "2026-01-01 00:00:00"},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO resources (id, source_id, external_id, type, name, attributes,"
+                " first_seen_at, last_seen_at)"
+                " VALUES ('r1', 's1', 'r1', 'host', 'r1', '{}', :d, :d)"
+            ),
+            {"d": "2026-01-01 00:00:00"},
+        )
+
+    run_migrations(engine)
+
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT last_simulated FROM resources")).scalar() == 0
     engine.dispose()

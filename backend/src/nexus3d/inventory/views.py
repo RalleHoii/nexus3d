@@ -34,6 +34,7 @@ class SignalView(BaseModel):
     collected_at: datetime
     ttl_seconds: int
     detail: str | None
+    simulated: bool = Field(description="Produced by a fault simulation, not observed.")
 
 
 class ResourceView(BaseModel):
@@ -46,6 +47,7 @@ class ResourceView(BaseModel):
     attributes: dict[str, AttributeValue]
     status: Status = Field(description="Worst current status over all signals.")
     stale: bool = Field(description="True if any signal is stale.")
+    simulated: bool = Field(description="True if any current signal is simulated.")
     last_seen_at: datetime
 
 

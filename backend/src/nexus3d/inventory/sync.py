@@ -171,6 +171,7 @@ def apply_sync(
             sample.collected_at = now
             sample.ttl_seconds = obs.ttl_seconds
             sample.detail = obs.detail
+            sample.simulated = obs.simulated
             reported.add((resource.id, obs.signal))
             applied += 1
         # Signals the source no longer reports would otherwise linger as unknown forever.

@@ -14,6 +14,7 @@ function resource(id: string, type: ResourceType, zone: string | null, name = id
     attributes: {},
     status: "healthy",
     stale: false,
+    simulated: false,
     last_seen_at: "2026-01-01T00:00:00Z",
   };
 }

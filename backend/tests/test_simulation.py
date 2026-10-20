@@ -40,7 +40,7 @@ def test_lists_faults(client: TestClient) -> None:
     assert not any(f["active"] for f in body["faults"])
 
 
-def test_demo_starts_without_open_incidents(client: TestClient) -> None:
+def test_demo_starts_with_one_small_incident(client: TestClient) -> None:
     # The demo's only problem is a degraded backup signal: one small incident.
     titles = [i["title"] for i in _open_incidents(client)]
     assert titles == ["backup degraded"]
@@ -129,3 +129,30 @@ def test_earlier_failure_is_not_absorbed_by_a_later_one(
     detail = client.get(f"/api/v1/incidents/{incidents[1]['id']}").json()
     assert _resource_id(client, "backup") not in detail["impacted_ids"]
     assert _resource_id(client, "caddy") in detail["impacted_ids"]
+
+
+def test_simulation_marks_the_real_incident_it_touches(
+    client: TestClient, clock: FixedClock
+) -> None:
+    [real] = _open_incidents(client)
+    assert real["simulated"] is False
+
+    _activate(client, clock, "database-outage")
+    clock.set(clock.now() + timedelta(seconds=5))
+    client.delete("/api/v1/simulation/faults")
+
+    backup = next(i for i in _open_incidents(client) if i["id"] == real["id"])
+    assert backup["simulated"] is True  # simulated data changed it, so it stays flagged
+    assert backup["severity"] == "degraded"  # recovered from the simulated "down"
+    events = client.get("/api/v1/events").json()["items"]
+    stopped = next(i for i, e in enumerate(events) if e["kind"] == "simulation_stopped")
+    # Everything that undoes the simulation is flagged as well.
+    assert all(e["simulated"] for e in events[: stopped + 1])
+
+
+def test_too_many_event_streams_are_refused(client: TestClient) -> None:
+    client.app.state.context.broadcaster.max_subscribers = 0  # type: ignore[attr-defined]
+
+    response = client.get("/api/v1/events/stream")
+
+    assert response.status_code == 503

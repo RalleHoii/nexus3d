@@ -54,10 +54,12 @@ def list_events(
     "/events/stream",
     operation_id="streamEvents",
     response_class=StreamingResponse,
-    responses={200: {"content": {"text/event-stream": {}}}},
+    responses={200: {"content": {"text/event-stream": {}}}, 503: PROBLEM_RESPONSES[404]},
 )
 def stream_events(context: ContextDep) -> StreamingResponse:
     """Server-Sent Events: each message is a JSON `StreamMessage` (`event` or `resync`)."""
+    if context.broadcaster.full:
+        raise HTTPException(503, "Too many open event streams")
     return StreamingResponse(
         context.broadcaster.stream(),
         media_type="text/event-stream",

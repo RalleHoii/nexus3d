@@ -89,6 +89,7 @@ class MockConnector(Connector):
                     observed_at=now,
                     ttl_seconds=f.ttl_seconds,
                     detail=f.detail,
+                    simulated=True,
                 )
         return list(observations.values())
 

@@ -26,6 +26,10 @@ class UnknownFaultError(KeyError):
     pass
 
 
+class SimulationFailedError(RuntimeError):
+    """The fault was toggled but the refresh that applies it failed."""
+
+
 class SimulationController(Protocol):
     def view(self) -> SimulationView: ...
 

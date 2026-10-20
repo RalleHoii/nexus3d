@@ -16,12 +16,19 @@ export function useEventStream(): void {
     if (typeof EventSource === "undefined") return;
     const source = new EventSource("/api/v1/events/stream");
     let timer: ReturnType<typeof setTimeout> | undefined;
-    source.onmessage = () => {
+    let connectedBefore = false;
+    const refresh = () => {
       if (timer !== undefined) return;
       timer = setTimeout(() => {
         timer = undefined;
         for (const key of LIVE_QUERY_KEYS) void client.invalidateQueries({ queryKey: key });
       }, BATCH_MS);
+    };
+    source.onmessage = refresh;
+    // After a reconnect (backend restart, network drop) events may have been missed.
+    source.onopen = () => {
+      if (connectedBefore) refresh();
+      connectedBefore = true;
     };
     return () => {
       clearTimeout(timer);

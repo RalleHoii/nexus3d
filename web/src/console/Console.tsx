@@ -22,8 +22,11 @@ function byAttention(a: Resource, b: Resource): number {
   return SEVERITY[a.status] - SEVERITY[b.status] || a.name.localeCompare(b.name);
 }
 
+/** Return focus after closing a panel; fall back to the main region if the
+ * element is gone (e.g. the incident resolved and left the list). */
 function focusElement(selector: string) {
-  document.querySelector<HTMLElement>(selector)?.focus();
+  const target = document.querySelector<HTMLElement>(selector) ?? document.querySelector("main");
+  target?.focus();
 }
 
 type Selection = { kind: "resource"; id: string } | { kind: "incident"; id: string } | null;
@@ -90,7 +93,7 @@ export function Console() {
           {String(resources.length)} resources and the relations between them are shown.
         </p>
       )}
-      <main className="flex min-h-0 flex-1">
+      <main tabIndex={-1} className="flex min-h-0 flex-1 focus:outline-none">
         <section
           aria-label="Inventory"
           className={`flex shrink-0 flex-col border-r border-line ${show3d ? "w-[320px]" : "w-full max-w-xl"}`}

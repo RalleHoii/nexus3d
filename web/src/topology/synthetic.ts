@@ -20,6 +20,7 @@ export function syntheticTopology(count: number): Topology {
       attributes: {},
       status: statuses[i % statuses.length] ?? "healthy",
       stale: false,
+      simulated: false,
       last_seen_at: "2026-01-01T00:00:00Z",
     });
     if (i > 0) {

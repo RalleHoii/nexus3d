@@ -1,4 +1,5 @@
 import uuid
+from collections import defaultdict
 from collections.abc import Sequence
 
 from sqlalchemy import delete, select
@@ -87,7 +88,13 @@ def list_incidents(
     query = select(IncidentRow).order_by(IncidentRow.opened_at.desc(), IncidentRow.id.desc())
     if state is not None:
         query = query.where(IncidentRow.state == state)
-    return [_incident_view(r, _members(session, r.id)) for r in session.scalars(query.limit(limit))]
+    rows = list(session.scalars(query.limit(limit)))
+    members: dict[uuid.UUID, list[IncidentMemberRow]] = defaultdict(list)
+    for m in session.scalars(
+        select(IncidentMemberRow).where(IncidentMemberRow.incident_id.in_([r.id for r in rows]))
+    ):
+        members[m.incident_id].append(m)
+    return [_incident_view(r, members[r.id]) for r in rows]
 
 
 def get_incident(session: Session, incident_id: uuid.UUID) -> IncidentDetailView | None:
@@ -129,6 +136,23 @@ def get_incident(session: Session, incident_id: uuid.UUID) -> IncidentDetailView
         impacted_ids=impacted,
         events=event_views(session, events),
     )
+
+
+def prune_incidents(session: Session, keep_resolved: int) -> None:
+    """Keep only the newest ``keep_resolved`` resolved incidents (members cascade)."""
+    cutoff = session.scalar(
+        select(IncidentRow.resolved_at)
+        .where(IncidentRow.state == IncidentState.RESOLVED)
+        .order_by(IncidentRow.resolved_at.desc(), IncidentRow.id.desc())
+        .offset(keep_resolved)
+        .limit(1)
+    )
+    if cutoff is not None:
+        stale = select(IncidentRow.id).where(
+            IncidentRow.state == IncidentState.RESOLVED, IncidentRow.resolved_at <= cutoff
+        )
+        session.execute(delete(IncidentMemberRow).where(IncidentMemberRow.incident_id.in_(stale)))
+        session.execute(delete(IncidentRow).where(IncidentRow.id.in_(stale)))
 
 
 def prune_events(session: Session, keep: int) -> None:

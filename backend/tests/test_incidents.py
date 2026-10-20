@@ -139,3 +139,69 @@ def test_events_are_listed_newest_first(session_factory: SessionFactory, clock: 
     timeline = [e.at for e in events + older]
     assert timeline == sorted(timeline, reverse=True)
     assert len({e.id for e in events + older}) == len(events + older)
+
+
+def test_earlier_failure_is_not_merged_into_a_later_outage(
+    session_factory: SessionFactory, clock: FixedClock
+) -> None:
+    _step(session_factory, clock, {})
+    _step(session_factory, clock, {"proxy": Status.DEGRADED})
+    _step(session_factory, clock, {"proxy": Status.DEGRADED, "db": Status.DOWN})
+
+    # web depends on both; it must not merge the two incidents into one.
+    events = _step(
+        session_factory, clock, {"proxy": Status.DEGRADED, "db": Status.DOWN, "web": Status.DOWN}
+    )
+
+    assert EventKind.INCIDENT_RESOLVED not in _kinds(events)
+    with session_factory() as session:
+        titles = sorted(i.title for i in queries.list_incidents(session, state=IncidentState.OPEN))
+    # web joins the newest explaining origin (db).
+    assert titles == ["db down · 1 affected", "proxy degraded"]
+
+
+def test_incident_continues_when_its_origin_recovers_first(
+    session_factory: SessionFactory, clock: FixedClock
+) -> None:
+    _step(session_factory, clock, {})
+    _step(session_factory, clock, {"db": Status.DOWN, "web": Status.DOWN})
+
+    events = _step(session_factory, clock, {"web": Status.DOWN})
+
+    assert EventKind.INCIDENT_RESOLVED not in _kinds(events)
+    with session_factory() as session:
+        [incident] = queries.list_incidents(session, state=IncidentState.OPEN)
+        assert incident.title == "web down"
+        detail = queries.get_incident(session, incident.id)
+        assert detail is not None
+        status = {m.resource_name: m.status for m in detail.members}
+        assert status == {"db": Status.HEALTHY, "web": Status.DOWN}  # db kept as history
+
+
+def test_same_evaluation_events_keep_their_order(
+    session_factory: SessionFactory, clock: FixedClock
+) -> None:
+    _step(session_factory, clock, {})
+    _step(session_factory, clock, {"db": Status.DOWN, "other": Status.DOWN})
+
+    with session_factory() as session:
+        events, _ = queries.list_events(session, limit=10)
+    kinds = [e.kind for e in reversed(events)]  # oldest first
+    # Status changes are recorded before the incidents they cause.
+    assert kinds.index(EventKind.INCIDENT_OPENED) > max(
+        i for i, k in enumerate(kinds) if k == EventKind.STATUS_CHANGED
+    )
+
+
+def test_old_resolved_incidents_are_pruned(
+    session_factory: SessionFactory, clock: FixedClock
+) -> None:
+    _step(session_factory, clock, {})
+    for _ in range(3):
+        _step(session_factory, clock, {"db": Status.DOWN})
+        _step(session_factory, clock, {})
+
+    with transaction(session_factory) as session:
+        queries.prune_incidents(session, keep_resolved=1)
+    with session_factory() as session:
+        assert len(queries.list_incidents(session)) == 1

@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, ForeignKey, Index, String, UniqueConstraint
+from sqlalchemy import JSON, Boolean, ForeignKey, Index, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from nexus3d.db import Base, UTCDateTime, str_enum
@@ -40,6 +40,8 @@ class ResourceRow(Base):
     """Set when the resource was missing from the latest sync of its source."""
     last_status: Mapped[Status | None] = mapped_column(str_enum(Status))
     """Effective status at the last incident evaluation (for change detection)."""
+    last_simulated: Mapped[bool] = mapped_column(Boolean, default=False)
+    """Whether that status was based on simulated data."""
     failing_since: Mapped[datetime | None] = mapped_column(UTCDateTime)
     """When the resource last entered ``degraded``/``down``; None while not failing."""
 
@@ -70,6 +72,7 @@ class StatusSampleRow(Base):
     collected_at: Mapped[datetime] = mapped_column(UTCDateTime)
     ttl_seconds: Mapped[int]
     detail: Mapped[str | None] = mapped_column(String(500))
+    simulated: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 Index("ix_relations_to_id", RelationRow.to_id)

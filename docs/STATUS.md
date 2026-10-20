@@ -63,7 +63,9 @@ _Last updated: 2026-10-20_
 - UI: open incidents list, incident panel (failing resources, suspected origin,
   possibly impacted, events), 3D focus on the incident path, timeline with local times
   (time zone tested), simulation menu.
-- Tests: 65 backend, 30 frontend, 11 end-to-end.
+- Independent review by a subagent: grouping rebuilt (one group per origin, no merges),
+  simulated data flagged down to signals, monotonic event order, pruning, SSE limits.
+- Tests: 73 backend, 32 frontend, 11 end-to-end.
 
 ## Next milestone: M4 Diagnosis without LLM, audit log, authentication
 
@@ -93,6 +95,8 @@ diagnosis endpoints are reachable from other machines.
 - `THREE.Clock` deprecation warning comes from React Three Fiber internals.
 - Simulation endpoints change state and are unauthenticated until M4 (loopback only).
 - The incident panel lists incident events only, not the status changes of its members.
+- No hysteresis yet: a flapping resource opens and resolves incidents on every sync
+  (resolved incidents are capped at 500).
 
 ## Before the first public release (v0.1)
 

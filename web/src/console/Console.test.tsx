@@ -24,6 +24,7 @@ function resource(id: string, name: string, overrides: Partial<Resource> = {}): 
     attributes: {},
     status: "healthy",
     stale: false,
+    simulated: false,
     last_seen_at: "2026-01-15T12:00:00Z",
     ...overrides,
   };
@@ -60,6 +61,7 @@ const apiDetail: ResourceDetail = {
       status: "healthy",
       reported_status: "healthy",
       stale: false,
+      simulated: false,
       observed_at: "2026-01-15T11:59:50Z",
       collected_at: "2026-01-15T12:00:00Z",
       ttl_seconds: 120,
@@ -301,5 +303,26 @@ describe("Console", () => {
     await screen.findByRole("list", { name: "Resources" });
 
     expect(screen.queryByRole("button", { name: /Simulate/ })).toBeNull();
+  });
+
+  it("closes only the simulation menu on Escape and keeps focus on its button", async () => {
+    simulation = {
+      source: "demo",
+      faults: [
+        { name: "database-outage", title: "Database outage", description: "", active: false },
+      ],
+    };
+    renderConsole();
+    fireEvent.click(await screen.findByRole("button", { name: /shop-api/ }));
+    await screen.findByRole("complementary", { name: "Resource details" });
+    const trigger = await screen.findByRole("button", { name: "Simulate" });
+    fireEvent.click(trigger);
+    const fault = screen.getByRole("button", { name: /Database outage/ });
+
+    fireEvent.keyDown(fault, { key: "Escape" });
+
+    expect(screen.queryByRole("button", { name: /Database outage/ })).toBeNull();
+    expect(details()).not.toBeNull();
+    expect(document.activeElement).toBe(trigger);
   });
 });
