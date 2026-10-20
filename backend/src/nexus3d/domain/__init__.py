@@ -74,3 +74,31 @@ class SyncErrorCode(StrEnum):
     UNSUPPORTED = "unsupported"
     INVALID_DATA = "invalid_data"
     INTERNAL = "internal"
+
+
+class IncidentState(StrEnum):
+    OPEN = "open"
+    RESOLVED = "resolved"
+
+
+class MemberRole(StrEnum):
+    SUSPECTED_ORIGIN = "suspected_origin"
+    """Most upstream failing resource of the incident, by topology alone.
+    A heuristic, not a diagnosis."""
+    AFFECTED = "affected"
+
+
+class EventKind(StrEnum):
+    STATUS_CHANGED = "status_changed"
+    INCIDENT_OPENED = "incident_opened"
+    INCIDENT_UPDATED = "incident_updated"
+    INCIDENT_RESOLVED = "incident_resolved"
+    SYNC_FAILED = "sync_failed"
+    SYNC_RECOVERED = "sync_recovered"
+    SIMULATION_STARTED = "simulation_started"
+    SIMULATION_STOPPED = "simulation_stopped"
+
+
+def propagates(relation: RelationType) -> bool:
+    """Whether a failure of a relation's ``to`` end can affect its ``from`` end."""
+    return relation is not RelationType.MEMBER_OF

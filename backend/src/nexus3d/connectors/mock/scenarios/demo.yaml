@@ -216,3 +216,55 @@ relations:
   # Cross-zone links ride on the mesh
   - { from: traefik, to: wg-mesh, type: depends_on }
   - { from: shop-api, to: wg-mesh, type: depends_on }
+  - { from: shop-worker, to: wg-mesh, type: depends_on }
+
+# Controlled failures for demos, tests and diagnosis evaluations. Activating one only
+# changes what the mock connector reports. `expected_origin` is the ground truth.
+faults:
+  - name: database-outage
+    title: Database outage
+    description: PostgreSQL on the home server stops accepting connections.
+    expected_origin: postgres
+    signals:
+      - { resource: postgres, signal: availability, status: down, detail: "Connection refused on port 5432" }
+      - { resource: postgres, signal: connections, status: down, detail: "0 of 200 (server not accepting connections)" }
+      - { resource: shop-api, signal: availability, status: degraded, detail: "HTTP 503 on 41% of /api requests" }
+      - { resource: shop-worker, signal: availability, status: degraded, detail: "Job queue stalled: database unavailable" }
+      - { resource: nextcloud, signal: availability, status: down, detail: "HTTP 500: database connection failure" }
+      - { resource: site-shop, signal: http, status: degraded, detail: "HTTP 502 on checkout pages" }
+      - { resource: site-cloud, signal: http, status: down, detail: "HTTP 503 in 1.2 s" }
+      - { resource: backup, signal: backup, status: down, detail: "pg_dump failed: connection refused" }
+
+  - name: certificate-expired
+    title: Expired TLS certificate
+    description: The certificate for shop.example was not renewed.
+    expected_origin: cert-shop
+    signals:
+      - { resource: cert-shop, signal: validity, status: down, detail: "Expired 3 hours ago" }
+      - { resource: site-shop, signal: http, status: down, detail: "TLS handshake failed: certificate has expired" }
+
+  - name: proxy-misrouting
+    title: Proxy misrouting
+    description: A configuration change left the shop router without a backend service.
+    expected_origin: traefik
+    signals:
+      - { resource: traefik, signal: routing, status: degraded, detail: "Router shop@docker: service not found" }
+      - { resource: site-shop, signal: http, status: down, detail: "HTTP 404 page not found (served by proxy)" }
+
+  - name: mesh-partition
+    title: VPN mesh partition
+    description: The home server drops out of the WireGuard mesh.
+    expected_origin: wg-mesh
+    signals:
+      - { resource: wg-mesh, signal: tunnel, status: down, detail: "1 of 3 peers connected (homeserver unreachable)" }
+      - { resource: shop-api, signal: latency, status: degraded, detail: "Database timeout after 5 s" }
+      - { resource: shop-worker, signal: availability, status: degraded, detail: "Retrying database connection" }
+
+  - name: disk-full
+    title: Disk full on home server
+    description: The data volume of the home server runs out of space.
+    expected_origin: homeserver
+    signals:
+      - { resource: homeserver, signal: disk, status: degraded, detail: "/var at 98% (2.1 GB free)" }
+      - { resource: postgres, signal: availability, status: degraded, detail: "could not extend file: No space left on device" }
+      - { resource: nextcloud, signal: availability, status: degraded, detail: "Uploads failing: insufficient storage" }

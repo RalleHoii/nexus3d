@@ -76,6 +76,13 @@ def _signals(
     return result
 
 
+def current_statuses(session: Session, now: datetime) -> dict[uuid.UUID, Status]:
+    """Effective status of every present resource (stale signals count as unknown)."""
+    rows = list(session.scalars(select(ResourceRow).where(ResourceRow.removed_at.is_(None))))
+    signals = _signals(session, [r.id for r in rows], now)
+    return {r.id: overall_status(s.status for s in signals.get(r.id, [])) for r in rows}
+
+
 def _resource_view(row: ResourceRow, signals: list[SignalView]) -> ResourceView:
     return ResourceView(
         id=row.id,

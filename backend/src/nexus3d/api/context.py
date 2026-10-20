@@ -8,6 +8,8 @@ from sqlalchemy.orm import Session
 from nexus3d.db import SessionFactory
 from nexus3d.domain import Capability
 from nexus3d.domain.clock import Clock
+from nexus3d.incidents.broadcast import Broadcaster
+from nexus3d.simulation import SimulationController
 
 
 @dataclass(frozen=True, slots=True)
@@ -16,6 +18,8 @@ class AppContext:
     clock: Clock
     capabilities: dict[str, frozenset[Capability]]
     """Declared connector capabilities per source name."""
+    broadcaster: Broadcaster
+    simulation: SimulationController | None
 
 
 def get_context(request: Request) -> AppContext:

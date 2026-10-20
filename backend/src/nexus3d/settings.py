@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     demo: bool = True
     """Load the fictional demo scenario through the mock connector."""
     demo_scenario: str = "demo"
+    simulation: bool = True
+    """Offer fault simulation for the demo source (never affects real sources)."""
     sync_interval_seconds: int = Field(default=30, ge=5)
 
 

@@ -1,7 +1,8 @@
 from alembic import context
 from sqlalchemy import Connection, engine_from_config, pool
 
-import nexus3d.inventory.models  # noqa: F401  (registers tables on Base.metadata)
+import nexus3d.incidents.models
+import nexus3d.inventory.models  # noqa: F401
 from nexus3d.db import Base
 
 config = context.config

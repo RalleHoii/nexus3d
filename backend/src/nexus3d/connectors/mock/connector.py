@@ -9,7 +9,7 @@ from nexus3d.connectors.base import (
     ResourceRecord,
     StatusObservation,
 )
-from nexus3d.connectors.mock.scenario import Scenario
+from nexus3d.connectors.mock.scenario import Scenario, ScenarioFault
 from nexus3d.domain import Capability
 from nexus3d.domain.clock import Clock
 
@@ -23,6 +23,30 @@ class MockConnector(Connector):
     def __init__(self, scenario: Scenario, clock: Clock) -> None:
         self._scenario = scenario
         self._clock = clock
+        self._faults = {f.name: f for f in scenario.faults}
+        self._active: list[str] = []
+
+    # Fault simulation. This changes only the mock's own state, never infrastructure.
+
+    @property
+    def faults(self) -> list[ScenarioFault]:
+        return list(self._faults.values())
+
+    @property
+    def active_faults(self) -> list[str]:
+        return list(self._active)
+
+    def activate(self, name: str) -> None:
+        if name not in self._faults:
+            raise KeyError(name)
+        if name not in self._active:
+            self._active.append(name)
+
+    def deactivate(self, name: str) -> None:
+        if name not in self._faults:
+            raise KeyError(name)
+        if name in self._active:
+            self._active.remove(name)
 
     async def sync_resources(self) -> InventorySnapshot:
         return InventorySnapshot(
@@ -44,8 +68,8 @@ class MockConnector(Connector):
 
     async def get_status(self) -> Sequence[StatusObservation]:
         now = self._clock.now()
-        return [
-            StatusObservation(
+        observations = {
+            (r.id, signal): StatusObservation(
                 external_id=r.id,
                 signal=signal,
                 status=s.status,
@@ -55,7 +79,18 @@ class MockConnector(Connector):
             )
             for r in self._scenario.resources
             for signal, s in r.signals.items()
-        ]
+        }
+        for name in self._active:  # later faults win
+            for f in self._faults[name].signals:
+                observations[(f.resource, f.signal)] = StatusObservation(
+                    external_id=f.resource,
+                    signal=f.signal,
+                    status=f.status,
+                    observed_at=now,
+                    ttl_seconds=f.ttl_seconds,
+                    detail=f.detail,
+                )
+        return list(observations.values())
 
     async def close(self) -> None:
         return None

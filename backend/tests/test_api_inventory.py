@@ -97,7 +97,7 @@ def test_topology_contains_all_resources_and_relations(client: TestClient) -> No
     body = client.get("/api/v1/topology").json()
 
     assert len(body["resources"]) == 25
-    assert len(body["relations"]) == 44
+    assert len(body["relations"]) == 45
     assert body["truncated"] is False
     ids = {r["id"] for r in body["resources"]}
     assert all(r["from_id"] in ids and r["to_id"] in ids for r in body["relations"])

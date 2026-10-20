@@ -2,27 +2,14 @@
 
 import uuid
 from datetime import datetime
-from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import JSON, Enum, ForeignKey, Index, String, UniqueConstraint
+from sqlalchemy import JSON, ForeignKey, Index, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
-from nexus3d.db import Base, UTCDateTime
+from nexus3d.db import Base, UTCDateTime, str_enum
 from nexus3d.domain import RelationOrigin, RelationType, ResourceType, Status
 from nexus3d.domain.ids import uuid7
-
-
-def _enum[E: StrEnum](enum: type[E]) -> Enum:
-    # Store enum values (not names) as plain strings, validated on write.
-    return Enum(
-        enum,
-        native_enum=False,
-        create_constraint=False,
-        length=32,
-        values_callable=lambda members: [m.value for m in members],
-        validate_strings=True,
-    )
 
 
 class SourceRow(Base):
@@ -43,7 +30,7 @@ class ResourceRow(Base):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid7)
     source_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sources.id", ondelete="CASCADE"))
     external_id: Mapped[str] = mapped_column(String(255))
-    type: Mapped[ResourceType] = mapped_column(_enum(ResourceType))
+    type: Mapped[ResourceType] = mapped_column(str_enum(ResourceType))
     name: Mapped[str] = mapped_column(String(255))
     zone: Mapped[str | None] = mapped_column(String(255))
     attributes: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
@@ -51,6 +38,10 @@ class ResourceRow(Base):
     last_seen_at: Mapped[datetime] = mapped_column(UTCDateTime)
     removed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     """Set when the resource was missing from the latest sync of its source."""
+    last_status: Mapped[Status | None] = mapped_column(str_enum(Status))
+    """Effective status at the last incident evaluation (for change detection)."""
+    failing_since: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    """When the resource last entered ``degraded``/``down``; None while not failing."""
 
 
 class RelationRow(Base):
@@ -61,8 +52,8 @@ class RelationRow(Base):
     source_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sources.id", ondelete="CASCADE"))
     from_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("resources.id", ondelete="CASCADE"))
     to_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("resources.id", ondelete="CASCADE"))
-    type: Mapped[RelationType] = mapped_column(_enum(RelationType))
-    origin: Mapped[RelationOrigin] = mapped_column(_enum(RelationOrigin))
+    type: Mapped[RelationType] = mapped_column(str_enum(RelationType))
+    origin: Mapped[RelationOrigin] = mapped_column(str_enum(RelationOrigin))
 
 
 class StatusSampleRow(Base):
@@ -74,7 +65,7 @@ class StatusSampleRow(Base):
         ForeignKey("resources.id", ondelete="CASCADE"), primary_key=True
     )
     signal: Mapped[str] = mapped_column(String(64), primary_key=True)
-    status: Mapped[Status] = mapped_column(_enum(Status))
+    status: Mapped[Status] = mapped_column(str_enum(Status))
     observed_at: Mapped[datetime] = mapped_column(UTCDateTime)
     collected_at: Mapped[datetime] = mapped_column(UTCDateTime)
     ttl_seconds: Mapped[int]

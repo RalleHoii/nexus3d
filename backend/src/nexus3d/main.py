@@ -14,8 +14,9 @@ from nexus3d.api.context import AppContext
 from nexus3d.api.problems import install_problem_handlers
 from nexus3d.db import create_db_engine, create_session_factory, run_migrations
 from nexus3d.domain.clock import Clock, SystemClock
+from nexus3d.incidents.broadcast import Broadcaster
 from nexus3d.settings import Settings, get_settings
-from nexus3d.sources import build_sources, retire_unconfigured, sync_all, sync_forever
+from nexus3d.sources import Runtime, build_simulation, build_sources, retire_unconfigured
 
 
 def create_app(settings: Settings | None = None, clock: Clock | None = None) -> FastAPI:
@@ -28,16 +29,17 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         await asyncio.to_thread(run_migrations, engine)
         factory = create_session_factory(engine)
         sources = build_sources(settings, clock)
+        runtime = Runtime(sources, factory, clock, Broadcaster())
         app.state.context = AppContext(
             session_factory=factory,
             clock=clock,
             capabilities={s.name: s.connector.capabilities for s in sources},
+            broadcaster=runtime.broadcaster,
+            simulation=build_simulation(settings, runtime),
         )
         await asyncio.to_thread(retire_unconfigured, sources, factory, clock)
-        await sync_all(sources, factory, clock)
-        task = asyncio.create_task(
-            sync_forever(sources, factory, clock, settings.sync_interval_seconds)
-        )
+        await runtime.refresh()
+        task = asyncio.create_task(runtime.run_forever(settings.sync_interval_seconds))
         try:
             yield
         finally:

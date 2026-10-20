@@ -1,0 +1,127 @@
+from datetime import timedelta
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from nexus3d.connectors.mock import load_scenario
+from nexus3d.domain.clock import FixedClock
+from nexus3d.main import create_app
+from nexus3d.settings import Settings
+
+FAULTS = [f.name for f in load_scenario("demo").faults]
+
+
+def _open_incidents(client: TestClient) -> list[dict[str, Any]]:
+    response = client.get("/api/v1/incidents", params={"state": "open"})
+    assert response.status_code == 200
+    incidents: list[dict[str, Any]] = response.json()
+    return incidents
+
+
+def _activate(client: TestClient, clock: FixedClock, fault: str) -> dict[str, Any]:
+    clock.set(clock.now() + timedelta(seconds=5))  # time passes between start-up and fault
+    response = client.put(f"/api/v1/simulation/faults/{fault}")
+    assert response.status_code == 200
+    body: dict[str, Any] = response.json()
+    return body
+
+
+def _resource_id(client: TestClient, external_id: str) -> str:
+    items = client.get("/api/v1/resources", params={"limit": 500}).json()["items"]
+    return str(next(r["id"] for r in items if r["external_id"] == external_id))
+
+
+def test_lists_faults(client: TestClient) -> None:
+    body = client.get("/api/v1/simulation").json()
+
+    assert body["source"] == "demo"
+    assert [f["name"] for f in body["faults"]] == FAULTS
+    assert not any(f["active"] for f in body["faults"])
+
+
+def test_demo_starts_without_open_incidents(client: TestClient) -> None:
+    # The demo's only problem is a degraded backup signal: one small incident.
+    titles = [i["title"] for i in _open_incidents(client)]
+    assert titles == ["backup degraded"]
+
+
+@pytest.mark.parametrize("fault", FAULTS)
+def test_fault_opens_incident_with_expected_origin(
+    client: TestClient, clock: FixedClock, fault: str
+) -> None:
+    expected = next(f for f in load_scenario("demo").faults if f.name == fault).expected_origin
+    before = {i["id"] for i in _open_incidents(client)}
+
+    body = _activate(client, clock, fault)
+
+    assert next(f for f in body["faults"] if f["name"] == fault)["active"] is True
+    new = [i for i in _open_incidents(client) if i["id"] not in before]
+    assert len(new) == 1, [i["title"] for i in new]
+    assert new[0]["simulated"] is True
+    assert new[0]["suspected_origin_id"] == _resource_id(client, expected)
+
+
+def test_stopping_a_fault_resolves_its_incident(client: TestClient, clock: FixedClock) -> None:
+    _activate(client, clock, "database-outage")
+    [incident] = [i for i in _open_incidents(client) if i["title"].startswith("postgres")]
+
+    client.delete("/api/v1/simulation/faults/database-outage")
+
+    detail = client.get(f"/api/v1/incidents/{incident['id']}").json()
+    assert detail["state"] == "resolved"
+    assert detail["impacted_ids"] == []
+    kinds = [e["kind"] for e in detail["events"]]
+    assert kinds[0] == "incident_opened"
+    assert kinds[-1] == "incident_resolved"
+
+
+def test_timeline_records_simulation_and_status_changes(
+    client: TestClient, clock: FixedClock
+) -> None:
+    _activate(client, clock, "certificate-expired")
+
+    events = client.get("/api/v1/events").json()["items"]
+
+    # Newest first: everything up to and including simulation_started is simulated.
+    started = next(i for i, e in enumerate(events) if e["kind"] == "simulation_started")
+    during = events[: started + 1]
+    assert all(e["simulated"] for e in during)
+    changed = {e["resource_name"] for e in during if e["kind"] == "status_changed"}
+    assert changed == {"shop.example", "shop.example certificate"}
+
+
+def test_clear_stops_all_faults(client: TestClient, clock: FixedClock) -> None:
+    _activate(client, clock, "database-outage")
+    _activate(client, clock, "proxy-misrouting")
+
+    body = client.delete("/api/v1/simulation/faults").json()
+
+    assert not any(f["active"] for f in body["faults"])
+    assert [i["title"] for i in _open_incidents(client)] == ["backup degraded"]
+
+
+def test_unknown_fault_is_404(client: TestClient) -> None:
+    response = client.put("/api/v1/simulation/faults/meteor-strike")
+
+    assert response.status_code == 404
+    assert response.headers["content-type"] == "application/problem+json"
+
+
+def test_simulation_can_be_disabled(database_url: str, clock: FixedClock) -> None:
+    settings = Settings(database_url=database_url, simulation=False, sync_interval_seconds=3600)
+    with TestClient(create_app(settings, clock)) as client:
+        assert client.get("/api/v1/simulation").status_code == 404
+        assert client.put("/api/v1/simulation/faults/database-outage").status_code == 404
+
+
+def test_earlier_failure_is_not_absorbed_by_a_later_one(
+    client: TestClient, clock: FixedClock
+) -> None:
+    # backup was degraded before the database failed, so it stays its own incident.
+    _activate(client, clock, "database-outage")
+
+    titles = sorted(i["title"] for i in _open_incidents(client))
+
+    assert titles[0] == "backup down"  # its own incident, now worse (pg_dump fails)
+    assert titles[1].startswith("postgres down")

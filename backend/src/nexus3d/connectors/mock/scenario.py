@@ -37,11 +37,31 @@ class ScenarioRelation(_Strict):
     type: RelationType
 
 
+class FaultSignal(_Strict):
+    resource: str
+    signal: str
+    status: Status
+    detail: str | None = None
+    ttl_seconds: int = Field(default=120, gt=0)
+
+
+class ScenarioFault(_Strict):
+    """A controlled failure for demos and tests. Overrides signals of the mock only."""
+
+    name: str = Field(pattern=r"^[a-z0-9-]+$")
+    title: str
+    description: str = ""
+    expected_origin: str
+    """Resource id that actually causes the fault (ground truth for evaluations)."""
+    signals: list[FaultSignal] = Field(min_length=1)
+
+
 class Scenario(_Strict):
     name: str
     description: str = ""
     resources: list[ScenarioResource]
     relations: list[ScenarioRelation] = Field(default_factory=list)
+    faults: list[ScenarioFault] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _check_references(self) -> Self:
@@ -54,6 +74,14 @@ class Scenario(_Strict):
             for end in (rel.from_, rel.to):
                 if end not in known:
                     raise ValueError(f"relation references unknown resource {end!r}")
+        fault_names = [f.name for f in self.faults]
+        if len(fault_names) != len(set(fault_names)):
+            raise ValueError("duplicate fault names")
+        for fault in self.faults:
+            refs = [fault.expected_origin, *(s.resource for s in fault.signals)]
+            for ref in refs:
+                if ref not in known:
+                    raise ValueError(f"fault {fault.name!r} references unknown resource {ref!r}")
         return self
 
 
