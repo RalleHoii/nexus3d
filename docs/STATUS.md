@@ -13,13 +13,14 @@ Done:
 - Frontend skeleton (`web/`): Vite + React + TS strict, shows backend health.
 - `make setup | dev | check`, GitHub Actions CI (backend, web, gitleaks).
 - ADRs 0001–0006.
+- CI green on GitHub (run 1 on `dev`, commit e9baf8e).
 
 Open:
 
-- Verify CI green on GitHub.
 - Maintainer: set default branch to `main`, set repository to private until v0.1,
   then delete the stale `claude/sharp-fermat-pndwxy` branch.
-- Create `main` from `dev` after approval.
+- Create `main` from `dev`: approved by the maintainer, but pushing to `main` was blocked by
+  the cloud session's permission check; needs a permission rule or a manual push.
 
 ## Next milestone: M1 Domain model, mock connector, API v1
 
