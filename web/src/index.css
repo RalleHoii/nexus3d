@@ -1,0 +1,31 @@
+:root {
+  color-scheme: dark;
+  --bg: #0b0f14;
+  --fg: #d7dee8;
+  --muted: #7d8a99;
+  --ok: #3ccf91;
+  --down: #ff5c5c;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  padding: 2rem;
+}
+
+.status-ok {
+  color: var(--ok);
+}
+
+.status-down {
+  color: var(--down);
+}
+
+.muted {
+  color: var(--muted);
+}

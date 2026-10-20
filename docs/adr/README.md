@@ -1,0 +1,14 @@
+# Architecture Decision Records
+
+Each ADR records one decision: context, options, decision, consequences.
+Status is one of `proposed`, `accepted`, `superseded by NNNN`.
+To change a decision, add a new ADR that supersedes the old one.
+
+| ADR | Title | Status |
+|---|---|---|
+| [0001](0001-modular-monolith.md) | Modular monolith, single deployable | accepted |
+| [0002](0002-stack.md) | Python/FastAPI backend, Vite/React SPA frontend | accepted |
+| [0003](0003-persistence.md) | SQLite; query metrics and logs live, persist evidence | accepted |
+| [0004](0004-read-only-enforcement.md) | Read-only enforcement in layers | accepted |
+| [0005](0005-llm-providers.md) | User-selectable LLM providers | accepted |
+| [0006](0006-branching.md) | Two long-lived branches: `main` and `dev` | accepted |

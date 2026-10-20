@@ -1,0 +1,75 @@
+[project]
+name = "nexus3d"
+version = "0.1.0.dev0"
+description = "Self-hosted operations console with 3D infrastructure topology and read-only, evidence-based diagnosis."
+license = "Apache-2.0"
+authors = [{ name = "Nexus3d contributors" }]
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.154.0",
+    "pydantic-settings>=2.16.1",
+    "uvicorn[standard]>=0.54.0",
+]
+
+[project.scripts]
+nexus3d = "nexus3d.main:run"
+
+[build-system]
+requires = ["uv_build>=0.11.32,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.15.1",
+    "import-linter>=2.15",
+    "mypy>=2.4.0",
+    "pytest>=9.1.1",
+    "ruff>=0.17.1",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF", "ASYNC"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+
+[tool.mypy]
+strict = true
+packages = ["nexus3d", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+
+# Module boundaries (see docs/adr/0001-modular-monolith.md and ADR 0004).
+# Packages without code yet still carry their contracts so the rules hold from day one.
+[tool.importlinter]
+root_package = "nexus3d"
+
+[[tool.importlinter.contracts]]
+name = "Diagnosis reaches infrastructure only through the tool registry"
+type = "forbidden"
+source_modules = ["nexus3d.diagnosis"]
+forbidden_modules = ["nexus3d.connectors"]
+
+[[tool.importlinter.contracts]]
+name = "LLM adapters never touch infrastructure or tools"
+type = "forbidden"
+source_modules = ["nexus3d.llm"]
+forbidden_modules = ["nexus3d.connectors", "nexus3d.tools", "nexus3d.diagnosis"]
+
+[[tool.importlinter.contracts]]
+name = "Connectors are leaves"
+type = "forbidden"
+source_modules = ["nexus3d.connectors"]
+forbidden_modules = ["nexus3d.api", "nexus3d.diagnosis", "nexus3d.tools", "nexus3d.llm", "nexus3d.inventory"]
+
+[[tool.importlinter.contracts]]
+name = "The HTTP API never calls connectors directly"
+type = "forbidden"
+source_modules = ["nexus3d.api"]
+forbidden_modules = ["nexus3d.connectors"]

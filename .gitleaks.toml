@@ -1,0 +1,3 @@
+# Secret scanning configuration (https://github.com/gitleaks/gitleaks).
+[extend]
+useDefault = true

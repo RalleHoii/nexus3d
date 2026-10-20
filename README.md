@@ -1,0 +1,45 @@
+# Nexus3d
+
+> **Status: pre-alpha.** Nothing here is usable yet. Interfaces, data model and
+> configuration will change without notice.
+
+Nexus3d is a self-hosted operations console for people who run more than one
+server. It shows your infrastructure (hosts, containers, websites, databases,
+proxies) as an interactive 3D topology with a full 2D view, and explains
+incidents with a **strictly read-only**, evidence-based diagnosis workflow.
+
+- **See dependencies, not just dashboards.** Which website depends on which
+  proxy, container and database, and what is affected when one of them fails.
+- **Investigate, with evidence.** Ask "why is my website down?" and get a
+  report in which every factual statement links to the collected evidence
+  (source, timestamp, resource). If the data is not conclusive, the report
+  says so.
+- **Read-only by construction.** Diagnosis tools are an explicit allowlist of
+  typed read operations. Enforcement lives in code, credentials and tests,
+  not in a prompt.
+- **Your choice of AI.** Run without any LLM (deterministic report), with the
+  Anthropic API, or with a local model through an OpenAI-compatible endpoint
+  (Ollama, LM Studio, vLLM).
+
+## Development
+
+Requirements: Python 3.13 with [uv](https://docs.astral.sh/uv/), Node.js 22
+with pnpm 10.
+
+```sh
+make setup   # install backend and frontend dependencies
+make dev     # backend on http://127.0.0.1:8000, frontend on http://127.0.0.1:5173
+make check   # all linters, type checks and tests
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow, and
+[`docs/adr/`](docs/adr/) for architecture decisions.
+
+## Security
+
+Please do not report vulnerabilities in public issues. See
+[SECURITY.md](SECURITY.md).
+
+## License
+
+[Apache License 2.0](LICENSE)
