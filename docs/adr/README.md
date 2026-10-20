@@ -13,3 +13,4 @@ To change a decision, add a new ADR that supersedes the old one.
 | [0005](0005-llm-providers.md) | User-selectable LLM providers | accepted |
 | [0006](0006-branching.md) | Two long-lived branches: `main` and `dev` | accepted |
 | [0007](0007-design-system.md) | Visual design system | accepted |
+| [0008](0008-topology-rendering.md) | 3D topology rendering and performance budget | accepted |

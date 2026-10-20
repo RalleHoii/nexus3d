@@ -1,4 +1,4 @@
-.PHONY: setup dev dev-backend dev-web check check-backend check-web check-api api-types secrets
+.PHONY: setup dev dev-backend dev-web check check-backend check-web check-api api-types e2e secrets
 
 GITLEAKS_VERSION := 8.30.1
 
@@ -22,6 +22,10 @@ check-backend:
 
 check-web:
 	cd web && pnpm lint && pnpm typecheck && pnpm test && pnpm build
+
+# End-to-end tests in Chromium (starts its own backend and frontend).
+e2e:
+	cd web && pnpm e2e
 
 # Regenerate the OpenAPI document and the TypeScript types derived from it.
 api-types:

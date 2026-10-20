@@ -30,7 +30,23 @@ _Last updated: 2026-10-20_
   checked in CI (`make check-api`).
 - Independent review by a subagent; all must-fix findings addressed with tests (43 tests).
 
-## Next milestone: M2 Console, 2D list, 3D topology
+### M2 Console, 2D list, 3D topology
+
+- Console shell (ADR 0007 design): header with source sync status, view switch
+  (Topology / List), search plus status and type filters, resource list sorted by
+  urgency, detail panel (signals with staleness, relations, attributes, identity).
+- 3D topology (ADR 0008): deterministic zone/layer layout, shape per type, status by
+  colour and material, dependency edges with highlight for the selection, camera fit,
+  own DOM label layer, rendering on demand, lazy-loaded bundle.
+- Selection is shared between 3D, list and detail panel; clicking empty space clears it.
+- No-WebGL fallback to the list view.
+- Untrusted data is never rendered as HTML (lint rule + test).
+- Tests: 20 unit/component tests (Vitest), 7 end-to-end tests (Playwright, software
+  WebGL, real clicks into the scene); CI job `e2e` uploads the report with screenshots.
+- Performance harness `/?perf=N` (dev only). The 300-resource target is not yet
+  verified on a GPU (see ADR 0008).
+
+## Next milestone: M3 Incidents, timeline, failure simulation
 
 See `docs/phase-0/01-analyse-und-plan.md` §7.
 
@@ -50,6 +66,10 @@ See `docs/phase-0/01-analyse-und-plan.md` §7.
 - No Docker daemon in the cloud dev container: Compose and the Docker connector can only be
   tested in CI or locally.
 - `openapi-typescript` declares a peer dependency on TypeScript 5; it works with 6.0.
+- Performance target (300 resources ≥ 50 fps) still needs a measurement on real GPU
+  hardware (`/?perf=300`, ADR 0008).
+- Labels in dense rows (e.g. five edge resources in one zone) can still overlap.
+- `THREE.Clock` deprecation warning comes from React Three Fiber internals.
 
 ## Before the first public release (v0.1)
 

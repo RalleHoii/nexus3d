@@ -1,0 +1,131 @@
+import { useFrame } from "@react-three/fiber";
+import { useRef } from "react";
+import {
+  BoxGeometry,
+  type BufferGeometry,
+  ConeGeometry,
+  CylinderGeometry,
+  IcosahedronGeometry,
+  type Mesh,
+  OctahedronGeometry,
+  TorusGeometry,
+} from "three";
+
+import type { ResourceType, Status } from "../api/client";
+import type { Palette } from "./palette";
+
+export const NODE_Y = 0.6;
+
+/** Shape encodes the resource type; colour and material style encode status. */
+function createGeometry(type: ResourceType): BufferGeometry {
+  switch (type) {
+    case "host":
+      return new BoxGeometry(1.5, 0.4, 1.1);
+    case "vm":
+      return new BoxGeometry(0.95, 0.65, 0.95);
+    case "container":
+      return new BoxGeometry(0.75, 0.75, 0.75);
+    case "service":
+      return new CylinderGeometry(0.42, 0.42, 0.8, 6);
+    case "website":
+      return new OctahedronGeometry(0.55);
+    case "database":
+      return new CylinderGeometry(0.45, 0.45, 0.75, 24);
+    case "proxy":
+      return new ConeGeometry(0.55, 0.95, 4);
+    case "network":
+      return new TorusGeometry(0.45, 0.12, 10, 32);
+    case "dns_record":
+      return new IcosahedronGeometry(0.38, 0);
+    case "certificate":
+      return new BoxGeometry(0.85, 0.1, 0.62);
+  }
+}
+
+// One geometry per type, shared by all glyphs (they are never disposed).
+const geometries = new Map<ResourceType, BufferGeometry>();
+
+function geometryFor(type: ResourceType): BufferGeometry {
+  let geometry = geometries.get(type);
+  if (!geometry) {
+    geometry = createGeometry(type);
+    geometries.set(type, geometry);
+  }
+  return geometry;
+}
+
+export function Glyph({
+  id,
+  type,
+  status,
+  position,
+  dimmed,
+  selected,
+  hovered,
+  palette,
+  animate,
+  onSelect,
+  onHover,
+}: {
+  id: string;
+  type: ResourceType;
+  status: Status;
+  position: [number, number, number];
+  dimmed: boolean;
+  selected: boolean;
+  hovered: boolean;
+  palette: Palette;
+  animate: boolean;
+  onSelect: (id: string) => void;
+  onHover: (id: string | null) => void;
+}) {
+  const mesh = useRef<Mesh>(null);
+
+  useFrame(({ clock }) => {
+    if (!mesh.current) return;
+    const pulse = animate && status === "down" && !dimmed;
+    const scale = pulse ? 1 + 0.08 * Math.sin(clock.elapsedTime * 4) : 1;
+    mesh.current.scale.setScalar(scale);
+  });
+
+  const color = palette.status[status];
+  const opacity = dimmed ? 0.12 : 1;
+
+  return (
+    <group position={position}>
+      <mesh
+        ref={mesh}
+        geometry={geometryFor(type)}
+        rotation={type === "network" ? [Math.PI / 2, 0, 0] : [0, 0, 0]}
+        onClick={(e) => {
+          e.stopPropagation();
+          onSelect(id);
+        }}
+        onPointerOver={(e) => {
+          e.stopPropagation();
+          onHover(id);
+        }}
+        onPointerOut={() => {
+          onHover(null);
+        }}
+      >
+        <meshStandardMaterial
+          color={color}
+          emissive={status === "healthy" || status === "unknown" ? "#000000" : color}
+          emissiveIntensity={0.35}
+          roughness={0.55}
+          metalness={0.1}
+          wireframe={status === "unknown"}
+          transparent={dimmed}
+          opacity={opacity}
+        />
+      </mesh>
+      {(selected || hovered) && (
+        <mesh position={[0, -NODE_Y + 0.06, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[0.85, selected ? 1.0 : 0.92, 48]} />
+          <meshBasicMaterial color={selected ? palette.ember : palette.faint} />
+        </mesh>
+      )}
+    </group>
+  );
+}

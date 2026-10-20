@@ -1,0 +1,396 @@
+import { Edges as Outline, OrbitControls } from "@react-three/drei";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { type PerspectiveCamera, Vector3 } from "three";
+
+import type { Relation, Resource, Topology } from "../api/client";
+import { computeLayout, type Layout, type Point } from "../topology/layout";
+import { StatusIcon } from "../ui/StatusIcon";
+import { Glyph, NODE_Y } from "./Glyph";
+import { type Palette, readPalette } from "./palette";
+
+/** Show every label for small inventories; otherwise only hovered/selected ones. */
+const ALL_LABELS_UP_TO = 40;
+
+function prefersReducedMotion(): boolean {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function Zones({ layout, palette }: { layout: Layout; palette: Palette }) {
+  return (
+    <>
+      {layout.zones.map((zone) => {
+        const width = zone.maxX - zone.minX;
+        const depth = zone.maxZ - zone.minZ;
+        const cx = (zone.minX + zone.maxX) / 2;
+        const cz = (zone.minZ + zone.maxZ) / 2;
+        return (
+          <group key={zone.name}>
+            <mesh position={[cx, -0.05, cz]}>
+              <boxGeometry args={[width, 0.1, depth]} />
+              <meshStandardMaterial color={palette.raised} roughness={0.9} />
+              <Outline color={palette.faint} />
+            </mesh>
+          </group>
+        );
+      })}
+    </>
+  );
+}
+
+type Segment = [Point, Point];
+
+function Lines({ segments, color, opacity }: { segments: Segment[]; color: string; opacity: number }) {
+  const positions = useMemo(() => {
+    const array = new Float32Array(segments.length * 6);
+    segments.forEach(([a, b], i) => {
+      array.set([a.x, NODE_Y, a.z, b.x, NODE_Y, b.z], i * 6);
+    });
+    return array;
+  }, [segments]);
+  if (segments.length === 0) return null;
+  return (
+    <lineSegments key={positions.length}>
+      <bufferGeometry>
+        <bufferAttribute attach="attributes-position" args={[positions, 3]} />
+      </bufferGeometry>
+      <lineBasicMaterial color={color} transparent opacity={opacity} />
+    </lineSegments>
+  );
+}
+
+function Edges({ relations, layout, visibleIds, selectedId, palette }: {
+  relations: readonly Relation[];
+  layout: Layout;
+  visibleIds: ReadonlySet<string>;
+  selectedId: string | null;
+  palette: Palette;
+}) {
+  const groups = useMemo(() => {
+    const normal: Segment[] = [];
+    const dim: Segment[] = [];
+    const highlight: Segment[] = [];
+    for (const rel of relations) {
+      const a = layout.positions.get(rel.from_id);
+      const b = layout.positions.get(rel.to_id);
+      if (!a || !b) continue;
+      if (selectedId !== null && (rel.from_id === selectedId || rel.to_id === selectedId)) {
+        highlight.push([a, b]);
+      } else if (visibleIds.has(rel.from_id) && visibleIds.has(rel.to_id) && selectedId === null) {
+        normal.push([a, b]);
+      } else {
+        dim.push([a, b]);
+      }
+    }
+    return { normal, dim, highlight };
+  }, [relations, layout, visibleIds, selectedId]);
+
+  return (
+    <>
+      <Lines segments={groups.dim} color={palette.faint} opacity={0.12} />
+      <Lines segments={groups.normal} color={palette.steel} opacity={0.35} />
+      <Lines segments={groups.highlight} color={palette.ember} opacity={0.95} />
+    </>
+  );
+}
+
+/** Neighbours in a row get alternating label heights so names do not collide. */
+function labelY(point: Point): number {
+  return NODE_Y + 0.8 + (point.slot % 2) * 0.6;
+}
+
+function LabelChip({ resource }: { resource: Resource }) {
+  return (
+    <span className="flex max-w-[9rem] items-center gap-1 whitespace-nowrap rounded border border-line bg-bg/80 px-1.5 py-0.5 text-[10px] text-fg">
+      <StatusIcon status={resource.status} className="h-2.5 w-2.5" />
+      <span className="truncate">{resource.name}</span>
+    </span>
+  );
+}
+
+/** A DOM label pinned to a point in the scene. */
+interface Anchor {
+  key: string;
+  x: number;
+  y: number;
+  z: number;
+  centered: boolean;
+  dimmed: boolean;
+  content: ReactNode;
+}
+
+type AnchorElements = RefObject<Map<string, HTMLElement>>;
+
+/**
+ * Labels live in a plain DOM layer above the canvas (one React tree, no extra
+ * roots). The projector inside the canvas moves them on every rendered frame.
+ */
+function LabelLayer({ anchors, elements }: { anchors: readonly Anchor[]; elements: AnchorElements }) {
+  return (
+    <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+      {anchors.map((a) => (
+        <div
+          key={a.key}
+          ref={(el) => {
+            if (!el) return;
+            elements.current.set(a.key, el);
+            return () => {
+              elements.current.delete(a.key);
+            };
+          }}
+          className="absolute left-0 top-0"
+          style={{ visibility: "hidden", opacity: a.dimmed ? 0.15 : 1 }}
+        >
+          {a.content}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function LabelProjector({ anchors, elements }: { anchors: readonly Anchor[]; elements: AnchorElements }) {
+  const v = useMemo(() => new Vector3(), []);
+  const invalidate = useThree((s) => s.invalidate);
+  // New or changed labels need a frame to be positioned.
+  useEffect(() => {
+    invalidate();
+  }, [anchors, invalidate]);
+  useFrame(({ camera, size }) => {
+    for (const a of anchors) {
+      const el = elements.current.get(a.key);
+      if (!el) continue;
+      v.set(a.x, a.y, a.z).project(camera);
+      const onScreen = v.z < 1 && Math.abs(v.x) <= 1.1 && Math.abs(v.y) <= 1.1;
+      el.style.visibility = onScreen ? "visible" : "hidden";
+      const px = ((v.x + 1) / 2) * size.width;
+      const py = ((1 - v.y) / 2) * size.height;
+      el.style.transform = `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px)${a.centered ? " translate(-50%, -50%)" : ""}`;
+    }
+  });
+  return null;
+}
+
+const ELEVATION = (58 * Math.PI) / 180;
+const VIEW_DIRECTION = new Vector3(0, Math.sin(ELEVATION), Math.cos(ELEVATION));
+const MARGIN = 0.9; // fraction of the viewport the scene may fill
+
+/** Smallest camera distance at which every corner of the layout is on screen. */
+function fitDistance(camera: PerspectiveCamera, layout: Layout, aspect: number): number {
+  const hw = layout.width / 2;
+  const hd = layout.depth / 2;
+  const corners = [-1, 1].flatMap((sx) =>
+    [-1, 1].flatMap((sz) => [0, 2].map((y) => new Vector3(sx * hw, y, sz * hd))),
+  );
+  const probe = camera.clone();
+  probe.aspect = aspect;
+  probe.updateProjectionMatrix();
+  const fits = (distance: number) => {
+    probe.position.copy(VIEW_DIRECTION).multiplyScalar(distance);
+    probe.lookAt(0, 0, 0);
+    probe.updateMatrixWorld();
+    return corners.every((c) => {
+      const v = c.clone().project(probe);
+      return Math.abs(v.x) <= MARGIN && Math.abs(v.y) <= MARGIN && v.z < 1;
+    });
+  };
+  let lo = 4;
+  let hi = 4000;
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2;
+    if (fits(mid)) hi = mid;
+    else lo = mid;
+  }
+  return hi;
+}
+
+/**
+ * Fits the whole layout into view on first render, when the layout size changes
+ * and when the user asks for it (fitToken). Resizing alone keeps the user's camera.
+ */
+function CameraRig({ layout, fitToken }: { layout: Layout; fitToken: number }) {
+  const camera = useThree((s) => s.camera) as PerspectiveCamera;
+  const size = useThree((s) => s.size);
+  const controls = useThree((s) => s.controls) as {
+    target: Vector3;
+    update: () => void;
+  } | null;
+  const invalidate = useThree((s) => s.invalidate);
+  const fitted = useRef("");
+
+  useEffect(() => {
+    const { width, height } = size;
+    const key = `${String(layout.width)}:${String(layout.depth)}:${String(fitToken)}`;
+    if (width === 0 || height === 0 || fitted.current === key) return;
+    fitted.current = key;
+    const distance = fitDistance(camera, layout, width / height);
+    camera.position.copy(VIEW_DIRECTION).multiplyScalar(distance);
+    camera.lookAt(0, 0, 0);
+    controls?.target.set(0, 0, 0);
+    controls?.update();
+    invalidate();
+  }, [camera, controls, size, layout, fitToken, invalidate]);
+
+  return null;
+}
+
+/**
+ * The canvas renders on demand. Only while something is animated (a pulsing
+ * "down" resource) does this keep requesting frames.
+ */
+function Animator({ active }: { active: boolean }) {
+  useFrame(({ invalidate }) => {
+    if (active) invalidate();
+  });
+  const invalidate = useThree((s) => s.invalidate);
+  useEffect(() => {
+    if (active) invalidate();
+  }, [active, invalidate]);
+  return null;
+}
+
+/** Dev-only hook for end-to-end tests: screen coordinates of a resource. */
+function TestProbe({ layout }: { layout: Layout }) {
+  const camera = useThree((s) => s.camera);
+  const canvas = useThree((s) => s.gl.domElement);
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    const probe = {
+      project(id: string): { x: number; y: number } | null {
+        const p = layout.positions.get(id);
+        if (!p) return null;
+        const v = new Vector3(p.x, NODE_Y, p.z).project(camera);
+        const rect = canvas.getBoundingClientRect();
+        return {
+          x: rect.left + ((v.x + 1) / 2) * rect.width,
+          y: rect.top + ((1 - v.y) / 2) * rect.height,
+        };
+      },
+    };
+    Object.assign(window, { __nexus3d: probe });
+    return () => {
+      Reflect.deleteProperty(window, "__nexus3d");
+    };
+  }, [layout, camera, canvas]);
+  return null;
+}
+
+export default function TopologyScene({
+  topology,
+  visibleIds,
+  selectedId,
+  onSelect,
+  fitToken = 0,
+  frameloop = "demand",
+}: {
+  topology: Topology;
+  visibleIds: ReadonlySet<string>;
+  selectedId: string | null;
+  onSelect: (id: string | null) => void;
+  fitToken?: number;
+  /** "always" renders continuously (performance harness only). */
+  frameloop?: "demand" | "always";
+}) {
+  const palette = useMemo(() => readPalette(), []);
+  const animate = useMemo(() => !prefersReducedMotion(), []);
+  const layout = useMemo(() => computeLayout(topology.resources), [topology.resources]);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+
+  useEffect(() => {
+    document.body.style.cursor = hoveredId ? "pointer" : "";
+    return () => {
+      document.body.style.cursor = "";
+    };
+  }, [hoveredId]);
+
+  const showAllLabels = topology.resources.length <= ALL_LABELS_UP_TO;
+  const focusId = hoveredId ?? selectedId;
+  const focus = topology.resources.find((r) => r.id === focusId);
+  const maxDistance = Math.max(layout.width, layout.depth, 20) * 3;
+  const elements = useRef(new Map<string, HTMLElement>());
+
+  const anchors = useMemo(() => {
+    const result: Anchor[] = layout.zones.map((zone) => ({
+      key: `zone:${zone.name}`,
+      x: zone.minX + 0.2,
+      y: 0.02,
+      z: zone.maxZ - 0.2,
+      centered: false,
+      dimmed: false,
+      content: <span className="mono-label block pt-1 text-faint">{zone.name}</span>,
+    }));
+    const labelled = showAllLabels ? topology.resources : focus ? [focus] : [];
+    for (const r of labelled) {
+      const p = layout.positions.get(r.id);
+      if (!p) continue;
+      result.push({
+        key: `resource:${r.id}`,
+        x: p.x,
+        y: labelY(p),
+        z: p.z,
+        centered: true,
+        dimmed: !visibleIds.has(r.id),
+        content: <LabelChip resource={r} />,
+      });
+    }
+    return result;
+  }, [layout, topology.resources, showAllLabels, focus, visibleIds]);
+
+  return (
+    <div className="relative h-full w-full">
+      <Canvas
+        frameloop={frameloop}
+        camera={{ position: [0, 20, 16], fov: 35, near: 0.1, far: 5000 }}
+        dpr={[1, 2]}
+        onPointerMissed={() => {
+          onSelect(null);
+        }}
+        style={{ background: palette.bg }}
+        aria-label="3D topology"
+      >
+        <ambientLight intensity={0.55} />
+        <directionalLight position={[8, 14, 10]} intensity={1.1} />
+        <directionalLight position={[-10, 6, -6]} intensity={0.3} color={palette.steel} />
+        <Zones layout={layout} palette={palette} />
+        <Edges
+          relations={topology.relations}
+          layout={layout}
+          visibleIds={visibleIds}
+          selectedId={selectedId}
+          palette={palette}
+        />
+        {topology.resources.map((r) => {
+          const p = layout.positions.get(r.id);
+          if (!p) return null;
+          return (
+            <Glyph
+              key={r.id}
+              id={r.id}
+              type={r.type}
+              status={r.status}
+              position={[p.x, NODE_Y, p.z]}
+              dimmed={!visibleIds.has(r.id)}
+              selected={r.id === selectedId}
+              hovered={r.id === hoveredId}
+              palette={palette}
+              animate={animate}
+              onSelect={onSelect}
+              onHover={setHoveredId}
+            />
+          );
+        })}
+        <OrbitControls
+          makeDefault
+          enableDamping
+          maxPolarAngle={Math.PI / 2.3}
+          minDistance={6}
+          maxDistance={maxDistance}
+        />
+        <CameraRig layout={layout} fitToken={fitToken} />
+        <Animator active={animate && topology.resources.some((r) => r.status === "down")} />
+        <TestProbe layout={layout} />
+        <LabelProjector anchors={anchors} elements={elements} />
+      </Canvas>
+      <LabelLayer anchors={anchors} elements={elements} />
+    </div>
+  );
+}
