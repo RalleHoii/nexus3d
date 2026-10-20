@@ -16,6 +16,9 @@ export type IncidentDetail = Schemas["IncidentDetailView"];
 export type TimelineEvent = Schemas["EventView"];
 export type EventPage = Schemas["EventPage"];
 export type Simulation = Schemas["SimulationView"];
+export type SessionInfo = Schemas["SessionView"];
+export type AuditEvent = Schemas["AuditEventView"];
+export type AuditPage = Schemas["AuditPage"];
 
 export class ApiError extends Error {
   constructor(
@@ -26,12 +29,28 @@ export class ApiError extends Error {
   }
 }
 
+// CSRF token of the current session; sent with every state-changing request.
+let csrfToken: string | null = null;
+
+export function setCsrfToken(token: string | null): void {
+  csrfToken = token;
+}
+
 async function request<T>(
-  method: "GET" | "PUT" | "DELETE",
+  method: "GET" | "POST" | "PUT" | "DELETE",
   path: string,
   signal?: AbortSignal,
+  body?: unknown,
 ): Promise<T> {
-  const response = await fetch(path, { method, signal, headers: { Accept: "application/json" } });
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (method !== "GET" && csrfToken) headers["X-CSRF-Token"] = csrfToken;
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const response = await fetch(path, {
+    method,
+    signal,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
   if (!response.ok) {
     throw new ApiError(
       response.status,
@@ -72,4 +91,15 @@ export const api = {
   activateFault: (name: string) => request<Simulation>("PUT", fault(name)),
   deactivateFault: (name: string) => request<Simulation>("DELETE", fault(name)),
   clearFaults: () => request<Simulation>("DELETE", "/api/v1/simulation/faults"),
+  session: (signal?: AbortSignal) => getJson<SessionInfo>("/api/v1/auth/session", signal),
+  login: (username: string, password: string) =>
+    request<SessionInfo>("POST", "/api/v1/auth/login", undefined, { username, password }),
+  setup: (token: string, username: string, password: string) =>
+    request<SessionInfo>("POST", "/api/v1/auth/setup", undefined, { token, username, password }),
+  logout: () => request<SessionInfo>("POST", "/api/v1/auth/logout"),
+  audit: (cursor: string | null, signal?: AbortSignal) =>
+    getJson<AuditPage>(
+      `/api/v1/audit?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
+      signal,
+    ),
 };

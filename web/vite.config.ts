@@ -9,7 +9,9 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     host: "127.0.0.1",
-    proxy: { "/api": backend },
+    // Keep the browser's Host header so the backend's same-origin check sees one origin,
+    // as it would behind a reverse proxy that preserves Host.
+    proxy: { "/api": { target: backend, changeOrigin: false } },
   },
   test: {
     environment: "jsdom",

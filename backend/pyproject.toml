@@ -7,6 +7,7 @@ authors = [{ name = "Nexus3d contributors" }]
 requires-python = ">=3.13"
 dependencies = [
     "alembic>=1.20.0",
+    "argon2-cffi>=25.1.0",
     "fastapi>=0.154.0",
     "pydantic-settings>=2.16.1",
     "pyyaml>=6.0.3",
@@ -39,7 +40,7 @@ target-version = "py313"
 select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF", "ASYNC"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101"]
+"tests/**" = ["S101", "S105", "S106"]  # asserts and fixed test credentials
 
 [tool.mypy]
 strict = true
@@ -72,7 +73,7 @@ name = "The domain vocabulary depends on nothing else in Nexus3d"
 type = "forbidden"
 source_modules = ["nexus3d.domain"]
 forbidden_modules = [
-    "nexus3d.api", "nexus3d.connectors", "nexus3d.db", "nexus3d.diagnosis", "nexus3d.incidents",
+    "nexus3d.api", "nexus3d.audit", "nexus3d.auth", "nexus3d.connectors", "nexus3d.db", "nexus3d.diagnosis", "nexus3d.incidents",
     "nexus3d.inventory", "nexus3d.llm", "nexus3d.main", "nexus3d.migrations", "nexus3d.openapi",
     "nexus3d.settings", "nexus3d.simulation", "nexus3d.sources", "nexus3d.tools",
 ]
@@ -82,7 +83,7 @@ name = "Connectors depend only on the domain vocabulary"
 type = "forbidden"
 source_modules = ["nexus3d.connectors"]
 forbidden_modules = [
-    "nexus3d.api", "nexus3d.db", "nexus3d.diagnosis", "nexus3d.incidents", "nexus3d.inventory",
+    "nexus3d.api", "nexus3d.audit", "nexus3d.auth", "nexus3d.db", "nexus3d.diagnosis", "nexus3d.incidents", "nexus3d.inventory",
     "nexus3d.llm", "nexus3d.main", "nexus3d.migrations", "nexus3d.openapi", "nexus3d.settings",
     "nexus3d.simulation", "nexus3d.sources", "nexus3d.tools",
 ]

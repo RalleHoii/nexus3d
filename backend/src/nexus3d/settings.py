@@ -22,6 +22,15 @@ class Settings(BaseSettings):
     """Offer fault simulation for the demo source (never affects real sources)."""
     sync_interval_seconds: int = Field(default=30, ge=5)
 
+    allowed_origins: list[str] = []
+    """Extra origins (e.g. ``https://nexus.example``) allowed to make changes, for reverse
+    proxies that rewrite the Host header. Same-origin requests are always allowed."""
+    cookie_secure: bool = False
+    """Mark the session cookie Secure. Enable when served over HTTPS (recommended)."""
+    setup_token: str | None = Field(default=None, min_length=16)
+    """Preset the one-time setup token (automation, tests). Otherwise one is generated
+    and printed to the log while no account exists."""
+
 
 @lru_cache
 def get_settings() -> Settings:

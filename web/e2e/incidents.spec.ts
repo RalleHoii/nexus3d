@@ -1,16 +1,18 @@
 import { expect, type Page, test } from "@playwright/test";
 
+import { apiCall } from "./helpers";
+
 const incidents = (page: Page) => page.getByRole("region", { name: "Open incidents" });
 const timeline = (page: Page) => page.getByRole("region", { name: "Timeline" });
 
 test.beforeEach(async ({ page }) => {
-  await page.request.delete("/api/v1/simulation/faults");
+  await apiCall(page, "DELETE", "/api/v1/simulation/faults");
   await page.goto("/");
   await expect(page.getByRole("list", { name: "Resources" }).getByRole("button")).toHaveCount(25);
 });
 
 test.afterEach(async ({ page }) => {
-  await page.request.delete("/api/v1/simulation/faults");
+  await apiCall(page, "DELETE", "/api/v1/simulation/faults");
 });
 
 test("a simulated outage appears as an incident without reloading", async ({ page }, testInfo) => {
@@ -38,7 +40,7 @@ test("a simulated outage appears as an incident without reloading", async ({ pag
 });
 
 test("stopping the simulation resolves the incident", async ({ page }) => {
-  await page.request.put("/api/v1/simulation/faults/certificate-expired");
+  await apiCall(page, "PUT", "/api/v1/simulation/faults/certificate-expired");
   await expect(incidents(page).getByRole("button", { name: /certificate down/ })).toBeVisible({
     timeout: 3_000,
   });
@@ -57,7 +59,7 @@ test.describe("in another time zone", () => {
   test.use({ timezoneId: "Pacific/Auckland" });
 
   test("the timeline shows local times for UTC events", async ({ page }) => {
-    await page.request.put("/api/v1/simulation/faults/proxy-misrouting");
+    await apiCall(page, "PUT", "/api/v1/simulation/faults/proxy-misrouting");
     const body = (await (await page.request.get("/api/v1/events?limit=1")).json()) as {
       items: { at: string }[];
     };

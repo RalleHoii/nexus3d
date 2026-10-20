@@ -102,3 +102,22 @@ class EventKind(StrEnum):
 def propagates(relation: RelationType) -> bool:
     """Whether a failure of a relation's ``to`` end can affect its ``from`` end."""
     return relation is not RelationType.MEMBER_OF
+
+
+class AuditAction(StrEnum):
+    SETUP_COMPLETED = "setup_completed"
+    LOGIN = "login"
+    LOGOUT = "logout"
+    SIMULATION_CHANGED = "simulation_changed"
+    DIAGNOSIS_STARTED = "diagnosis_started"
+    DIAGNOSIS_FINISHED = "diagnosis_finished"
+    DIAGNOSIS_CANCELLED = "diagnosis_cancelled"
+    TOOL_CALL = "tool_call"
+
+
+class AuditOutcome(StrEnum):
+    SUCCESS = "success"
+    DENIED = "denied"
+    """Refused by a rule: bad credentials, invalid arguments, out of scope, budget."""
+    FAILED = "failed"
+    """Allowed, but failed while running."""

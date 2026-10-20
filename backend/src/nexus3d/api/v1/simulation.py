@@ -1,7 +1,10 @@
 from fastapi import APIRouter, HTTPException
 
-from nexus3d.api.context import AppContext, ContextDep
+from nexus3d.api.context import AppContext, ContextDep, SessionDep
 from nexus3d.api.problems import PROBLEM_RESPONSES
+from nexus3d.api.security import UserDep
+from nexus3d.audit.log import record
+from nexus3d.domain import AuditAction, AuditOutcome
 from nexus3d.simulation import (
     SimulationController,
     SimulationFailedError,
@@ -31,10 +34,26 @@ def get_simulation(context: ContextDep) -> SimulationView:
 _FAILED = "The simulation changed, but applying it failed; see server logs"
 
 
+def _audit(session: SessionDep, context: AppContext, user: UserDep, detail: str) -> None:
+    record(
+        session,
+        at=context.clock.now(),
+        actor=user.username,
+        action=AuditAction.SIMULATION_CHANGED,
+        outcome=AuditOutcome.SUCCESS,
+        detail=detail,
+    )
+    session.commit()
+
+
 @router.put("/faults/{name}", operation_id="activateFault")
-async def activate_fault(name: str, context: ContextDep) -> SimulationView:
+async def activate_fault(
+    name: str, context: ContextDep, session: SessionDep, user: UserDep
+) -> SimulationView:
     try:
-        return await _controller(context).activate(name)
+        view = await _controller(context).activate(name)
+        _audit(session, context, user, f"started fault {name}")
+        return view
     except UnknownFaultError:
         raise HTTPException(404, "Unknown fault") from None
     except SimulationFailedError:
@@ -42,9 +61,13 @@ async def activate_fault(name: str, context: ContextDep) -> SimulationView:
 
 
 @router.delete("/faults/{name}", operation_id="deactivateFault")
-async def deactivate_fault(name: str, context: ContextDep) -> SimulationView:
+async def deactivate_fault(
+    name: str, context: ContextDep, session: SessionDep, user: UserDep
+) -> SimulationView:
     try:
-        return await _controller(context).deactivate(name)
+        view = await _controller(context).deactivate(name)
+        _audit(session, context, user, f"stopped fault {name}")
+        return view
     except UnknownFaultError:
         raise HTTPException(404, "Unknown fault") from None
     except SimulationFailedError:
@@ -52,8 +75,10 @@ async def deactivate_fault(name: str, context: ContextDep) -> SimulationView:
 
 
 @router.delete("/faults", operation_id="clearFaults")
-async def clear_faults(context: ContextDep) -> SimulationView:
+async def clear_faults(context: ContextDep, session: SessionDep, user: UserDep) -> SimulationView:
     try:
-        return await _controller(context).clear()
+        view = await _controller(context).clear()
+        _audit(session, context, user, "stopped all faults")
+        return view
     except SimulationFailedError:
         raise HTTPException(503, _FAILED) from None

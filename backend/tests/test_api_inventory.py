@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from nexus3d.domain.clock import FixedClock
 from nexus3d.inventory import queries
 from nexus3d.main import create_app
-from nexus3d.settings import Settings
+from tests.support import make_settings
 
 
 def _resources(client: TestClient, **params: Any) -> list[dict[str, Any]]:
@@ -156,7 +156,7 @@ def test_method_not_allowed_keeps_allow_header(client: TestClient) -> None:
 
 
 def test_unexpected_error_does_not_leak_details(database_url: str, clock: FixedClock) -> None:
-    app = create_app(Settings(database_url=database_url, demo=False), clock)
+    app = create_app(make_settings(database_url, demo=False), clock)
 
     @app.get("/boom")
     def boom() -> None:

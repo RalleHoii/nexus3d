@@ -1,3 +1,6 @@
+import { useQueryClient } from "@tanstack/react-query";
+
+import { api } from "../api/client";
 import { useSources } from "../api/queries";
 import { SimulationMenu } from "./Simulation";
 import { timeAgo } from "../ui/time";
@@ -44,6 +47,32 @@ function SourcesStatus() {
   );
 }
 
+function UserMenu() {
+  const client = useQueryClient();
+  const session = client.getQueryData<{ username?: string | null }>(["session"]);
+  return (
+    <div className="flex items-center gap-2 border-l border-line pl-4">
+      <span className="mono-label normal-case text-muted">{session?.username}</span>
+      <button
+        type="button"
+        onClick={() => {
+          void api
+            .logout()
+            .catch(() => null)
+            .then(() => {
+              // Drop all data of the session, then show the sign-in screen.
+              client.removeQueries({ predicate: (q) => q.queryKey[0] !== "session" });
+              client.setQueryData(["session"], { authenticated: false, setup_required: false });
+            });
+        }}
+        className="mono-label rounded-md border border-line px-2 py-1 text-muted hover:border-line-strong hover:text-fg"
+      >
+        Sign out
+      </button>
+    </div>
+  );
+}
+
 export function Header({ view, onView, canRender3d }: {
   view: "3d" | "list";
   onView: (view: "3d" | "list") => void;
@@ -69,8 +98,9 @@ export function Header({ view, onView, canRender3d }: {
         ))}
       </div>
       <SimulationMenu />
-      <div className="ml-auto">
+      <div className="ml-auto flex items-center gap-4">
         <SourcesStatus />
+        <UserMenu />
       </div>
     </header>
   );

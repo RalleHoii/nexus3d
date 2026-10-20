@@ -5,6 +5,7 @@ from typing import Annotated
 from fastapi import Depends, Request
 from sqlalchemy.orm import Session
 
+from nexus3d.auth.service import LoginThrottle, SetupToken
 from nexus3d.db import SessionFactory
 from nexus3d.domain import Capability
 from nexus3d.domain.clock import Clock
@@ -20,6 +21,10 @@ class AppContext:
     """Declared connector capabilities per source name."""
     broadcaster: Broadcaster
     simulation: SimulationController | None
+    setup_token: SetupToken
+    throttle: LoginThrottle
+    cookie_secure: bool
+    allowed_origins: frozenset[str]
 
 
 def get_context(request: Request) -> AppContext:

@@ -1,5 +1,4 @@
 from collections.abc import Iterator
-from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -8,9 +7,7 @@ from fastapi.testclient import TestClient
 from nexus3d.db import SessionFactory, create_db_engine, create_session_factory, run_migrations
 from nexus3d.domain.clock import FixedClock
 from nexus3d.main import create_app
-from nexus3d.settings import Settings
-
-START = datetime(2026, 1, 15, 12, 0, tzinfo=UTC)
+from tests.support import START, make_settings, sign_in
 
 
 @pytest.fixture
@@ -32,7 +29,12 @@ def session_factory(database_url: str) -> Iterator[SessionFactory]:
 
 
 @pytest.fixture
-def client(database_url: str, clock: FixedClock) -> Iterator[TestClient]:
-    settings = Settings(database_url=database_url, demo=True, sync_interval_seconds=3600)
-    with TestClient(create_app(settings, clock)) as test_client:
+def anon_client(database_url: str, clock: FixedClock) -> Iterator[TestClient]:
+    with TestClient(create_app(make_settings(database_url), clock)) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def client(anon_client: TestClient) -> TestClient:
+    sign_in(anon_client)
+    return anon_client

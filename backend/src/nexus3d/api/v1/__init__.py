@@ -1,11 +1,18 @@
 """Version 1 of the HTTP API, mounted at ``/api/v1``."""
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
-from nexus3d.api.v1 import health, incidents, inventory, simulation
+from nexus3d.api.security import require_user
+from nexus3d.api.v1 import audit, auth, health, incidents, inventory, simulation
 
 router = APIRouter(prefix="/api/v1")
+# Open: health checks and signing in.
 router.include_router(health.router)
-router.include_router(inventory.router)
-router.include_router(incidents.router)
-router.include_router(simulation.router)
+router.include_router(auth.router)
+# Everything else requires a signed-in user (and a CSRF token for changes).
+protected = APIRouter(dependencies=[Depends(require_user)])
+protected.include_router(inventory.router)
+protected.include_router(incidents.router)
+protected.include_router(simulation.router)
+protected.include_router(audit.router)
+router.include_router(protected)

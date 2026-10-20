@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -12,11 +13,14 @@ from nexus3d import __version__
 from nexus3d.api import v1
 from nexus3d.api.context import AppContext
 from nexus3d.api.problems import install_problem_handlers
+from nexus3d.auth.service import LoginThrottle, SetupToken, has_users
 from nexus3d.db import create_db_engine, create_session_factory, run_migrations
 from nexus3d.domain.clock import Clock, SystemClock
 from nexus3d.incidents.broadcast import Broadcaster
 from nexus3d.settings import Settings, get_settings
 from nexus3d.sources import Runtime, build_simulation, build_sources, retire_unconfigured
+
+log = logging.getLogger("nexus3d")
 
 
 def create_app(settings: Settings | None = None, clock: Clock | None = None) -> FastAPI:
@@ -30,12 +34,24 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         factory = create_session_factory(engine)
         sources = build_sources(settings, clock)
         runtime = Runtime(sources, factory, clock, Broadcaster())
+        setup_token = SetupToken(settings.setup_token)
+        with factory() as session:
+            if not has_users(session) and settings.setup_token is None:
+                log.warning(
+                    "No account exists yet. Open the console and create one with "
+                    "the setup token: %s",
+                    setup_token.value,
+                )
         app.state.context = AppContext(
             session_factory=factory,
             clock=clock,
             capabilities={s.name: s.connector.capabilities for s in sources},
             broadcaster=runtime.broadcaster,
             simulation=build_simulation(settings, runtime),
+            setup_token=setup_token,
+            throttle=LoginThrottle(),
+            cookie_secure=settings.cookie_secure,
+            allowed_origins=frozenset(o.rstrip("/") for o in settings.allowed_origins),
         )
         await asyncio.to_thread(retire_unconfigured, sources, factory, clock)
         await runtime.refresh()

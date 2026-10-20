@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from nexus3d.connectors.mock import load_scenario
 from nexus3d.domain.clock import FixedClock
 from nexus3d.main import create_app
-from nexus3d.settings import Settings
+from tests.support import make_settings, sign_in
 
 FAULTS = [f.name for f in load_scenario("demo").faults]
 
@@ -109,8 +109,9 @@ def test_unknown_fault_is_404(client: TestClient) -> None:
 
 
 def test_simulation_can_be_disabled(database_url: str, clock: FixedClock) -> None:
-    settings = Settings(database_url=database_url, simulation=False, sync_interval_seconds=3600)
+    settings = make_settings(database_url, simulation=False)
     with TestClient(create_app(settings, clock)) as client:
+        sign_in(client)
         assert client.get("/api/v1/simulation").status_code == 404
         assert client.put("/api/v1/simulation/faults/database-outage").status_code == 404
 
