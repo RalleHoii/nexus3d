@@ -254,6 +254,18 @@ def test_resources_of_unconfigured_sources_are_retired(
         assert queries.list_resources(session, clock.now()).items == []
 
 
+def test_a_new_source_is_listed_before_its_first_sync(
+    session_factory: SessionFactory, clock: FixedClock
+) -> None:
+    """Applying the settings registers new sources at once: the console can address a
+    source it just created even while its first sync still runs (it once flaked)."""
+    retire_unconfigured([ConfiguredSource("fresh", FakeConnector(clock))], session_factory, clock)
+
+    with session_factory() as session:
+        row = session.scalar(select(SourceRow).where(SourceRow.name == "fresh"))
+        assert row is not None and row.last_sync_at is None
+
+
 def test_an_edge_reported_by_a_connector_replaces_the_declared_one(
     session_factory: SessionFactory, clock: FixedClock
 ) -> None:

@@ -121,14 +121,42 @@ function host(url: string | null | undefined): string | null {
   }
 }
 
+export function hostname(url: string | null | undefined): string | null {
+  try {
+    return url ? new URL(url).hostname.replace(/^\[|\]$/g, "") : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Loopback, private ranges and names without a public domain: a server nearby. */
+export function isLocalHost(name: string | null): boolean {
+  if (!name) return false;
+  return (
+    /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(name) ||
+    /^(::1|f[cd][0-9a-f]{2}:.*|fe80:.*)$/i.test(name) ||
+    !name.includes(".") ||
+    /\.(local|lan|internal|home\.arpa)$/i.test(name)
+  );
+}
+
+/** Whether `preset` describes where `url` really is. */
+function fits(preset: ProviderPreset, url: string | null): boolean {
+  if (preset.id === "custom") return true;
+  if (preset.local) return isLocalHost(hostname(url));
+  return Boolean(preset.baseUrl) && hostname(preset.baseUrl) === hostname(url);
+}
+
 /** The preset stored settings belong to: the stored choice, else guessed from the address. */
 const CUSTOM: ProviderPreset = PRESETS[PRESETS.length - 1] as ProviderPreset;
 const NONE: ProviderPreset = PRESETS[0] as ProviderPreset;
 
 export function presetOf(provider: Provider, baseUrl: string | null, stored: string | null): ProviderPreset {
-  const byId = PRESETS.find((p) => p.id === stored && p.provider === provider);
-  if (byId) return byId;
   if (provider !== "openai-compatible") return PRESETS.find((p) => p.provider === provider) ?? NONE;
+  // A stored label counts only where it is true to the address: it says where data goes.
+  const byId = PRESETS.find((p) => p.id === stored && p.provider === provider);
+  if (byId && fits(byId, baseUrl)) return byId;
   const h = host(baseUrl);
-  return PRESETS.find((p) => p.baseUrl && host(p.baseUrl) === h) ?? CUSTOM;
+  const guess = PRESETS.find((p) => p.baseUrl && host(p.baseUrl) === h);
+  return guess && fits(guess, baseUrl) ? guess : CUSTOM;
 }

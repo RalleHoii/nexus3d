@@ -668,7 +668,7 @@
             "items": {
               "$ref": "#/components/schemas/Dependent"
             },
-            "maxItems": 1000,
+            "maxItems": 5000,
             "title": "Dependents",
             "type": "array"
           },
@@ -684,6 +684,18 @@
             "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
             "title": "Source",
             "type": "string"
+          },
+          "source_index": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Index"
           },
           "source_zone": {
             "anyOf": [
@@ -713,7 +725,7 @@
             "items": {
               "$ref": "#/components/schemas/Dependent"
             },
-            "maxItems": 1000,
+            "maxItems": 5000,
             "title": "Dependents",
             "type": "array"
           },
@@ -729,6 +741,18 @@
             "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
             "title": "Source",
             "type": "string"
+          },
+          "source_index": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Index"
           },
           "source_zone": {
             "anyOf": [
@@ -753,6 +777,14 @@
       },
       "DeletedZone": {
         "properties": {
+          "children": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Children",
+            "type": "array"
+          },
           "kept": {
             "items": {
               "type": "string"
@@ -5343,6 +5375,8 @@
             "name": "name",
             "required": true,
             "schema": {
+              "maxLength": 100,
+              "minLength": 1,
               "title": "Name",
               "type": "string"
             }
@@ -5370,6 +5404,8 @@
             "name": "to_id",
             "required": true,
             "schema": {
+              "maxLength": 255,
+              "minLength": 1,
               "title": "To Id",
               "type": "string"
             }
@@ -7133,7 +7169,7 @@
     },
     "/api/v1/zones": {
       "delete": {
-        "description": "Delete a zone that is empty, or move what is in it to ``move_to`` first.",
+        "description": "Delete a zone the console's resources no longer use, or move them to ``move_to``\nfirst. Resources of the demo or ``nexus.yaml`` keep the name (``kept``).",
         "operationId": "deleteZone",
         "parameters": [
           {

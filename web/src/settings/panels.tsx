@@ -10,7 +10,7 @@ import {
 } from "../api/client";
 import { timeAgo } from "../ui/time";
 import { Choice, Panel, type PanelProps, Pinned, Submit, TextField } from "./kit";
-import { PRESETS, presetOf, type ProviderPreset } from "./providers";
+import { hostname, PRESETS, presetOf, type ProviderPreset } from "./providers";
 import { inputClass, useSave } from "./save";
 
 export type { PanelProps } from "./kit";
@@ -348,6 +348,9 @@ export function AssistantPanel({ settings, submitLabel, onSaved }: PanelProps) {
   const [saved, setSaved] = useState(false);
   const save = useSave(api.setAssistant);
   const provider = preset.provider;
+  // What the address really is: the chosen preset only while it fits the address.
+  const effective = presetOf(provider, provider === "openai-compatible" ? baseUrl.trim() || null : null, preset.id);
+  const receiver = provider === "openai-compatible" ? hostname(baseUrl.trim()) : null;
   // A stored key is only used for the provider and address it was entered for.
   const target = provider === "openai-compatible" ? baseUrl.trim().replace(/\/$/, "") || null : null;
   const keyKept = a.api_key_set && provider === a.provider && target === (a.base_url ?? null);
@@ -371,8 +374,8 @@ export function AssistantPanel({ settings, submitLabel, onSaved }: PanelProps) {
         model: model.trim() || null,
         base_url: provider === "openai-compatible" ? baseUrl.trim() || null : null,
         effort: a.effort,
-        preset: preset.id,
-        require_zdr: Boolean(preset.zdr) && zdr,
+        preset: effective.id,
+        require_zdr: Boolean(effective.zdr) && zdr,
         api_key: key.trim() || null,
         remove_api_key: removeKey && keyKept && !key.trim(),
       },
@@ -419,9 +422,10 @@ export function AssistantPanel({ settings, submitLabel, onSaved }: PanelProps) {
               </label>
             ))}
           </div>
-          <p className={`rounded-md border p-3 text-sm ${preset.local || provider === "none" ? "border-line text-muted" : "border-degraded/40 text-muted"}`}>
+          <p className={`rounded-md border p-3 text-sm ${effective.local || provider === "none" ? "border-line text-muted" : "border-degraded/40 text-muted"}`}>
             <span className="mono-label block text-faint">Where the data goes</span>
-            {preset.destination}
+            {effective.destination}
+            {receiver ? <span className="mt-1 block font-mono text-xs text-fg">{receiver}</span> : null}
           </p>
           {provider === "openai-compatible" ? (
             <TextField

@@ -46,9 +46,12 @@ async def apply_change(
             now = context.clock.now()
             try:
                 changed = change(store.load(session), store.api_key(session))
+                # Changes may be assembled with model_copy, which skips validation: what is
+                # stored must read back in full, or the next start would drop a source.
+                checked = Preferences.model_validate_json(changed.preferences.model_dump_json())
             except ValidationError as exc:
                 raise HTTPException(422, first_error(exc)) from None
-            store.save(session, changed.preferences, now)
+            store.save(session, checked, now)
             if changed.api_key is not False:
                 store.set_api_key(session, changed.api_key, now)
             record(

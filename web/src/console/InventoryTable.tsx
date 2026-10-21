@@ -165,6 +165,7 @@ export function InventoryTable({ resources, sourceById, selectedId, onSelect, on
   // Rows that left (filtered out, deleted) leave the selection too.
   const present = new Set(rows.map((r) => r.id));
   const selection = [...checked].filter((id) => present.has(id));
+  if (selection.length !== checked.size) setChecked(new Set(selection));
   const selected = rows.filter((r) => checked.has(r.id));
   const all = rows.length > 0 && selection.length === rows.length;
 
@@ -259,12 +260,12 @@ export function InventoryTable({ resources, sourceById, selectedId, onSelect, on
             {rows.map((r) => (
               <tr
                 key={r.id}
-                aria-selected={checked.has(r.id)}
+                data-checked={checked.has(r.id)}
                 onContextMenu={(event) => {
                   event.preventDefault();
                   onMenu(r.id, menuPoint(event));
                 }}
-                className="group border-b border-line hover:bg-elev aria-selected:bg-ember/5"
+                className="group border-b border-line hover:bg-elev data-[checked=true]:bg-ember/5"
               >
                 <td className="px-4 py-1.5">
                   <input

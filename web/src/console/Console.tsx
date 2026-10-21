@@ -284,6 +284,8 @@ function ConsoleView() {
     if (!connecting) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      // A menu or dialog opened meanwhile closes first.
+      if (document.querySelector('[role="menu"], [aria-modal="true"]')) return;
       event.stopPropagation();
       setConnecting(null);
     };

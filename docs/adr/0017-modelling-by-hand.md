@@ -55,17 +55,29 @@ typed relations (`RelationType`), and zones were plain names on resources.
    not manage (the demo, `nexus.yaml`) keep their zone; the answer names them. A zone
    is deleted only when empty, or after moving what is in it to another zone. Zone
    names travel in the body and the query, never in the URL path. Zones are part of
-   the export (`zones:`); in `nexus.yaml` only `sources` apply, as before.
+   the export (`zones:`); in `nexus.yaml` only `sources` apply, as before. Changing a
+   zone that does not exist answers 404; a parent zone must exist (a zone named only
+   by resources becomes an object when it gets a child). A zone used only by the demo
+   or `nexus.yaml` can lose its declaration; their resources keep the name. Undo of a
+   deletion is offered only when nothing moved (no resources, no child zones).
 6. **Tags** on resources declared by hand and on websites: lowercase, `a-z0-9_.:-`,
    up to 40 characters, at most 20, unique. They are stored with the resource
    (migration 0009) and shown in the views. Tags on discovered resources need a
    place outside their source and are left for the alert rules (2c).
-7. **Networks.** A network's `subnet` (normalised, e.g. `192.0.2.0/24`) and `vlan`
-   (1 to 4094) are checked attributes; members are `member_of`.
+7. **Networks.** A network's `subnet` and `vlan` are written one way when they are a
+   network (`192.0.2.7/24` becomes `192.0.2.0/24`) and a VLAN number (1 to 4094);
+   other values stay free text, as they were before, so older files keep loading.
+   The console's form checks both fields when they are entered. Members are
+   `member_of`.
 8. **Bulk actions** (zone, tag, untag, delete) on resources of the console run as
    one change with one audit entry; the answer carries everything needed to undo it
    (`POST /inventory/batch/undo`). Like a single restore, an undo only puts back
-   references to the restored resources themselves.
+   references to the resources it restored itself; what was taken in the meantime is
+   skipped, and a removed source returns to its place in the list.
+9. **Every change is validated as it will be read.** Changes are assembled from the
+   stored settings and checked again in full before they are stored, so no way of
+   changing (single, many, relations, bulk, undo, zones) can store what the next
+   start would refuse or drop (independent review, finding F1).
 
 ## Consequences
 

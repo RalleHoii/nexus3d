@@ -13,7 +13,7 @@ describe("provider presets", () => {
 
   it("are recognised from stored settings", () => {
     expect(presetOf("openai-compatible", "https://openrouter.ai/api/v1", null).id).toBe("openrouter");
-    expect(presetOf("openai-compatible", "http://192.0.2.10:11434/v1", "ollama").id).toBe("ollama");
+    expect(presetOf("openai-compatible", "http://192.168.1.10:11434/v1", "ollama").id).toBe("ollama");
     expect(presetOf("openai-compatible", "http://192.0.2.10:9999/v1", null).id).toBe("custom");
     expect(presetOf("anthropic", null, null).id).toBe("anthropic");
     // A stored preset of another provider is not trusted over the provider itself.

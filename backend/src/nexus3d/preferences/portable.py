@@ -48,7 +48,10 @@ def export_text(preferences: Preferences, *, skip: Collection[str] = ()) -> str:
         preset=a.preset,
         require_zdr=a.require_zdr,
     ).model_dump(mode="json", exclude_none=True)
-    if not a.require_zdr:  # an older server would refuse the unknown field
+    # Left out unless needed: an older server refuses unknown fields. The preset is only
+    # a label; after an import the console guesses it from the address (ADR 0019).
+    settings["assistant"].pop("preset", None)
+    if not a.require_zdr:
         del settings["assistant"]["require_zdr"]
     document: dict[str, Any] = {"version": FORMAT_VERSION, "settings": settings}
     if preferences.zones:

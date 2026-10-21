@@ -31,6 +31,7 @@ The same format is the console's export (``version``, ``settings``, ``zones``; A
 ADR 0017); in this file only ``sources`` apply.
 """
 
+import contextlib
 import ipaddress
 import re
 import unicodedata
@@ -271,19 +272,18 @@ source (e.g. ``websites/site:shop.example``)."""
 
 
 def _network_attributes(attributes: dict[str, Any]) -> dict[str, Any]:
-    """``subnet`` and ``vlan`` describe networks; they are checked and written one way."""
+    """A network's ``subnet`` and ``vlan``, written one way when they are a network and a
+    VLAN number. Other values stay as they are: they were free text before (ADR 0017)."""
     out = dict(attributes)
-    if "subnet" in out:
-        try:
-            out["subnet"] = str(ipaddress.ip_network(str(out["subnet"]).strip(), strict=False))
-        except ValueError:
-            raise ValueError("subnet must be a network such as 192.0.2.0/24") from None
-    if "vlan" in out:
-        vlan = out["vlan"]
+    subnet = out.get("subnet")
+    if isinstance(subnet, str):
+        with contextlib.suppress(ValueError):
+            out["subnet"] = str(ipaddress.ip_network(subnet.strip(), strict=False))
+    vlan = out.get("vlan")
+    if isinstance(vlan, (int, str)) and not isinstance(vlan, bool):
         text = str(vlan).strip()
-        if isinstance(vlan, bool) or not text.isdigit() or not 1 <= int(text) <= 4094:
-            raise ValueError("vlan must be a number from 1 to 4094")
-        out["vlan"] = int(text)
+        if text.isdigit() and len(text) <= 4 and 1 <= int(text) <= 4094:
+            out["vlan"] = int(text)
     return out
 
 
@@ -316,7 +316,18 @@ class ManualResource(_Strict):
             k for k, v in attributes.items() if isinstance(v, str) and _SECRET_VALUE.search(v)
         ]:
             raise ValueError(f"attribute values must not hold credentials: {', '.join(secret)}")
-        return _network_attributes(attributes)
+        return attributes
+
+    @model_validator(mode="before")
+    @classmethod
+    def _network(cls, data: Any) -> Any:
+        if (
+            isinstance(data, dict)
+            and data.get("type") == ResourceType.NETWORK
+            and isinstance(data.get("attributes"), dict)
+        ):
+            return {**data, "attributes": _network_attributes(data["attributes"])}
+        return data
 
     @field_validator("name")
     @classmethod

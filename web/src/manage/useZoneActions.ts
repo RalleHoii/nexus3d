@@ -63,9 +63,10 @@ export function useZoneActions(): ZoneActions {
           message: moveTo
             ? `Zone ${name} deleted, ${String(deleted.moved)} moved to ${moveTo}${kept(deleted.kept)}`
             : `Zone ${name} deleted`,
-          // Only a declaration without moves can be put back exactly.
+          // Only a declaration without moves can be put back exactly: no resources and
+          // no zones in it moved.
           action:
-            zone && !deleted.moved
+            zone && !deleted.moved && !deleted.children.length
               ? {
                   label: "Undo",
                   run: () =>

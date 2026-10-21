@@ -9,13 +9,13 @@ from collections import Counter
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 
 from nexus3d.api.context import AppContext, ContextDep, SessionDep
 from nexus3d.api.problems import PROBLEM_RESPONSES
 from nexus3d.api.security import UserDep
-from nexus3d.api.v1.changes import Changed, apply_change, taken_names
+from nexus3d.api.v1.changes import Changed, apply_change, first_error, taken_names
 from nexus3d.config import ZoneConfig
 from nexus3d.inventory.models import ResourceRow, SourceRow
 from nexus3d.preferences import store
@@ -66,6 +66,8 @@ class DeletedZone(BaseModel):
     """The declaration that was removed, to undo the deletion."""
     moved: int
     kept: list[str]
+    children: list[str] = []
+    """Zones that were in it and moved up to its parent."""
 
 
 def _present(context: AppContext) -> tuple[Counter[str], dict[str, set[str]]]:
@@ -108,6 +110,16 @@ def _views(context: AppContext, p: Preferences) -> list[ZoneView]:
     ]
 
 
+def _known(context: AppContext, p: Preferences, counts: Counter[str]) -> set[str]:
+    """Zones that exist: declared, named in the console, or named by present resources."""
+    return {z.name for z in p.zones} | set(zone_names(p, taken_names(context))) | set(counts)
+
+
+def _check_parent(zone: ZoneConfig, known: set[str]) -> None:
+    if zone.parent is not None and zone.parent not in known:
+        raise HTTPException(422, f"No zone {zone.parent!r} to be part of")
+
+
 def _with_parent(zones: list[ZoneConfig], zone: ZoneConfig) -> list[ZoneConfig]:
     """A zone named only by resources becomes an object when it gets a child zone."""
     if zone.parent is None or zone.parent in {z.name for z in zones}:
@@ -126,6 +138,8 @@ async def add_zone(body: ZoneConfig, context: ContextDep, user: UserDep) -> Zone
     def change(p: Preferences, _key: str | None) -> Changed:
         if body.name in {z.name for z in p.zones}:
             raise HTTPException(409, f"Zone {body.name!r} exists already")
+        counts, _ = _present(context)
+        _check_parent(body, _known(context, p, counts))
         zones = [*_with_parent(list(p.zones), body), body]
         return Changed(
             Preferences.model_validate({**p.model_dump(), "zones": zones}),
@@ -140,10 +154,18 @@ async def add_zone(body: ZoneConfig, context: ContextDep, user: UserDep) -> Zone
 async def update_zone(body: ZoneUpdate, context: ContextDep, user: UserDep) -> ZoneChange:
     """Change a zone: colour, description, parent, or its name everywhere in the
     console (resources, websites, sources, child zones)."""
-    _, fixed = _present(context)
     result: dict[str, int] = {}
+    kept: list[str] = []
 
     def change(p: Preferences, _key: str | None) -> Changed:
+        # Counted inside the change, so it sees what the changes before it did.
+        counts, fixed = _present(context)
+        known = _known(context, p, counts)
+        if body.name not in known:
+            raise HTTPException(404, f"No zone {body.name!r}")
+        _check_parent(body.zone, known)
+        if body.zone.name != body.name:
+            kept[:] = sorted(fixed.get(body.name, set()))
         new = body.zone.name
         if new != body.name and (
             new in {z.name for z in p.zones} or new in zone_names(p, taken_names(context))
@@ -160,7 +182,6 @@ async def update_zone(body: ZoneUpdate, context: ContextDep, user: UserDep) -> Z
         return Changed(updated, detail)
 
     await apply_change(context, user, change, reconfigure=body.zone.name != body.name)
-    kept = sorted(fixed.get(body.name, set())) if body.zone.name != body.name else []
     return ZoneChange(zone=body.zone, moved=result["moved"], kept=kept)
 
 
@@ -171,15 +192,21 @@ async def remove_zone(
     name: ZoneName,
     move_to: Annotated[str | None, Query(min_length=1, max_length=100)] = None,
 ) -> DeletedZone:
-    """Delete a zone that is empty, or move what is in it to ``move_to`` first."""
-    counts, fixed = _present(context)
+    """Delete a zone the console's resources no longer use, or move them to ``move_to``
+    first. Resources of the demo or ``nexus.yaml`` keep the name (``kept``)."""
     result: dict[str, DeletedZone] = {}
 
     def change(p: Preferences, _key: str | None) -> Changed:
+        _, fixed = _present(context)
         if move_to == name:
             raise HTTPException(422, "Choose another zone to move the resources to")
+        if move_to is not None:
+            try:
+                ZoneConfig(name=move_to)
+            except ValidationError as exc:
+                raise HTTPException(422, first_error(exc)) from None
         named = zone_names(p, taken_names(context)).get(name, 0)
-        if move_to is None and (named or counts.get(name, 0)):
+        if move_to is None and named:
             raise HTTPException(
                 409, f"Zone {name!r} is not empty: choose a zone to move its resources to"
             )
@@ -187,7 +214,10 @@ async def remove_zone(
             raise HTTPException(404, f"No zone {name!r} in the console")
         updated, removed, moved = delete_zone(p, name, move_to, taken_names(context))
         result["value"] = DeletedZone(
-            zone=removed, moved=moved, kept=sorted(fixed.get(name, set()))
+            zone=removed,
+            moved=moved,
+            kept=sorted(fixed.get(name, set())),
+            children=sorted(z.name for z in p.zones if z.parent == name),
         )
         detail = f"zone deleted {name}" + (f", {moved} moved to {move_to}" if move_to else "")
         return Changed(updated, detail)

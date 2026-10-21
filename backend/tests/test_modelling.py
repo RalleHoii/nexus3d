@@ -110,14 +110,18 @@ def test_tags_are_lowercase_unique_and_bounded() -> None:
         )
 
 
-def test_networks_have_a_checked_subnet_and_vlan() -> None:
+def test_a_networks_subnet_and_vlan_are_written_one_way() -> None:
     lan = ManualResource.model_validate(
         {"name": "lan", "type": "network", "attributes": {"subnet": "192.0.2.7/24", "vlan": "10"}}
     )
     assert lan.attributes == {"subnet": "192.0.2.0/24", "vlan": 10}
-    for bad in ({"subnet": "192.0.2.0/33"}, {"vlan": 4095}, {"vlan": "ten"}, {"vlan": True}):
-        with pytest.raises(ValidationError):
-            ManualResource.model_validate({"name": "lan", "type": "network", "attributes": bad})
+    # Anything else stays free text, as before this stage (review finding F3); the
+    # console's form checks the two fields when they are entered.
+    for other in ({"subnet": "192.0.2.0/33"}, {"vlan": 4095}, {"vlan": "ten"}, {"vlan": True}):
+        resource = ManualResource.model_validate(
+            {"name": "lan", "type": "network", "attributes": other}
+        )
+        assert resource.attributes == other
 
 
 def test_zones_nest_without_cycles() -> None:

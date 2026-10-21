@@ -22,6 +22,15 @@ const HOSTS = new Set<ResourceType>(["host", "vm"]);
 /** `subnet` and `vlan` have their own fields for networks. */
 const NETWORK_KEYS = ["subnet", "vlan"];
 
+/** Why a network's subnet or VLAN cannot be saved, or null. */
+function checkNetwork(subnet: string, vlan: string): string | null {
+  const s = subnet.trim();
+  const v = vlan.trim();
+  if (s && !/^[0-9a-f.:]+\/\d{1,3}$/i.test(s)) return "Subnet is a network such as 192.0.2.0/24.";
+  if (v && !(/^\d{1,4}$/.test(v) && Number(v) >= 1 && Number(v) <= 4094)) return "VLAN is a number from 1 to 4094.";
+  return null;
+}
+
 /** A list of references with an input to add one (dependencies, connections, networks). */
 function RefList({ label, item, hint, values, onChange, options, focus = false, placeholder }: {
   label: string;
@@ -171,6 +180,7 @@ export function ResourceForm({
   const others = options.filter((o) => o.ref !== own);
   const network = type === "network";
   const runsOnFirst = RUNS_ON_FIRST.has(type);
+  const networkError = network ? checkNetwork(subnet, vlan) : null;
 
   const runsOnField = (
     <label className="block">
@@ -202,16 +212,19 @@ export function ResourceForm({
       className="space-y-4"
       onSubmit={(event) => {
         event.preventDefault();
-        if ("error" in parsed) return;
+        if ("error" in parsed || networkError) return;
         let check = parsed.check;
         // Not editable here: keep accepted status codes set in nexus.yaml or an import.
         if (check?.kind === "http" && value.check?.kind === "http" && value.check.expect_status?.length) {
           check = { ...check, expect_status: value.check.expect_status };
         }
         const extra = parseAttributes(attrs, attributes);
+        // A network's own fields; for another type they go back to the attributes.
         const net: Record<string, string | number | boolean> = {};
-        if (network && subnet.trim()) net.subnet = subnet.trim();
-        if (network && vlan.trim()) net.vlan = /^\d+$/.test(vlan.trim()) ? Number(vlan.trim()) : vlan.trim();
+        if ((network || ownFields.includes("subnet")) && subnet.trim()) net.subnet = subnet.trim();
+        if ((network || ownFields.includes("vlan")) && vlan.trim()) {
+          net.vlan = /^\d+$/.test(vlan.trim()) ? Number(vlan.trim()) : vlan.trim();
+        }
         const tagList = parseTags(tags);
         // Empty relations and tags are left out: the resource reads as it always did.
         onSubmit({
@@ -283,6 +296,11 @@ export function ResourceForm({
       </label>
       {network ? (
         <div className="grid grid-cols-[1fr_7rem] gap-3">
+          {networkError ? (
+            <p role="alert" className="col-span-2 text-sm text-down">
+              {networkError}
+            </p>
+          ) : null}
           <label className="block">
             <span className={LABEL}>Subnet (optional)</span>
             <input

@@ -218,8 +218,13 @@ async def sync_source(
 def retire_unconfigured(
     sources: list[ConfiguredSource], factory: SessionFactory, clock: Clock
 ) -> None:
+    """Retire what is no longer configured and register what is new, so a new source is
+    listed (as never synced) before its first sync finishes."""
     with transaction(factory) as session:
-        retire_unconfigured_sources(session, [s.name for s in sources], clock.now())
+        now = clock.now()
+        retire_unconfigured_sources(session, [s.name for s in sources], now)
+        for source in sources:
+            ensure_source(session, source.name, source.connector.kind, now)
 
 
 @dataclass(frozen=True, slots=True)

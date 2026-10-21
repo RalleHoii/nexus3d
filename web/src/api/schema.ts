@@ -819,7 +819,8 @@ export interface paths {
         post: operations["addZone"];
         /**
          * Remove Zone
-         * @description Delete a zone that is empty, or move what is in it to ``move_to`` first.
+         * @description Delete a zone the console's resources no longer use, or move them to ``move_to``
+         *     first. Resources of the demo or ``nexus.yaml`` keep the name (``kept``).
          */
         delete: operations["deleteZone"];
         options?: never;
@@ -1055,6 +1056,8 @@ export interface components {
             resource: components["schemas"]["ManualResource"];
             /** Source */
             source: string;
+            /** Source Index */
+            source_index?: number | null;
             /** Source Zone */
             source_zone?: string | null;
         };
@@ -1067,11 +1070,18 @@ export interface components {
             index: number;
             /** Source */
             source: string;
+            /** Source Index */
+            source_index?: number | null;
             /** Source Zone */
             source_zone?: string | null;
         };
         /** DeletedZone */
         DeletedZone: {
+            /**
+             * Children
+             * @default []
+             */
+            children: string[];
             /** Kept */
             kept: string[];
             /** Moved */

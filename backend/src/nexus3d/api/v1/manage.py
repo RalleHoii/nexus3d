@@ -13,15 +13,16 @@ from collections.abc import Callable
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, HTTPException, status
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from fastapi import APIRouter, HTTPException, Query, status
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from nexus3d.api.context import AppContext, ContextDep
 from nexus3d.api.problems import PROBLEM_RESPONSES
 from nexus3d.api.security import UserDep
-from nexus3d.api.v1.changes import Changed, apply_change, taken_names
+from nexus3d.api.v1.changes import Changed, apply_change, first_error, taken_names
 from nexus3d.config import (
     HAND_RELATIONS,
+    MAX_DECLARED,
     NAME,
     DisplayText,
     EndpointConfig,
@@ -86,7 +87,9 @@ class DeletedManualResource(_Body):
     source_zone: str | None = Field(default=None, max_length=100)
     index: int = Field(ge=0)
     resource: ManualResource
-    dependents: list[Dependent] = Field(default_factory=list, max_length=1000)
+    dependents: list[Dependent] = Field(default_factory=list, max_length=MAX_DECLARED)
+    source_index: int | None = Field(default=None, ge=0)
+    """Where the source was among the sources, if a restore has to add it again."""
 
 
 class NewWebsite(_Body):
@@ -106,7 +109,9 @@ class DeletedWebsite(_Body):
     source_zone: str | None = Field(default=None, max_length=100)
     index: int = Field(ge=0)
     endpoint: EndpointConfig
-    dependents: list[Dependent] = Field(default_factory=list, max_length=1000)
+    dependents: list[Dependent] = Field(default_factory=list, max_length=MAX_DECLARED)
+    source_index: int | None = Field(default=None, ge=0)
+    """Where the source was among the sources: the last website takes its source along."""
 
 
 def _console(context: AppContext, p: Preferences) -> list[ManualSourceConfig | ProbeSourceConfig]:
@@ -133,10 +138,13 @@ def _with_sources(p: Preferences, sources: list[object]) -> Preferences:
 
 
 def _with_source(
-    p: Preferences, source: ManualSourceConfig | ProbeSourceConfig | None, new: object
+    p: Preferences,
+    source: ManualSourceConfig | ProbeSourceConfig | None,
+    new: object,
+    at: int | None = None,
 ) -> Preferences:
-    """Preferences with ``source`` replaced by ``new`` (added if ``source`` is None,
-    removed if ``new`` is None); validated as a whole."""
+    """Preferences with ``source`` replaced by ``new`` (added at ``at`` or at the end if
+    ``source`` is None, removed if ``new`` is None); validated as a whole."""
     sources: list[object] = []
     for s in p.sources:
         if s is source:
@@ -145,7 +153,7 @@ def _with_source(
         else:
             sources.append(s)
     if source is None and new is not None:
-        sources.append(new)
+        sources.insert(len(sources) if at is None else min(at, len(sources)), new)
     return _with_sources(p, sources)
 
 
@@ -236,29 +244,37 @@ def _rewrite_refs(
     return out, removed
 
 
-def _restore_refs(
-    sources: list[object],
-    skip: set[str],
-    dependents: list[Dependent],
-    forms: Callable[[str], set[str]],
-) -> list[object]:
-    """Put removed references back at their places. Only references to the restored
-    resource itself are accepted: a restore cannot add anything else."""
+def _check_refs(dependents: list[Dependent], forms: Callable[[str], set[str]]) -> None:
+    """Only references to the restored resource itself are accepted: a restore cannot
+    add anything else."""
     for d in dependents:
         if d.ref not in forms(d.source):
             raise HTTPException(422, f"{d.ref!r} does not refer to the restored resource")
+
+
+def _put_back(sources: list[object], skip: set[str], dependents: list[Dependent]) -> list[object]:
+    """Put removed references back at their places, in one pass over the sources."""
+    if not dependents:
+        return sources
+    wanted: dict[tuple[str, str], list[Dependent]] = {}
+    for d in sorted(dependents, key=lambda d: d.position):
+        wanted.setdefault((d.source, d.name), []).append(d)
+    touched = {source for source, _ in wanted}
     out: list[object] = []
     for s in sources:
-        if not isinstance(s, ManualSourceConfig) or s.name in skip:
+        if not isinstance(s, ManualSourceConfig) or s.name in skip or s.name not in touched:
             out.append(s)
             continue
-        wanted = sorted((d for d in dependents if d.source == s.name), key=lambda d: d.position)
         resources = []
         for r in s.resources:
+            mine = wanted.get((s.name, r.name))
+            if not mine:
+                resources.append(r)
+                continue
             refs = refs_of(r)
-            for d in wanted:
+            for d in mine:
                 values = refs[d.type]
-                if d.name != r.name or d.ref in values:
+                if d.ref in values:
                     continue
                 if d.type is RelationType.RUNS_ON:
                     if not values:  # it runs on something else since: that stays
@@ -268,6 +284,17 @@ def _restore_refs(
             resources.append(with_refs(r, refs))
         out.append(s.model_copy(update={"resources": resources}))
     return out
+
+
+def _restore_refs(
+    sources: list[object],
+    skip: set[str],
+    dependents: list[Dependent],
+    forms: Callable[[str], set[str]],
+) -> list[object]:
+    """Put removed references back at their places (see ``_check_refs``)."""
+    _check_refs(dependents, forms)
+    return _put_back(sources, skip, dependents)
 
 
 def _gone_refs(resource: ManualResource, source: str, present: set[str]) -> list[str]:
@@ -414,7 +441,7 @@ async def restore_manual(
             resources = list(current.resources)
             resources.insert(min(body.index, len(resources)), resource)
             new = current.model_copy(update={"resources": resources})
-        p = _with_source(p, current, new)
+        p = _with_source(p, current, new, body.source_index)
         sources = _restore_refs(
             list(p.sources),
             taken_names(context),
@@ -527,6 +554,7 @@ async def delete_website(
         endpoints = [e for e in current.endpoints if e.name != name]
         # A probe source needs an endpoint: the last one takes the source with it.
         new = current.model_copy(update={"endpoints": endpoints}) if endpoints else None
+        at = next(i for i, s in enumerate(p.sources) if s is current)
         p = _with_source(p, current, new)
         sources, dependents = _rewrite_refs(
             list(p.sources), taken_names(context), _forms_of_site(source, name), None
@@ -537,6 +565,7 @@ async def delete_website(
             index=index,
             endpoint=current.endpoints[index],
             dependents=dependents,
+            source_index=None if new is not None else at,
         )
         return Changed(_with_sources(p, sources), f"website deleted {source}/{name}")
 
@@ -563,7 +592,7 @@ async def restore_website(
             endpoints = list(current.endpoints)
             endpoints.insert(min(body.index, len(endpoints)), body.endpoint)
             new = current.model_copy(update={"endpoints": endpoints})
-        p = _with_source(p, current, new)
+        p = _with_source(p, current, new, body.source_index)
         sources = _restore_refs(
             list(p.sources),
             taken_names(context),
@@ -671,14 +700,17 @@ async def add_relation(body: RelationChange, context: ContextDep, user: UserDep)
 async def remove_relation(
     context: ContextDep,
     user: UserDep,
-    source: Annotated[str, Field(pattern=NAME)],
-    name: str,
+    source: Annotated[str, Query(pattern=NAME)],
+    name: Annotated[str, Query(min_length=1, max_length=100)],
     type: RelationType,
-    to_source: Annotated[str, Field(pattern=NAME)],
-    to_id: str,
+    to_source: Annotated[str, Query(pattern=NAME)],
+    to_id: Annotated[str, Query(min_length=1, max_length=255)],
 ) -> RelationResult:
     """Remove a relation declared by hand; the answer can add it back at its place."""
-    body = RelationChange(source=source, name=name, type=type, to_source=to_source, to_id=to_id)
+    try:
+        body = RelationChange(source=source, name=name, type=type, to_source=to_source, to_id=to_id)
+    except ValidationError as exc:
+        raise HTTPException(422, first_error(exc)) from None
     result: dict[str, RelationResult] = {}
 
     def change(p: Preferences, _key: str | None) -> Changed:
@@ -869,7 +901,7 @@ def _delete_many(
             return ("manual", src, rest)
         return None
 
-    for s in sources:
+    for si, s in enumerate(sources):
         if isinstance(s, ManualSourceConfig) and s.name not in skip:
             kept = []
             for i, r in enumerate(s.resources):
@@ -898,16 +930,21 @@ def _delete_many(
             out.append(s.model_copy(update={"resources": kept}))
         elif isinstance(s, ProbeSourceConfig) and s.name not in skip:
             endpoints = []
+            deleted = []
             for i, e in enumerate(s.endpoints):
                 if ("website", s.name, e.name) in gone:
-                    undo.websites.append(
+                    deleted.append(
                         DeletedWebsite(source=s.name, source_zone=s.zone, index=i, endpoint=e)
                     )
                 else:
                     endpoints.append(e)
-            # A probe source needs an endpoint: the last one takes the source with it.
+            # A probe source needs an endpoint: the last one takes the source with it, and
+            # an undo puts the source back at its place.
             if endpoints:
                 out.append(s.model_copy(update={"endpoints": endpoints}))
+            else:
+                deleted = [d.model_copy(update={"source_index": si}) for d in deleted]
+            undo.websites += deleted
         else:
             out.append(s)
     undo.manual = [
@@ -931,7 +968,8 @@ async def batch(body: BatchRequest, context: ContextDep, user: UserDep) -> Batch
     def change(p: Preferences, _key: str | None) -> Changed:
         skip = taken_names(context)
         entries = _entries(p, skip)
-        found = [i for i in body.items if _item_key(i) in entries]
+        # The same item twice counts once.
+        found = list({_item_key(i): i for i in body.items if _item_key(i) in entries}.values())
         skipped = [f"{i.source}/{i.name}" for i in body.items if _item_key(i) not in entries]
         sources: list[object] = list(p.sources)
         undo = BatchUndo()
@@ -1004,84 +1042,102 @@ async def undo_batch(body: BatchUndo, context: ContextDep, user: UserDep) -> Bat
             changed += 1
         p = _with_sources(p, sources)
         # Deleted resources: back at their places (in the order of their old places),
-        # first all of them, then the references to them.
+        # first all of them, then the references to them, in one pass.
+        sources = list(p.sources)
+        restored: list[DeletedManualResource] = []
         for d in sorted(body.manual, key=lambda d: (d.source, d.index)):
-            manual = [s for s in _console(context, p) if isinstance(s, ManualSourceConfig)]
-            current = next((s for s in manual if s.name == d.source), None)
-            if current is not None and d.resource.name in {r.name for r in current.resources}:
+            pos = next(
+                (k for k, x in enumerate(sources) if getattr(x, "name", None) == d.source), None
+            )
+            current = sources[pos] if pos is not None else None
+            if d.source in skip or (
+                current is not None and not isinstance(current, ManualSourceConfig)
+            ):
                 skipped.append(f"{d.source}/{d.resource.name}")
                 continue
-            if current is None and d.source in {s.name for s in p.sources} | skip:
-                skipped.append(f"{d.source}/{d.resource.name}")
-                continue
-            if current is None:
+            if pos is not None and isinstance(current, ManualSourceConfig):
+                if d.resource.name in {r.name for r in current.resources}:
+                    skipped.append(f"{d.source}/{d.resource.name}")
+                    continue
+                resources = list(current.resources)
+                resources.insert(min(d.index, len(resources)), d.resource)
+                sources[pos] = current.model_copy(update={"resources": resources})
+            else:
                 new = ManualSourceConfig(
                     kind="manual", name=d.source, zone=d.source_zone, resources=[d.resource]
                 )
+                sources.insert(
+                    len(sources) if d.source_index is None else min(d.source_index, len(sources)),
+                    new,
+                )
+            restored.append(d)
+        sites: list[DeletedWebsite] = []
+        order = sorted(
+            body.websites,
+            key=lambda d: (
+                d.source_index if d.source_index is not None else 10**9,
+                d.source,
+                d.index,
+            ),
+        )
+        for w in order:
+            pos = next(
+                (k for k, x in enumerate(sources) if getattr(x, "name", None) == w.source), None
+            )
+            site = sources[pos] if pos is not None else None
+            if w.source in skip or (site is not None and not isinstance(site, ProbeSourceConfig)):
+                skipped.append(f"{w.source}/{w.endpoint.name}")
+                continue
+            if pos is not None and isinstance(site, ProbeSourceConfig):
+                if w.endpoint.name in {e.name for e in site.endpoints}:
+                    skipped.append(f"{w.source}/{w.endpoint.name}")
+                    continue
+                endpoints = list(site.endpoints)
+                endpoints.insert(min(w.index, len(endpoints)), w.endpoint)
+                sources[pos] = site.model_copy(update={"endpoints": endpoints})
             else:
-                resources = list(current.resources)
-                resources.insert(min(d.index, len(resources)), d.resource)
-                new = current.model_copy(update={"resources": resources})
-            p = _with_source_unchecked(p, current, new)
-            changed += 1
-        for w in sorted(body.websites, key=lambda d: (d.source, d.index)):
-            probes = [s for s in _console(context, p) if isinstance(s, ProbeSourceConfig)]
-            site = next((s for s in probes if s.name == w.source), None)
-            if site is not None and w.endpoint.name in {e.name for e in site.endpoints}:
-                skipped.append(f"{w.source}/{w.endpoint.name}")
-                continue
-            if site is None and w.source in {s.name for s in p.sources} | skip:
-                skipped.append(f"{w.source}/{w.endpoint.name}")
-                continue
-            if site is None:
                 new_site = ProbeSourceConfig(
                     kind="probe", name=w.source, zone=w.source_zone, endpoints=[w.endpoint]
                 )
-            else:
-                endpoints = list(site.endpoints)
-                endpoints.insert(min(w.index, len(endpoints)), w.endpoint)
-                new_site = site.model_copy(update={"endpoints": endpoints})
-            p = _with_source_unchecked(p, site, new_site)
-            changed += 1
+                sources.insert(
+                    len(sources) if w.source_index is None else min(w.source_index, len(sources)),
+                    new_site,
+                )
+            sites.append(w)
+        changed += len(restored) + len(sites)
         # Own references to resources that are gone since are left out.
-        restored = {(d.source, d.resource.name) for d in body.manual}
+        back = {(d.source, d.resource.name) for d in restored}
         present: dict[str, set[str]] = {
             s.name: {r.name for r in s.resources}
-            for s in p.sources
+            for s in sources
             if isinstance(s, ManualSourceConfig)
         }
-        sources = []
-        for s in p.sources:
-            if isinstance(s, ManualSourceConfig) and s.name not in skip:
+        cleaned: list[object] = []
+        for s in sources:
+            if (
+                isinstance(s, ManualSourceConfig)
+                and s.name not in skip
+                and s.name in {n for n, _ in back}
+            ):
                 resources = [
                     _without_refs(r, _gone_refs(r, s.name, present[s.name]))
-                    if (s.name, r.name) in restored
+                    if (s.name, r.name) in back
                     else r
                     for r in s.resources
                 ]
                 s = s.model_copy(update={"resources": resources})
-            sources.append(s)
-        for d in body.manual:
-            sources = _restore_refs(
-                sources, skip, d.dependents, _forms_of_manual(d.source, d.resource.name)
-            )
-        for w in body.websites:
-            sources = _restore_refs(
-                sources, skip, w.dependents, _forms_of_site(w.source, w.endpoint.name)
-            )
+            cleaned.append(s)
+        # References come back only to what was restored here.
+        dependents: list[Dependent] = []
+        for d in restored:
+            _check_refs(d.dependents, _forms_of_manual(d.source, d.resource.name))
+            dependents += d.dependents
+        for w in sites:
+            _check_refs(w.dependents, _forms_of_site(w.source, w.endpoint.name))
+            dependents += w.dependents
+        sources = _put_back(cleaned, skip, dependents)
         result["value"] = BatchResult(changed=changed, skipped=skipped, undo=BatchUndo())
         return Changed(_with_sources(p, sources), f"bulk action undone: {changed} restored")
 
     await apply_change(context, user, change)
     return result["value"]
-
-
-def _with_source_unchecked(
-    p: Preferences, source: ManualSourceConfig | ProbeSourceConfig | None, new: object
-) -> Preferences:
-    """Like ``_with_source``, validated only at the end of the change (references
-    between restored resources may point at one restored later)."""
-    sources: list[object] = [new if s is source else s for s in p.sources]
-    if source is None:
-        sources.append(new)
-    return p.model_copy(update={"sources": sources})
