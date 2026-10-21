@@ -1,5 +1,7 @@
-import type { Run, TargetKind } from "../api/client";
-import { useDiagnosesFor, useStartDiagnosis } from "../api/queries";
+import { useId, useState } from "react";
+
+import type { AssistantInfo, Run, TargetKind } from "../api/client";
+import { useAssistant, useDiagnosesFor, useStartDiagnosis } from "../api/queries";
 import { localTime, timeAgo } from "../ui/time";
 import { Section } from "./Section";
 
@@ -16,6 +18,53 @@ function outcome(run: Run): string {
   return run.verdict;
 }
 
+/** What the AI assistant receives and where it goes, before it is used (ADR 0012). */
+function AssistantChoice({ info, use, onUse }: {
+  info: AssistantInfo | undefined;
+  use: boolean;
+  onUse: (use: boolean) => void;
+}) {
+  const id = useId();
+  if (!info) return null;
+  if (!info.enabled) {
+    return (
+      <p className="mt-2 text-xs text-faint">
+        Rule-based report: no data leaves this server. An AI assistant can be configured by the
+        operator (NEXUS3D_LLM_PROVIDER).
+      </p>
+    );
+  }
+  return (
+    <div className="mt-3 rounded-lg border border-line p-3 text-xs">
+      <label htmlFor={id} className="flex items-center gap-2 text-sm text-fg">
+        <input
+          id={id}
+          type="checkbox"
+          checked={use}
+          onChange={(event) => {
+            onUse(event.target.checked);
+          }}
+          className="accent-ember"
+        />
+        Let the AI assistant write the report
+      </label>
+      <p className="mt-2 text-muted">
+        Sends to <span className="font-mono text-fg">{info.endpoint}</span> ({info.provider} ·{" "}
+        {info.model}):
+      </p>
+      <ul className="mt-1 list-disc space-y-0.5 pl-4 text-faint">
+        {info.sends.map((item) => (
+          <li key={item}>{item}</li>
+        ))}
+      </ul>
+      <p className="mt-2 text-faint">
+        Its checks use the same read-only tools and its report the same citation check. Without
+        it, the rule-based report is used.
+      </p>
+    </div>
+  );
+}
+
 /** Start a read-only investigation of a resource or incident and list recent ones. */
 export function InvestigateSection({ kind, targetId, onOpen }: {
   kind: TargetKind;
@@ -24,6 +73,9 @@ export function InvestigateSection({ kind, targetId, onOpen }: {
 }) {
   const start = useStartDiagnosis(onOpen);
   const recent = useDiagnosesFor(targetId);
+  const assistant = useAssistant();
+  const [useAi, setUseAi] = useState(true);
+  const withAi = useAi && assistant.data?.enabled === true;
   const runs = recent.data ?? [];
 
   return (
@@ -32,7 +84,7 @@ export function InvestigateSection({ kind, targetId, onOpen }: {
         type="button"
         disabled={start.isPending}
         onClick={() => {
-          start.mutate({ kind, id: targetId });
+          start.mutate({ kind, id: targetId, useAssistant: withAi });
         }}
         className="rounded-md border border-ember/60 px-3 py-1.5 text-sm text-fg hover:border-ember hover:bg-ember/10 disabled:opacity-50"
       >
@@ -42,6 +94,7 @@ export function InvestigateSection({ kind, targetId, onOpen }: {
         Runs read-only checks (status, dependencies, logs, recent changes) and cites every
         finding. Nothing is changed.
       </p>
+      <AssistantChoice info={assistant.data} use={useAi} onUse={setUseAi} />
       {start.isError && (
         <p role="alert" className="mt-2 text-sm text-down">
           Could not start the investigation.

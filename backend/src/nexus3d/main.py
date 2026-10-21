@@ -13,14 +13,13 @@ from nexus3d import __version__
 from nexus3d.api import v1
 from nexus3d.api.context import AppContext
 from nexus3d.api.problems import install_problem_handlers
+from nexus3d.assistant import build_assistant
 from nexus3d.auth.service import LoginThrottle, SetupToken, has_users
 from nexus3d.db import create_db_engine, create_session_factory, run_migrations
 from nexus3d.diagnosis.service import DiagnosisService
 from nexus3d.domain.clock import Clock, SystemClock
 from nexus3d.incidents.broadcast import Broadcaster
 from nexus3d.llm import LLMProvider
-from nexus3d.llm.anthropic import DEFAULT_MODEL, AnthropicProvider
-from nexus3d.llm.openai_compatible import OpenAICompatibleProvider
 from nexus3d.settings import Settings, get_settings
 from nexus3d.sources import (
     ConnectorGateway,
@@ -33,34 +32,6 @@ from nexus3d.tools.builtin import BUILTIN_TOOLS
 from nexus3d.tools.registry import ToolEnv, ToolRegistry
 
 log = logging.getLogger("nexus3d")
-
-
-def build_assistant(settings: Settings) -> LLMProvider | None:
-    """The configured model provider, or None for rule-based reports only."""
-    key = settings.llm_api_key.get_secret_value() if settings.llm_api_key else None
-    timeout = min(120.0, settings.llm_max_seconds)
-    if settings.llm_provider == "anthropic" and key:
-        return AnthropicProvider(
-            key,
-            settings.llm_model or DEFAULT_MODEL,
-            effort=settings.llm_effort,
-            max_output_tokens=settings.llm_max_output_tokens,
-            timeout_seconds=timeout,
-            refusal_fallback=settings.llm_refusal_fallback,
-        )
-    if (
-        settings.llm_provider == "openai-compatible"
-        and settings.llm_base_url
-        and settings.llm_model
-    ):
-        return OpenAICompatibleProvider(
-            settings.llm_base_url,
-            settings.llm_model,
-            key,
-            max_output_tokens=settings.llm_max_output_tokens,
-            timeout_seconds=timeout,
-        )
-    return None
 
 
 def create_app(

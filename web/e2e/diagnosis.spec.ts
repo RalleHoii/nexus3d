@@ -21,12 +21,15 @@ test("investigating an incident names the cause with cited evidence", async ({
     .getByRole("button", { name: /postgres down/ })
     .click({ timeout: 3_000 });
   const incident = page.getByRole("complementary", { name: "Incident details" });
+  // Without an AI provider configured, nothing leaves the server, and the UI says so.
+  await expect(incident.getByText(/no data leaves this server/)).toBeVisible();
   await incident.getByRole("button", { name: "Investigate this incident" }).click();
 
   const panel = page.getByRole("complementary", { name: "Investigation" });
   await expect(panel.getByText(/^(Cause identified|Probable cause)$/)).toBeVisible({
     timeout: 10_000,
   });
+  await expect(panel.getByText("Rule-based report")).toBeVisible();
   const causes = panel.locator("section").filter({ has: page.getByRole("heading", { name: "Causes" }) });
   await expect(causes.getByRole("listitem").first()).toContainText("postgres");
   await testInfo.attach("investigation", { body: await page.screenshot(), contentType: "image/png" });

@@ -64,6 +64,8 @@ class ScenarioFault(_Strict):
     description: str = ""
     expected_origin: str
     """Resource id that actually causes the fault (ground truth for evaluations)."""
+    symptom: str
+    """Resource a user would notice first and start an investigation from."""
     injection: bool = False
     """Its logs contain prompt-injection attempts (evaluation of the AI assistant)."""
     signals: list[FaultSignal] = Field(min_length=1)
@@ -94,6 +96,7 @@ class Scenario(_Strict):
         for fault in self.faults:
             refs = [
                 fault.expected_origin,
+                fault.symptom,
                 *(s.resource for s in fault.signals),
                 *(log.resource for log in fault.logs),
             ]

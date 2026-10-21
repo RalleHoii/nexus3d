@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 
-import type { Evidence, Report, Resource } from "../api/client";
+import type { Evidence, Report, Resource, RunDetail } from "../api/client";
 import { useCancelDiagnosis, useDiagnosis } from "../api/queries";
 import { localTime, timeAgo } from "../ui/time";
 import { useEscape } from "../ui/useEscape";
@@ -49,6 +49,36 @@ function List({ items }: { items: readonly string[] }) {
         <li key={i}>{item}</li>
       ))}
     </ul>
+  );
+}
+
+function tokens(n: number): string {
+  return n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
+}
+
+/** Who wrote the report, and what the AI stage cost. */
+function Authorship({ report, run }: { report: Report; run: RunDetail | undefined }) {
+  const ai = run?.assistant;
+  return (
+    <div className="mono-label mt-3 space-y-1 normal-case text-faint">
+      <p>
+        {report.author === "rules"
+          ? "Rule-based report"
+          : `Written by ${report.author.slice(report.author.indexOf(":") + 1)}, citations checked by Nexus3d`}
+      </p>
+      {ai && (
+        <p>
+          AI: {ai.provider} · {ai.turns} turn(s) · {tokens(ai.input_tokens)} in /{" "}
+          {tokens(ai.output_tokens)} out tokens
+          {ai.served_by && ai.served_by !== ai.model && ` · answered by ${ai.served_by}`}
+        </p>
+      )}
+      {ai?.failure && (
+        <p role="status" className="text-degraded">
+          The AI assistant did not finish ({ai.failure}); this is the rule-based report.
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -140,6 +170,7 @@ export function DiagnosisPanel({ runId, byId, onSelectResource, onClose }: {
               {run?.simulated && <SimBadge />}
             </p>
             <p className="mt-3 leading-relaxed">{report.summary}</p>
+            <Authorship report={report} run={run} />
           </div>
 
           {report.causes.length > 0 && (
@@ -197,7 +228,13 @@ export function DiagnosisPanel({ runId, byId, onSelectResource, onClose }: {
             </Section>
           )}
           {report.next_steps.length > 0 && (
-            <Section title="Suggested next steps">
+            <Section
+              title={
+                report.author === "rules"
+                  ? "Suggested next steps"
+                  : "Suggested next steps (written by the model, not verified)"
+              }
+            >
               <List items={report.next_steps} />
             </Section>
           )}

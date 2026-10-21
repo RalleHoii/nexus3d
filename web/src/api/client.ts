@@ -24,6 +24,7 @@ export type RunDetail = Schemas["RunDetailView"];
 export type Evidence = Schemas["EvidenceView"];
 export type Report = Schemas["Report"];
 export type TargetKind = Schemas["TargetKind"];
+export type AssistantInfo = Schemas["AssistantInfo"];
 
 export class ApiError extends Error {
   constructor(
@@ -102,11 +103,14 @@ export const api = {
   setup: (token: string, username: string, password: string) =>
     request<SessionInfo>("POST", "/api/v1/auth/setup", undefined, { token, username, password }),
   logout: () => request<SessionInfo>("POST", "/api/v1/auth/logout"),
-  startDiagnosis: (targetKind: TargetKind, targetId: string) =>
+  startDiagnosis: (targetKind: TargetKind, targetId: string, useAssistant: boolean) =>
     request<Run>("POST", "/api/v1/diagnoses", undefined, {
       target_kind: targetKind,
       target_id: targetId,
+      use_assistant: useAssistant,
     }),
+  assistant: (signal?: AbortSignal) =>
+    getJson<AssistantInfo>("/api/v1/diagnoses/assistant", signal),
   diagnosis: (id: string, signal?: AbortSignal) =>
     getJson<RunDetail>(`/api/v1/diagnoses/${encodeURIComponent(id)}`, signal),
   diagnosesFor: (targetId: string, signal?: AbortSignal) =>

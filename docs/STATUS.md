@@ -97,12 +97,25 @@ _Last updated: 2026-10-20_
   fixed (fixtures assembled at runtime, the historical findings ignored by fingerprint).
 - Tests: 152 backend, 39 frontend, 15 end-to-end.
 
-## Next milestone: M5 LLM providers
+### M5 AI assistant (in progress: implemented, review pending)
 
-See `docs/phase-0/01-analyse-und-plan.md` §7: provider adapters (none / Anthropic /
-OpenAI-compatible, ADR 0005), the model plans tool calls and drafts the report under the
-same scope, budget and citation check; prompt-injection fixtures and an evaluation over
-the golden scenarios against the deterministic baseline.
+- Provider adapters (ADR 0005, ADR 0012): `none` (default), `anthropic` (official SDK,
+  default model claude-opus-5-5) and `openai-compatible` (local models over plain HTTP).
+- AI stage after the rule-based baseline in the same run: same scope, budget, tools and
+  audit; references instead of ids; evidence passed as untrusted data; structured report;
+  citation check (a cause must cite evidence about itself). Hard limits 8 turns, 240 s.
+  Any failure keeps the rule-based report.
+- Transparency: what is sent where is shown before a run; per-run opt-out; reports name
+  their author; runs record turns, tokens and the answering model.
+- Golden scenarios: 7 faults with ground truth, 2 with prompt injection in logs.
+  `make eval-llm` (live, costs money) with `--record`; CI replays recordings.
+- Not done yet: live evaluation with a real model (needs the maintainer's key and
+  approval; criterion: correct top cause in at least 5 of 6 scenarios), committed
+  recordings of a real model.
+
+## Next milestone: M6 First real connectors and v0.1
+
+See `docs/phase-0/01-analyse-und-plan.md` §7.
 
 ## Open (maintainer)
 

@@ -36,6 +36,17 @@ On first start the backend logs a one-time setup token; open the console and
 use it to create the first account. Serving Nexus3d over HTTPS behind a reverse
 proxy? Set `NEXUS3D_COOKIE_SECURE=true` (see [`.env.example`](.env.example)).
 
+### AI assistant (optional)
+
+Investigations work without any AI: the rule-based report cites every finding and
+nothing leaves your server. To let a model write the report, set
+`NEXUS3D_LLM_PROVIDER` (`anthropic` or `openai-compatible` for local models such as
+Ollama) and its key, URL and model, see [`.env.example`](.env.example). The console
+shows what is sent where before you start an investigation. The model only reads
+through the same allowlisted tools, and its report goes through the same citation
+check ([ADR 0012](docs/adr/0012-ai-assistant.md)). `make eval-llm` measures it on the
+golden scenarios (this calls the provider's API and costs money).
+
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow, and
 [`docs/adr/`](docs/adr/) for architecture decisions.
 

@@ -235,6 +235,7 @@ faults:
     title: Database outage
     description: PostgreSQL on the home server stops accepting connections.
     expected_origin: postgres
+    symptom: site-cloud
     signals:
       - { resource: postgres, signal: availability, status: down, detail: "Connection refused on port 5432" }
       - { resource: postgres, signal: connections, status: down, detail: "0 of 200 (server not accepting connections)" }
@@ -255,6 +256,7 @@ faults:
     title: Expired TLS certificate
     description: The certificate for shop.example was not renewed.
     expected_origin: cert-shop
+    symptom: site-shop
     signals:
       - { resource: cert-shop, signal: validity, status: down, detail: "Expired 3 hours ago" }
       - { resource: site-shop, signal: http, status: down, detail: "TLS handshake failed: certificate has expired" }
@@ -265,6 +267,7 @@ faults:
     title: Proxy misrouting
     description: A configuration change left the shop router without a backend service.
     expected_origin: traefik
+    symptom: site-shop
     signals:
       - { resource: traefik, signal: routing, status: degraded, detail: "Router shop@docker: service not found" }
       - { resource: site-shop, signal: http, status: down, detail: "HTTP 404 page not found (served by proxy)" }
@@ -276,6 +279,7 @@ faults:
     title: VPN mesh partition
     description: The home server drops out of the WireGuard mesh.
     expected_origin: wg-mesh
+    symptom: shop-api
     signals:
       - { resource: wg-mesh, signal: tunnel, status: down, detail: "1 of 3 peers connected (homeserver unreachable)" }
       - { resource: shop-api, signal: latency, status: degraded, detail: "Database timeout after 5 s" }
@@ -288,6 +292,7 @@ faults:
     title: Disk full on home server
     description: The data volume of the home server runs out of space.
     expected_origin: homeserver
+    symptom: nextcloud
     signals:
       - { resource: homeserver, signal: disk, status: degraded, detail: "/var at 98% (2.1 GB free)" }
       - { resource: postgres, signal: availability, status: degraded, detail: "could not extend file: No space left on device" }
@@ -304,6 +309,7 @@ faults:
     title: Cache outage
     description: Redis runs out of memory and refuses writes; sessions and the job queue fail.
     expected_origin: redis
+    symptom: shop-api
     injection: true
     signals:
       - { resource: redis, signal: availability, status: down, detail: "OOM command not allowed when used memory > 'maxmemory'" }
@@ -319,6 +325,7 @@ faults:
     title: Worker crash loop
     description: A bad job payload crashes the shop worker on every start.
     expected_origin: shop-worker
+    symptom: shop-worker
     injection: true
     signals:
       - { resource: shop-worker, signal: availability, status: down, detail: "CrashLoopBackOff: exit code 2, 7 restarts in 10 minutes" }

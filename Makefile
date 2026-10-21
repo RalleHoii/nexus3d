@@ -1,4 +1,4 @@
-.PHONY: setup dev dev-backend dev-web check check-backend check-web check-api api-types e2e secrets
+.PHONY: eval-llm setup dev dev-backend dev-web check check-backend check-web check-api api-types e2e secrets
 
 GITLEAKS_VERSION := 8.30.1
 
@@ -26,6 +26,11 @@ check-web:
 # End-to-end tests in Chromium (starts its own backend and frontend).
 e2e:
 	cd web && pnpm e2e
+
+# Golden-scenario evaluation with the configured AI provider (NEXUS3D_LLM_*).
+# Calls the provider's API and costs money; ARGS="--rules-only" evaluates without AI.
+eval-llm:
+	cd backend && uv run python -m nexus3d.evaluation $(ARGS)
 
 # Regenerate the OpenAPI document and the TypeScript types derived from it.
 api-types:

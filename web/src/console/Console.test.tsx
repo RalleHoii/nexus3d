@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
+  AssistantInfo,
   AuditPage,
   IncidentDetail,
   Resource,
@@ -222,6 +223,14 @@ const running: RunDetail = {
 
 let started: RunDetail = run;
 let cancelled = false;
+let assistantInfo: AssistantInfo = {
+  enabled: false,
+  provider: "none",
+  model: null,
+  endpoint: null,
+  sends: [],
+};
+let startBody: Record<string, unknown> | null = null;
 let simulation: Simulation | null = null;
 
 function respond(body: unknown): Promise<Response> {
@@ -235,13 +244,17 @@ beforeEach(() => {
   simulation = null;
   started = run;
   cancelled = false;
+  startBody = null;
+  assistantInfo = { enabled: false, provider: "none", model: null, endpoint: null, sends: [] };
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string, init?: RequestInit) => {
       if (url === "/api/v1/diagnoses" && init?.method === "POST") {
+        startBody = JSON.parse(init.body as string) as Record<string, unknown>;
         return Promise.resolve(Response.json(started, { status: 202 }));
       }
-      if (url === "/api/v1/diagnoses/d1") return respond(run);
+      if (url === "/api/v1/diagnoses/assistant") return respond(assistantInfo);
+      if (url === "/api/v1/diagnoses/d1") return respond(started.id === "d1" ? started : run);
       if (url === "/api/v1/diagnoses/d2/cancel" && init?.method === "POST") {
         cancelled = true;
         return respond({ ...running, state: "cancelled" });
@@ -499,5 +512,67 @@ describe("Console", () => {
 
     expect(await within(panel).findByText("The investigation was cancelled.")).toBeDefined();
     expect(cancelled).toBe(true);
+  });
+
+  it("says that nothing leaves the server without an AI assistant", async () => {
+    renderConsole();
+    fireEvent.click(await screen.findByRole("button", { name: /shop-api/ }));
+    const details = await screen.findByRole("complementary", { name: "Resource details" });
+
+    expect(await within(details).findByText(/no data leaves this server/)).toBeDefined();
+    expect(within(details).queryByRole("checkbox")).toBeNull();
+    fireEvent.click(within(details).getByRole("button", { name: "Investigate this resource" }));
+    await waitFor(() => {
+      expect(startBody?.use_assistant).toBe(false);
+    });
+  });
+
+  it("discloses what the AI assistant receives and lets it be turned off", async () => {
+    assistantInfo = {
+      enabled: true,
+      provider: "anthropic",
+      model: "claude-opus-5-5",
+      endpoint: "api.anthropic.com",
+      sends: ["Collected evidence after redaction"],
+    };
+    renderConsole();
+    fireEvent.click(await screen.findByRole("button", { name: /shop-api/ }));
+    const details = await screen.findByRole("complementary", { name: "Resource details" });
+
+    const box = await within(details).findByRole("checkbox", { name: /AI assistant/ });
+    expect(within(details).getByText("api.anthropic.com")).toBeDefined();
+    expect(within(details).getByText("Collected evidence after redaction")).toBeDefined();
+    expect(box).toHaveProperty("checked", true);
+
+    fireEvent.click(box);
+    fireEvent.click(within(details).getByRole("button", { name: "Investigate this resource" }));
+    await waitFor(() => {
+      expect(startBody?.use_assistant).toBe(false);
+    });
+  });
+
+  it("shows who wrote the report and what the AI stage used", async () => {
+    started = {
+      ...run,
+      assistant: {
+        provider: "anthropic",
+        model: "claude-opus-5-5",
+        served_by: "claude-opus-5-5",
+        failure: null,
+        turns: 3,
+        input_tokens: 12400,
+        output_tokens: 1900,
+      },
+      report: run.report && { ...run.report, author: "anthropic:claude-opus-5-5" },
+    };
+    renderConsole();
+    fireEvent.click(await screen.findByRole("button", { name: /shop-api/ }));
+    const details = await screen.findByRole("complementary", { name: "Resource details" });
+    fireEvent.click(await within(details).findByRole("button", { name: "Investigate this resource" }));
+    const panel = await screen.findByRole("complementary", { name: "Investigation" });
+
+    expect(await within(panel).findByText(/Written by claude-opus-5-5/)).toBeDefined();
+    expect(within(panel).getByText(/3 turn\(s\) · 12.4k in \/ 1.9k out tokens/)).toBeDefined();
+    expect(within(panel).getByText(/written by the model, not verified/)).toBeDefined();
   });
 });

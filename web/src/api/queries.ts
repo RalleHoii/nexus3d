@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, type Simulation } from "./client";
+import { api, type Simulation, type TargetKind } from "./client";
 
 // The event stream invalidates queries on change; polling is the fallback.
 const REFRESH_MS = 15_000;
@@ -86,11 +86,19 @@ export function useDiagnosesFor(targetId: string | null) {
   });
 }
 
+export function useAssistant() {
+  return useQuery({
+    queryKey: ["assistant"],
+    queryFn: ({ signal }) => api.assistant(signal),
+    staleTime: Infinity, // server configuration, changes only with a restart
+  });
+}
+
 export function useStartDiagnosis(onStarted: (runId: string) => void) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ kind, id }: { kind: "resource" | "incident"; id: string }) =>
-      api.startDiagnosis(kind, id),
+    mutationFn: ({ kind, id, useAssistant }: { kind: TargetKind; id: string; useAssistant: boolean }) =>
+      api.startDiagnosis(kind, id, useAssistant),
     onSuccess: (run) => {
       void client.invalidateQueries({ queryKey: ["diagnoses"] });
       onStarted(run.id);
