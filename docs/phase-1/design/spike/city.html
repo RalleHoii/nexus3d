@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Nexus3d city spike</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: "Mona Sans", system-ui, sans-serif; }
+  canvas { display: block; }
+  .hud { position: fixed; color: var(--fg); font-size: 13px; line-height: 1.45; }
+  .chip { top: 18px; left: 18px; display: flex; gap: 10px; align-items: center; padding: 8px 12px; border-radius: 10px;
+          background: var(--panel); border: 1px solid var(--line); backdrop-filter: blur(8px); }
+  .dot { width: 9px; height: 9px; border-radius: 2px; background: var(--down); box-shadow: 0 0 10px var(--down); }
+  .legend { bottom: 18px; right: 18px; padding: 12px 14px; border-radius: 12px; background: var(--panel);
+            border: 1px solid var(--line); backdrop-filter: blur(8px); max-width: 330px; }
+  .legend b { font-weight: 600; }
+  .legend .k { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; opacity: .65; margin-bottom: 6px; }
+  .row { display: grid; grid-template-columns: 82px 1fr; gap: 6px; }
+  .brand { top: 18px; right: 18px; font-weight: 600; letter-spacing: -.01em; font-size: 16px; }
+  .brand span { display: inline-block; width: .55em; height: .18em; background: #ff6b3d; margin-left: 2px; }
+</style>
+</head>
+<body>
+<div class="hud chip"><span class="dot"></span><b>postgres down</b><span style="opacity:.7">· 6 affected · simulated</span></div>
+<div class="hud brand">Nexus3d<span></span></div>
+<div class="hud legend">
+  <div class="k">Legend</div>
+  <div class="row"><b>District</b><span>a host or zone</span></div>
+  <div class="row"><b>Building</b><span>container, service, database (shape = type)</span></div>
+  <div class="row"><b>Height</b><span>CPU load <i style="opacity:.6">(placeholder values)</i></span></div>
+  <div class="row"><b>Light</b><span>status: lit = healthy, amber = degraded, dark + red beacon = down, grey = unknown</span></div>
+  <div class="row"><b>Arcs</b><span>dependencies; traffic flows to the dependency</span></div>
+  <div class="row"><b>Highway</b><span>the network linking hosts (wg-mesh)</span></div>
+</div>
+<script type="importmap">
+{ "imports": { "three": "./three/build/three.module.js", "three/addons/": "./three/examples/jsm/" } }
+</script>
+<script type="module" src="./city.js"></script>
+</body>
+</html>

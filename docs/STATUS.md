@@ -183,6 +183,9 @@ _Last updated: 2026-10-21_
 Order: M8a city design spike → M7a manual inventory and export/import → M7b agent (Go,
 image on ghcr.io) → M8b city view.
 
+- M8a: three directions rendered from the demo (`docs/phase-1/02-stadt-entwurf.md`,
+  prototype in `docs/phase-1/design/spike/`); waiting for the maintainer's choice.
+
 ## Open (maintainer)
 
 
