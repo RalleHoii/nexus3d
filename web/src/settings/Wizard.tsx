@@ -2,6 +2,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type ComponentType, useState } from "react";
 
 import { api, type ConsoleSettings } from "../api/client";
+import { BackupPanel } from "./BackupPanel";
+import { InventoryPanel } from "./InventoryPanel";
+import { Choice, Panel } from "./kit";
 import {
   AssistantPanel,
   DemoPanel,
@@ -11,6 +14,32 @@ import {
   WebsitesPanel,
 } from "./panels";
 
+/** First step: set up from scratch, or restore an exported configuration. */
+function StartPanel(props: PanelProps) {
+  const [restore, setRestore] = useState(false);
+  if (restore) {
+    return (
+      <>
+        <BackupPanel {...props} importOnly submitLabel="Import and finish" />
+        <button type="button" onClick={() => { setRestore(false); }} className="mono-label mt-4 text-muted hover:text-fg">
+          ← Set up step by step instead
+        </button>
+      </>
+    );
+  }
+  return (
+    <Panel title="Welcome" intro="Set Nexus3d up step by step, or bring the configuration of another installation.">
+      <div className="space-y-2">
+        <Choice name="start" checked={!restore} onChange={() => { setRestore(false); }} label="Set up step by step" hint="Demo, websites, Docker hosts, devices, AI and proxy; every step can be skipped." />
+        <Choice name="start" checked={restore} onChange={() => { setRestore(true); }} label="Import a configuration file" hint="A file exported from Nexus3d (Settings → Backup) or a nexus.yaml." />
+      </div>
+      <button type="button" onClick={() => props.onSaved?.()} className="mt-5 rounded-md bg-ember px-3 py-2 text-sm font-medium text-bg">
+        Continue
+      </button>
+    </Panel>
+  );
+}
+
 interface Step {
   label: string;
   Panel: ComponentType<PanelProps>;
@@ -18,11 +47,13 @@ interface Step {
   stays?: boolean;
 }
 
-const FIRST: Step = { label: "Demo", Panel: DemoPanel };
+const FIRST: Step = { label: "Start", Panel: StartPanel };
 const STEPS: Step[] = [
   FIRST,
+  { label: "Demo", Panel: DemoPanel },
   { label: "Websites", Panel: WebsitesPanel, stays: true },
   { label: "Docker", Panel: DockerPanel, stays: true },
+  { label: "By hand", Panel: InventoryPanel },
   { label: "AI", Panel: AssistantPanel },
   { label: "Proxy", Panel: ProxyPanel },
 ];

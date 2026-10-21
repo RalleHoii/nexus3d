@@ -1,5 +1,7 @@
 import { type ComponentType, useEffect, useRef, useState } from "react";
 
+import { BackupPanel } from "./BackupPanel";
+import { InventoryPanel } from "./InventoryPanel";
 import {
   AssistantPanel,
   DemoPanel,
@@ -19,9 +21,11 @@ const FIRST: Tab = { label: "Websites", Panel: WebsitesPanel };
 const TABS: Tab[] = [
   FIRST,
   { label: "Docker", Panel: DockerPanel },
+  { label: "By hand", Panel: InventoryPanel },
   { label: "AI", Panel: AssistantPanel },
   { label: "Demo", Panel: DemoPanel },
   { label: "Proxy", Panel: ProxyPanel },
+  { label: "Backup", Panel: BackupPanel },
 ];
 
 export function SettingsDialog({ onClose }: { onClose: () => void }) {

@@ -32,6 +32,8 @@ export type ManualSource = Schemas["ManualSourceConfig"];
 export type ManualResource = Schemas["ManualResource"];
 export type SourceConfig = ProbeSource | DockerSource | ManualSource;
 export type AssistantUpdate = Schemas["AssistantUpdate"];
+export type ImportPreview = Schemas["ImportPreview"];
+export type ImportMode = Schemas["ImportRequest"]["mode"];
 
 export class ApiError extends Error {
   constructor(
@@ -164,6 +166,16 @@ export const api = {
     request<ConsoleSettings>("PUT", "/api/v1/settings/proxy", undefined, {
       behind_proxy: behindProxy,
     }),
+  /** The configuration as YAML (no secrets). */
+  exportSettings: async (): Promise<string> => {
+    const response = await fetch("/api/v1/settings/export", { headers: { Accept: "application/yaml" } });
+    if (!response.ok) throw new ApiError(response.status, "export failed", await problemDetail(response));
+    return response.text();
+  },
+  previewImport: (content: string, mode: ImportMode) =>
+    request<ImportPreview>("POST", "/api/v1/settings/import/preview", undefined, { content, mode }),
+  importSettings: (content: string, mode: ImportMode) =>
+    request<ConsoleSettings>("POST", "/api/v1/settings/import", undefined, { content, mode }),
   setOnboarding: (done: boolean) =>
     request<ConsoleSettings>("PUT", "/api/v1/settings/onboarding", undefined, { done }),
   audit: (cursor: string | null, signal?: AbortSignal) =>

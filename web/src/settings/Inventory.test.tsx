@@ -1,0 +1,181 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import type { ConsoleSettings, ImportPreview } from "../api/client";
+import { BackupPanel } from "./BackupPanel";
+import { parseCsv } from "./csv";
+import { InventoryPanel } from "./InventoryPanel";
+
+const base: ConsoleSettings = {
+  demo: { enabled: true, pinned: false },
+  sources: [],
+  file_sources: [],
+  shadowed_sources: [],
+  assistant: { provider: "none", model: null, base_url: null, effort: "high", api_key_set: false, pinned: false, active: false },
+  proxy: { behind_proxy: false, pinned: false, detected: false },
+  onboarding_done: true,
+};
+
+type Call = { url: string; method: string; body: unknown };
+
+function stub(routes: Record<string, (body: unknown) => unknown> = {}) {
+  const calls: Call[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string, init?: RequestInit) => {
+      const body: unknown = init?.body ? JSON.parse(init.body as string) : undefined;
+      calls.push({ url, method: init?.method ?? "GET", body });
+      const route = routes[url];
+      if (route) return Promise.resolve(Response.json(route(body)));
+      if (url === "/api/v1/sources") {
+        return Promise.resolve(Response.json([{ id: "s1", name: "demo", kind: "mock", capabilities: [], last_sync_at: null, last_sync_error: null }]));
+      }
+      if (url === "/api/v1/topology") {
+        return Promise.resolve(
+          Response.json({
+            generated_at: "",
+            resources: [{ id: "r1", source_id: "s1", external_id: "postgres", type: "database", name: "postgres", zone: "home", attributes: {}, status: "healthy", stale: false, simulated: false, last_seen_at: "" }],
+            relations: [],
+            truncated: false,
+          }),
+        );
+      }
+      return Promise.resolve(Response.json(base));
+    }),
+  );
+  return calls;
+}
+
+function renderPanel(node: React.ReactNode) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
+}
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("CSV lines", () => {
+  it("become resources with checks, and errors name the line", () => {
+    const { rows, errors } = parseCsv(
+      "name,type,zone,check\nrouter,device,home,tcp:192.0.2.1:443\nnas,host,,http:https://nas.example/\nfridge,toaster,,\nswitch,device,home,ping",
+    );
+
+    expect(rows).toEqual([
+      { name: "router", type: "device", zone: "home", check: { kind: "tcp", host: "192.0.2.1", port: 443 } },
+      { name: "nas", type: "host", zone: null, check: { kind: "http", url: "https://nas.example/" } },
+    ]);
+    expect(errors).toEqual([
+      'line 4: unknown type "toaster"',
+      "line 5: write the check as tcp:host:port or http:URL",
+    ]);
+  });
+});
+
+describe("inventory", () => {
+  it("adds a device with a check and a dependency, then saves it as a manual source", async () => {
+    const calls = stub();
+    renderPanel(<InventoryPanel settings={base} submitLabel="Save" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "+ Add resource" }));
+    const editor = screen.getByRole("form", { name: "Resource" });
+    fireEvent.change(within(editor).getByLabelText("Name"), { target: { value: "router" } });
+    fireEvent.change(within(editor).getByLabelText("Check"), { target: { value: "tcp" } });
+    fireEvent.change(within(editor).getByLabelText("Host"), { target: { value: "192.0.2.1" } });
+    fireEvent.change(within(editor).getByLabelText("Port"), { target: { value: "443" } });
+    fireEvent.change(within(editor).getByLabelText("Add dependency"), { target: { value: "demo/postgres" } });
+    fireEvent.click(within(editor).getByRole("button", { name: "Add" }));
+    fireEvent.change(within(editor).getByLabelText("Attributes"), { target: { value: "ip=192.0.2.1\nrole = gateway" } });
+    fireEvent.click(within(editor).getByRole("button", { name: "Done" }));
+
+    expect(within(screen.getByRole("list", { name: "Declared resources" })).getByText("router")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(calls.some((c) => c.url === "/api/v1/settings/sources")).toBe(true);
+    });
+    expect(calls.find((c) => c.url === "/api/v1/settings/sources")?.body).toEqual({
+      sources: [
+        {
+          kind: "manual",
+          name: "inventory",
+          zone: null,
+          resources: [
+            {
+              name: "router",
+              type: "device",
+              zone: null,
+              attributes: { ip: "192.0.2.1", role: "gateway" },
+              check: { kind: "tcp", host: "192.0.2.1", port: 443 },
+              depends_on: ["demo/postgres"],
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  it("keeps dependencies when a resource is renamed and drops them when it is deleted", async () => {
+    const calls = stub();
+    const settings: ConsoleSettings = {
+      ...base,
+      sources: [{ kind: "manual", name: "homelab", zone: "home", resources: [
+        { name: "router", type: "device" },
+        { name: "nas", type: "host", depends_on: ["router"] },
+      ] }],
+    };
+    renderPanel(<InventoryPanel settings={settings} submitLabel="Save" />);
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[0] as HTMLElement);
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "gateway" } });
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(calls.filter((c) => c.url === "/api/v1/settings/sources")).toHaveLength(1);
+    });
+    const saved = (calls.find((c) => c.url === "/api/v1/settings/sources")?.body as { sources: { resources: { name: string; depends_on?: string[] }[] }[] }).sources[0];
+    expect(saved?.resources.find((r) => r.name === "nas")?.depends_on).toEqual(["gateway"]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete gateway" }));
+    expect(screen.queryByText("gateway")).toBeNull();
+  });
+});
+
+describe("backup", () => {
+  const preview: ImportPreview = { valid: true, errors: [], added: ["homelab"], changed: [], removed: ["old"], unchanged: [], settings: ["demo: on → off"], notes: ["enter the AI provider's API key again (it is never exported)"] };
+
+  it("previews an import, then applies it", async () => {
+    const calls = stub({
+      "/api/v1/settings/import/preview": () => preview,
+      "/api/v1/settings/import": () => base,
+    });
+    const onSaved = vi.fn();
+    renderPanel(<BackupPanel settings={base} submitLabel="Import" onSaved={onSaved} />);
+
+    fireEvent.change(screen.getByLabelText("Configuration"), { target: { value: "version: 1\nsources: []" } });
+    fireEvent.click(screen.getByLabelText(/Replace/));
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+
+    const shown = await screen.findByLabelText("Import preview");
+    expect(within(shown).getByText("homelab")).toBeDefined();
+    expect(within(shown).getByText("old")).toBeDefined();
+    expect(within(shown).getByText(/demo: on → off/)).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    await waitFor(() => {
+      expect(onSaved).toHaveBeenCalled();
+    });
+    expect(calls.find((c) => c.url === "/api/v1/settings/import")?.body).toEqual({ content: "version: 1\nsources: []", mode: "replace" });
+  });
+
+  it("shows why a document cannot be imported and offers no import", async () => {
+    stub({ "/api/v1/settings/import/preview": () => ({ ...preview, valid: false, errors: ["anchors and aliases are not allowed"] }) });
+    renderPanel(<BackupPanel settings={base} submitLabel="Import" />);
+
+    fireEvent.change(screen.getByLabelText("Configuration"), { target: { value: "a: &x 1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe("anchors and aliases are not allowed");
+    expect(screen.queryByRole("button", { name: "Import" })).toBeNull();
+  });
+});

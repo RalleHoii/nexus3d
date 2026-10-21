@@ -1,9 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 
 import {
   api,
-  ApiError,
   type AssistantUpdate,
   type ConsoleSettings,
   type DockerSource,
@@ -11,106 +10,13 @@ import {
   type SourceConfig,
 } from "../api/client";
 import { timeAgo } from "../ui/time";
+import { Choice, Panel, type PanelProps, Pinned, Submit, TextField } from "./kit";
+import { inputClass, useSave } from "./save";
+
+export type { PanelProps } from "./kit";
 
 const WEBSITES = "websites";
 const DEFAULT_PROXY_URL = "http://socket-proxy:2375";
-
-/** Saves through `action`, then refreshes everything the settings affect. */
-function useSave<T>(action: (value: T) => Promise<ConsoleSettings>) {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: action,
-    onSuccess: (settings) => {
-      client.setQueryData(["settings"], settings);
-      void client.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "settings" && q.queryKey[0] !== "session" });
-    },
-  });
-}
-
-function errorText(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.detail) return error.detail;
-    if (error.status === 409) return "This setting is fixed by the server's configuration.";
-  }
-  return "Saving failed. Check the connection and try again.";
-}
-
-export interface PanelProps {
-  settings: ConsoleSettings;
-  /** Label of the primary button, e.g. "Save" or "Save and continue". */
-  submitLabel: string;
-  onSaved?: () => void;
-}
-
-export function Panel({ title, intro, children }: { title: string; intro: ReactNode; children: ReactNode }) {
-  return (
-    <section aria-label={title}>
-      <h2 className="text-xl font-medium tracking-[-0.02em]">{title}</h2>
-      <div className="mt-2 text-sm text-muted">{intro}</div>
-      <div className="mt-5">{children}</div>
-    </section>
-  );
-}
-
-function Pinned({ what }: { what: string }) {
-  return (
-    <p className="rounded-md border border-line bg-bg p-3 text-sm text-muted">
-      Fixed by the server's configuration ({what}). Change it there.
-    </p>
-  );
-}
-
-function Submit({ label, busy, error, saved }: { label: string; busy: boolean; error: unknown; saved: boolean }) {
-  return (
-    <div className="mt-5 flex items-center gap-3">
-      <button
-        type="submit"
-        disabled={busy}
-        className="rounded-md bg-ember px-3 py-2 text-sm font-medium text-bg disabled:opacity-60"
-      >
-        {busy ? "Saving…" : label}
-      </button>
-      {saved && !busy && !error ? <span className="mono-label text-healthy">Saved</span> : null}
-      {error ? (
-        <p role="alert" className="text-sm text-down">
-          {errorText(error)}
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
-const inputClass =
-  "w-full rounded-md border border-line bg-bg px-3 py-2 text-sm focus:border-line-strong focus:outline-none";
-
-function TextField({ label, ...input }: { label: string } & React.InputHTMLAttributes<HTMLInputElement>) {
-  return (
-    <label className="block">
-      <span className="mono-label text-faint">{label}</span>
-      <input {...input} className={`mt-1 ${inputClass}`} />
-    </label>
-  );
-}
-
-function Choice({ name, checked, onChange, label, hint }: {
-  name: string;
-  checked: boolean;
-  onChange: () => void;
-  label: string;
-  hint?: string;
-}) {
-  return (
-    <label className="flex cursor-pointer items-start gap-3 rounded-md border border-line p-3 has-checked:border-ember">
-      <input type="radio" name={name} checked={checked} onChange={onChange} className="mt-1 accent-[var(--ember)]" />
-      <span>
-        <span className="text-sm text-fg">{label}</span>
-        {hint ? <span className="mt-0.5 block text-sm text-muted">{hint}</span> : null}
-      </span>
-    </label>
-  );
-}
-
-// --- Demo ---
 
 export function DemoPanel({ settings, submitLabel, onSaved }: PanelProps) {
   const [enabled, setEnabled] = useState(settings.demo.enabled);

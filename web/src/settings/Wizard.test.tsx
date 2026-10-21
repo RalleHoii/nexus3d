@@ -69,6 +69,8 @@ describe("setup assistant", () => {
     const calls = stub(fresh);
     renderOnboarding();
 
+    expect(await screen.findByRole("heading", { name: "Welcome" })).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByRole("heading", { name: "Demo" })).toBeDefined();
     fireEvent.click(screen.getByLabelText("Only my own infrastructure"));
     fireEvent.click(screen.getByRole("button", { name: "Save and continue" }));
@@ -101,8 +103,9 @@ describe("setup assistant", () => {
     stub(fresh);
     renderOnboarding();
 
+    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
     await screen.findByRole("heading", { name: "Demo" });
-    for (let i = 0; i < 4; i += 1) fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    for (let i = 0; i < 5; i += 1) fireEvent.click(screen.getByRole("button", { name: "Next" }));
 
     expect(await screen.findByText("This page reached Nexus3d through a proxy.")).toBeDefined();
     const trusted = screen.getByLabelText(/only through a reverse proxy/);
@@ -117,8 +120,9 @@ describe("setup assistant", () => {
     });
     renderOnboarding();
 
+    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
     expect(await screen.findByText(/Fixed by the server's configuration \(NEXUS3D_DEMO\)/)).toBeDefined();
-    for (let i = 0; i < 3; i += 1) fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    for (let i = 0; i < 4; i += 1) fireEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.getByPlaceholderText("Stored. Enter a new key to replace it.")).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Save and continue" }));
 

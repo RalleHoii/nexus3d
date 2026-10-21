@@ -9,6 +9,8 @@ test("the setup assistant adds a website and checks it", async ({ page }) => {
   await apiCall(page, "PUT", "/api/v1/settings/onboarding", { done: false });
   try {
     await page.goto("/");
+    await expect(page.getByRole("heading", { name: "Welcome" })).toBeVisible();
+    await page.getByRole("button", { name: "Continue" }).click();
     await expect(page.getByRole("heading", { name: "Demo" })).toBeVisible();
     // The e2e backend sets NEXUS3D_DEMO, so the console shows it as fixed.
     await expect(page.getByText(/Fixed by the server's configuration/)).toBeVisible();
