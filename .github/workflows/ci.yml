@@ -1,9 +1,9 @@
 name: CI
 
+# Paused: runs only when started by hand (Actions -> CI -> Run workflow), because the
+# monthly Actions minutes are used up. Restore the push/pull_request triggers to resume.
 on:
-  push:
-    branches: [dev, main]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
