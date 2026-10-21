@@ -1,4 +1,4 @@
-# Phase 1: Agent für entfernte Server (M7) und Stadt-Ansicht (M8)
+# Phase 1: Inventar von Hand und Export (M7a), Agent für entfernte Server (M7b), Stadt-Ansicht (M8)
 
 > Status: **Entwurf zur Freigabe** (2026-10-21). Planungsdokument wie Phase 0 auf Deutsch;
 > ADRs, Code und Oberfläche bleiben Englisch. Nichts davon ist umgesetzt.
@@ -12,6 +12,8 @@ Der Maintainer will Nexus3d produktiv nutzen, nicht als Spielprojekt:
    keine Portfreigabe).
 2. **Eine Oberfläche mit Wirkung:** eine echte 3D-Stadt, die die Infrastruktur abbildet,
    farblich lebendiger als heute.
+3. **Ohne Agent nutzbar:** alles auch von Hand angeben können, und die gesamte
+   Konfiguration exportieren und importieren.
 
 Der heutige Docker-Weg (Socket-Proxy, ADR 0013/0014) setzt voraus, dass Nexus3d den Host
 direkt erreicht. Das bedeutet unverschlüsseltes HTTP ohne Authentifizierung im Netz und
@@ -21,9 +23,66 @@ Massstab ist, wie Portainer (Edge Agent), Komodo (Periphery) und Beszel das Prob
 ein kleiner Agent pro Host. Hier gilt zusätzlich der Grundsatz von Nexus3d: **nur lesen,
 technisch erzwungen**.
 
-## 2. M7: Nexus3d Agent
+## 2. M7a: Inventar von Hand, Export und Import
 
-### 2.1 Architekturentscheidung: ausgehende Verbindung vom Agenten
+Ziel: Nexus3d soll auch **ganz ohne Agent oder Docker-Zugriff** nutzbar sein, und die
+gesamte Konfiguration soll sich sichern, übertragen und versionieren lassen.
+
+### 2.1 Inventar von Hand
+
+- Neue Quellenart **„manual“**: In der Konsole legt der Benutzer Ressourcen selbst an:
+  Hosts, Dienste, Container, Datenbanken, Proxys, Netzwerke, aber auch Geräte wie Router,
+  NAS oder Switch.
+  - Felder: Typ, Name, Zone/Bezirk, frei wählbare Attribute (z. B. IP, Rolle, Standort).
+  - Abhängigkeiten zwischen beliebigen Ressourcen, auch zu Ressourcen anderer Quellen
+    (eine von Hand angelegte Datenbank, von der eine geprüfte Website abhängt).
+- **Status optional per Prüfung:** Jede Ressource kann eine Prüfung erhalten, entweder
+  die bestehende HTTP/DNS/TLS-Prüfung oder neu eine **TCP-Port-Prüfung**, die nur
+  verbindet und sofort schliesst. Ohne Prüfung ist der Status „unbekannt“ und wird ehrlich
+  so angezeigt, nie erfunden.
+  - ICMP-Ping entfällt: Er braucht Rohsockets bzw. `NET_RAW` und damit eine
+    zusätzliche Fähigkeit im Container.
+- Bedienung:
+  - Formular und Tabelle mit Mehrfachbearbeitung, Duplizieren und Suche.
+  - Massenerfassung per Einfügen einer CSV-Tabelle oder per Import (siehe unten).
+- Von Hand angelegte Ressourcen sind in Topologie, Stadt, Incidents und Untersuchungen
+  gleichberechtigt. Die Diagnose kann sie über ihre Prüfungen lesen, sonst nicht.
+
+### 2.2 Export und Import
+
+- **Ein Format für alles:** Export als **YAML** (alternativ JSON) mit Versionsnummer,
+  kompatibel zu `nexus.yaml`. Dieselbe Datei kann also exportiert, von Hand bearbeitet,
+  importiert oder als `nexus.yaml` vom Betreiber eingebunden werden. Enthalten sind:
+  - Quellen, das manuelle Inventar, Prüfungen und Abhängigkeiten,
+  - Demo, Reverse-Proxy und die Auswahl des KI-Assistenten,
+  - die registrierten Server (Agenten, M7b), aber nur als Namen.
+- **Nie im Export:** API-Schlüssel, Beitrittstoken, Agent-Schlüssel, Konten,
+  Sitzungen. Die Datei sagt ausdrücklich, was neu eingegeben werden muss.
+- **Import mit Vorschau:**
+  - Die Datei wird streng gegen das Schema geprüft: unbekannte Felder und Ressourcentypen
+    abgelehnt, Grössenlimit, YAML ohne Aliase gegen „Billion Laughs“.
+  - Die Konsole zeigt die Unterschiede (neu, geändert, entfernt).
+  - Du wählst **Zusammenführen** oder **Ersetzen** und bestätigst.
+  - Der Import ist atomar: ganz oder gar nicht. Er wird im Audit-Log festgehalten.
+  - Die importierte Datei gilt als nicht vertrauenswürdig. Es gelten dieselben Regeln wie
+    für Eingaben in der Konsole (keine Zugangsdaten in URLs, Docker nur über Proxy bzw.
+    Agent).
+- **Auch per API und Befehlszeile** (`nexus3d export` / `nexus3d import --dry-run`), für
+  Backups und Versionsverwaltung (z. B. die Konfiguration in einem eigenen Git-Repo).
+
+### 2.3 Abnahme
+
+- Ein Homelab nur aus Hand-Ressourcen mit TCP- und HTTP-Prüfungen ist vollständig
+  darstellbar.
+- Export → leere Instanz → Import ergibt dieselbe Konfiguration, ohne Geheimnisse
+  (Rundlauftest).
+- Ungültige oder bösartige Importdateien werden mit klarer Fehlermeldung abgelehnt, ohne
+  Teiländerung (Testsuite).
+- ADR 0016 (Inventar von Hand, Exportformat) und eine Ergänzung des Bedrohungsmodells.
+
+## 3. M7b: Nexus3d Agent
+
+### 3.1 Architekturentscheidung: ausgehende Verbindung vom Agenten
 
 | Variante | Über NAT | Offener Port am Host | Bewertung |
 |---|---|---|---|
@@ -36,7 +95,7 @@ durch den bestehenden Reverse Proxy (Coolify/Traefik, Caddy, nginx). Über diese
 Verbindung laufen Anfragen und Antworten in beide Richtungen, mit ID-Zuordnung
 (Multiplexing). Der Agent öffnet keinen Port.
 
-### 2.2 Read-only, technisch erzwungen
+### 3.2 Read-only, technisch erzwungen
 
 - Der Agent kennt eine **feste, kleine Liste von Lese-Operationen**: `host_info`,
   `list_containers`, `list_networks`, `container_logs(id, since, tail ≤ 500)` und
@@ -57,7 +116,7 @@ Verbindung laufen Anfragen und Antworten in beide Richtungen, mit ID-Zuordnung
   zeigt, dass jede nicht gelistete Operation abgelehnt wird und kein Schreibzugriff
   stattfindet.
 
-### 2.3 Identität und Vertrauen
+### 3.3 Identität und Vertrauen
 
 1. **Registrierung:** In der Konsole unter *Servers → Add server* gibt der Benutzer einen
    Namen ein. Nexus3d erzeugt einen **Einmal-Beitrittstoken**: zufällig, 256 Bit, 1 Stunde
@@ -77,7 +136,7 @@ Verbindung laufen Anfragen und Antworten in beide Richtungen, mit ID-Zuordnung
    Zertifikat gibt es optional das **Pinning** des Server-Zertifikats, dessen Fingerprint im
    Beitrittsschnipsel steht.
 
-### 2.4 Robustheit und Effizienz
+### 3.4 Robustheit und Effizienz
 
 - **Heartbeat** alle 15 s. Ohne Heartbeat gelten die Signale des Hosts nach der TTL als
   veraltet, und es entsteht ein Incident „host unreachable“; die bestehende Logik aus M3
@@ -94,7 +153,7 @@ Verbindung laufen Anfragen und Antworten in beide Richtungen, mit ID-Zuordnung
 - **Laufende Untersuchungen** nutzen den Agenten wie heute den Docker-Connector über das
   Source-Gateway (Werkzeuge nehmen weiterhin nur Ressourcen-IDs, ADR 0004).
 
-### 2.5 Agent selbst
+### 3.5 Agent selbst
 
 - **Sprache: Go (Empfehlung).** Damit entsteht ein einzelnes statisches Binary
   (`CGO_ENABLED=0`) in einem **distroless/static**-Image von etwa 10 MB, mit wenig
@@ -112,7 +171,7 @@ Verbindung laufen Anfragen und Antworten in beide Richtungen, mit ID-Zuordnung
   gepinnt, die Abhängigkeiten minimal und lizenzgeprüft (keine Copyleft-Lizenzen ohne
   Rückfrage).
 
-### 2.6 Oberfläche
+### 3.6 Oberfläche
 
 - Neuer Bereich **Servers**: Liste aller Agenten mit Status (verbunden, getrennt seit …,
   gesperrt), Version, letzter Verbindung und Anzahl Container. Dazu die Aktionen
@@ -122,9 +181,9 @@ Verbindung laufen Anfragen und Antworten in beide Richtungen, mit ID-Zuordnung
 - Der Docker-Schritt im Einrichtungsassistenten wird zu „Server hinzufügen“. Der heutige
   Socket-Proxy bleibt für den lokalen Host möglich.
 
-### 2.7 ADR, Bedrohungsmodell, Abnahme
+### 3.7 ADR, Bedrohungsmodell, Abnahme
 
-- **ADR 0016** (Agent und Protokoll) und eine Ergänzung des Bedrohungsmodells um diese
+- **ADR 0017** (Agent und Protokoll) und eine Ergänzung des Bedrohungsmodells um diese
   Bedrohungen: übernommener Hub, übernommener Agent, gestohlener Beitrittstoken,
   Man-in-the-Middle, Replay, falsche Daten eines Agenten über fremde Hosts
   (Identitätsbindung), Überlastung, Log-Injection.
@@ -139,9 +198,9 @@ Verbindung laufen Anfragen und Antworten in beide Richtungen, mit ID-Zuordnung
   - Ein Lasttest mit 50 simulierten Agenten und 2000 Containern hält die Grenzen ein.
   - Die Images sind signiert, mit SBOM, für amd64 und arm64.
 
-## 3. M8: Stadt-Ansicht
+## 4. M8: Stadt-Ansicht
 
-### 3.1 Den Einwand aus Phase 0 ernst nehmen
+### 4.1 Den Einwand aus Phase 0 ernst nehmen
 
 Phase 0 hat die Stadt abgelehnt: „Höhe ≠ Bedeutung, Abhängigkeiten schlecht kodiert“.
 Die Stadt wird deshalb so entworfen, dass **jede sichtbare Eigenschaft genau eine feste
@@ -160,7 +219,7 @@ technische Topologie bleibt als Ansicht wählbar.
 Status wird nie nur über Farbe kodiert: Warnlicht, Rauch, Flackern und dazu die Symbole
 der Liste (Farbsehschwäche, WCAG).
 
-### 3.2 Gestaltung
+### 4.2 Gestaltung
 
 - **Nachtstadt** als Grundstimmung: tiefes Blauschwarz, Nebel in der Tiefe, weiche
   Schatten. Akzente in **Neon**, sparsam und bedeutungstragend (Bezirksfarben, Verkehr,
@@ -179,7 +238,7 @@ der Liste (Farbsehschwäche, WCAG).
   - Die Suche fliegt zur Ressource.
   - Ein Incident hebt den betroffenen Pfad hervor und blendet den Rest ab.
 
-### 3.3 Technik und Leistung
+### 4.3 Technik und Leistung
 
 - Bleibt bei React Three Fiber und three.js. Neu dazu kommt `@react-three/postprocessing`
   (MIT) für Bloom; die Lizenz wird vor Aufnahme geprüft.
@@ -193,7 +252,7 @@ der Liste (Farbsehschwäche, WCAG).
 - **Budget:** 300 Ressourcen ≥ 50 fps auf integrierter GPU, 2000 Ressourcen ≥ 30 fps.
   Gemessen wird auf echter Hardware (offen seit ADR 0008, `/?perf=…`).
 
-### 3.4 Vorgehen: erst Entwurf, dann Bau
+### 4.4 Vorgehen: erst Entwurf, dann Bau
 
 1. **Design-Spike (zuerst, ohne Umbau):** Drei visuelle Richtungen als gerenderte
    Standbilder derselben Demo-Infrastruktur, zum Beispiel „Neon-Nacht“, „Miniatur-Modell
@@ -201,7 +260,7 @@ der Liste (Farbsehschwäche, WCAG).
    schärfen sie in ein bis zwei Runden nach.
 2. Danach Umsetzung als neue Standardansicht, die technische Topologie und die Liste
    bleiben.
-3. **ADR 0017** (Stadt-Ansicht, löst Teile von ADR 0008 und 0007 ab) und eine Änderung des
+3. **ADR 0018** (Stadt-Ansicht, löst Teile von ADR 0008 und 0007 ab) und eine Änderung des
    Master-Prompts §3.3: Die Stadt-Metapher war dort ausdrücklich ausgeschlossen.
 4. **Abnahme:**
    - Du hast die Richtung freigegeben.
@@ -211,19 +270,21 @@ der Liste (Farbsehschwäche, WCAG).
    - E2E und Screenshot-Tests sind grün.
    - Die 2D-Liste ist unverändert vollständig.
 
-## 4. Reihenfolge und Aufwand
+## 5. Reihenfolge und Aufwand
 
 | Schritt | Inhalt | Aufwand (grob) |
 |---|---|---|
 | M8a | Design-Spike Stadt: drei Richtungen als Bilder, du wählst | 1–2 Tage, parallel möglich |
-| M7 | Agent, Protokoll, Registrierung, Servers-Bereich, Härtung, Prüfung | ≈ 2 Wochen |
+| M7a | Inventar von Hand, TCP-Prüfung, Export/Import mit Vorschau | ≈ 1 Woche |
+| M7b | Agent, Protokoll, Registrierung, Servers-Bereich, Härtung, Prüfung | ≈ 2 Wochen |
 | M8b | Stadt-Ansicht bauen, neues Farbsystem, Leistung | ≈ 2 Wochen |
 
 Empfehlung: **M8a sofort**, weil es nur Bilder sind und deine Entscheidung früh braucht.
-**Danach M7**, weil der Agent den grössten Nutzen bringt und die Stadt mit echten
-Kennzahlen (CPU, Speicher) speist. **Dann M8b.**
+Danach **M7a**: Es ist ohne neue Infrastruktur sofort nutzbar und legt das Exportformat
+fest, das der Agent später mitbenutzt. Dann **M7b**, das die Stadt mit echten Kennzahlen
+(CPU, Speicher) speist, und zuletzt **M8b**.
 
-## 5. Entscheidungen, die ich von dir brauche
+## 6. Entscheidungen, die ich von dir brauche
 
 1. **Agent in Go** (Empfehlung, Stack-Erweiterung) oder in Python (gleicher Stack)?
 2. **Agent-Image auf ghcr.io veröffentlichen**, auch solange das Repo privat ist: Das
@@ -232,4 +293,4 @@ Kennzahlen (CPU, Speicher) speist. **Dann M8b.**
    gebaut.
 3. **Stadt-Metapher und neues Farbsystem** freigeben: Änderung von Master-Prompt §3.3,
    ADR 0007 und ADR 0008.
-4. **Reihenfolge** wie empfohlen (M8a → M7 → M8b)?
+4. **Reihenfolge** wie empfohlen (M8a → M7a → M7b → M8b)?
