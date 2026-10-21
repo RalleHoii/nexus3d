@@ -52,16 +52,14 @@ docker compose --profile docker up -d
 ```
 
 This starts [docker-socket-proxy](https://github.com/Tecnativa/docker-socket-proxy)
-with `POST=0`: only `GET`/`HEAD` reach the Docker API, and only the container,
-network and system-info sections. Nexus3d never gets the Docker socket itself (access
-to it equals root on the host). Nexus3d itself only lists containers and networks and
-reads container state and logs; it never reads environment variables.
+with our allowlist (`deploy/docker-proxy/haproxy.cfg.template`, ADR 0014): only `GET`
+on the five Docker API paths Nexus3d uses (ping, info, networks, container list,
+container logs) gets through; container inspect, file archives, attach and every
+write are refused. Nexus3d never gets the Docker socket itself (access to it equals
+root on the host) and never reads environment variables. A Docker host elsewhere
+needs its own proxy with the same allowlist, reachable only from Nexus3d.
 
-The proxy is a coarse filter, not a read-only guarantee: within the container
-section, `GET` also reaches container inspect (including environment variables),
-file archives and the attach websocket (input to containers with an open stdin).
-Keep it reachable from Nexus3d only, as the compose file does with an internal
-network. A Docker host elsewhere needs its own proxy, reachable only from Nexus3d.
+Running on Coolify: see [coolify.md](coolify.md).
 
 ## 4. Turn off the demo, configure the AI assistant
 

@@ -139,26 +139,27 @@ _Last updated: 2026-10-20_
   classified as internal; copying `.env.example` made the container unreachable;
   credential-like query parameters were accepted in probe URLs; stale container ids after
   re-creation; unknown API paths returned the console's 404; tests not in the image.
-- **Open decision (security boundary):** the socket proxy filters by method and section
-  only. `GET` still reaches container inspect, archive/export and the attach websocket
-  (input to containers with an open stdin). Nexus3d never uses these, and the docs now say
-  so plainly, but whoever takes over the Nexus3d container could. Proposal: replace it with
-  a proxy that allows exactly the five paths Nexus3d uses.
+- Docker proxy with an exact allowlist (ADR 0014, approved): only `GET` on the five paths
+  Nexus3d uses; inspect, archive/export, attach and writes get 403 (integration test).
+- Coolify deployment files (`deploy/coolify/`) and guide (`docs/coolify.md`): generated
+  setup token, HTTPS via Coolify's proxy, trusted forwarded headers so sign-in throttling
+  sees client addresses (`NEXUS3D_FORWARDED_ALLOW_IPS`). Simulated locally, not yet run on
+  Coolify.
+- Release decision: tag `v0.1.0` when the repository goes public; no published image for
+  v0.1 (built from the repository).
 - Tests: 236 backend (3 skipped: Docker integration outside CI, real-model recordings),
   42 frontend, 15 end-to-end; Docker integration and compose smoke run locally.
 
 ## Open (maintainer)
 
-- `main` exists but points at the Phase 0 commit (`05ce7f3`); fast-forward it to `dev`
-  when approved. Delete the stale `claude/sharp-fermat-pndwxy` branch.
 - Measure `/?perf=300` on a real GPU (ADR 0008).
 - Live evaluation of the AI assistant with your key (`make eval-llm`, costs money).
-- GitHub Actions has not started any job since the repository became private (every job
-  ends after 0 ms without steps or logs). Probably the Actions minutes or spending limit
-  for private repositories; check Settings → Billing → Actions.
-- Decide on the stricter Docker proxy (see M6).
-- Before v0.1: contact address in `CODE_OF_CONDUCT.md`, enable private vulnerability
-  reporting, approve the release (tag; image publishing to be decided).
+- GitHub Actions is paused (manual trigger only) until the monthly minutes reset;
+  meanwhile all checks run locally before each push. Restore the triggers in
+  `.github/workflows/ci.yml` to resume.
+- Try the Coolify deployment (`docs/coolify.md`).
+- Before v0.1: contact address in `CODE_OF_CONDUCT.md`; make the repository public when
+  ready (then the tag `v0.1.0`).
 
 ## Known issues and decisions pending
 
@@ -181,6 +182,6 @@ _Last updated: 2026-10-20_
 ## Before the first public release (v0.1)
 
 - Add a contact address to `CODE_OF_CONDUCT.md`.
-- Enable GitHub private vulnerability reporting (referenced in `SECURITY.md`).
+- Enable GitHub private vulnerability reporting: done.
 - Threat model: done (`docs/security/threat-model.md`); review before each release.
 - Make the repository public (maintainer approval).

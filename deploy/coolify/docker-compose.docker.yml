@@ -1,0 +1,53 @@
+# Nexus3d on Coolify, also reading the Docker host it runs on (docs/coolify.md).
+# Docker Compose Location: /deploy/coolify/docker-compose.docker.yml
+# The proxy passes exactly the reads Nexus3d makes (ADR 0014); Nexus3d never gets the
+# Docker socket. Declare in config/nexus.yaml:
+#   - { name: coolify-host, kind: docker, url: "http://socket-proxy:2375" }
+
+services:
+  nexus3d:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      SERVICE_URL_NEXUS3D_8000: /
+      NEXUS3D_SETUP_TOKEN: ${SERVICE_PASSWORD_64_SETUPTOKEN}
+      NEXUS3D_DEMO: ${NEXUS3D_DEMO:-true}
+      NEXUS3D_COOKIE_SECURE: "true"
+      NEXUS3D_FORWARDED_ALLOW_IPS: "*"
+      NEXUS3D_CONFIG: /etc/nexus3d/nexus.yaml
+      NEXUS3D_LLM_PROVIDER: ${NEXUS3D_LLM_PROVIDER:-none}
+      NEXUS3D_LLM_API_KEY: ${NEXUS3D_LLM_API_KEY:-}
+      NEXUS3D_LLM_MODEL: ${NEXUS3D_LLM_MODEL:-}
+      NEXUS3D_LLM_BASE_URL: ${NEXUS3D_LLM_BASE_URL:-}
+    volumes:
+      - nexus3d-data:/data
+      - ../../config:/etc/nexus3d:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [default, docker-proxy]
+
+  socket-proxy:
+    image: tecnativa/docker-socket-proxy:v0.5.0
+    restart: unless-stopped
+    environment:
+      DISABLE_IPV6: 1
+    volumes:
+      - ../docker-proxy/haproxy.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /run
+    networks: [docker-proxy]
+
+volumes:
+  nexus3d-data:
+
+networks:
+  docker-proxy:
+    internal: true

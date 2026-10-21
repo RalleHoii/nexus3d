@@ -19,3 +19,4 @@ To change a decision, add a new ADR that supersedes the old one.
 | [0011](0011-tools-and-diagnosis.md) | Read-only tools, evidence and the deterministic diagnosis | accepted |
 | [0012](0012-ai-assistant.md) | AI assistant in investigations | accepted |
 | [0013](0013-sources-and-connectors.md) | Declared sources, probe and Docker connectors | accepted |
+| [0014](0014-docker-proxy-allowlist.md) | Exact allowlist in front of the Docker API | accepted |

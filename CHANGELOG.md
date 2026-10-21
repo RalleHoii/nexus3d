@@ -1,0 +1,15 @@
+# Changelog
+
+## Unreleased (planned 0.1.0)
+
+First version for self-hosters.
+
+- 3D topology and full 2D list of the inventory; incidents, timeline and fault
+  simulation on a fictional demo scenario.
+- Read-only, evidence-based investigations: rule-based report with cited evidence and
+  an optional AI assistant (Anthropic or OpenAI-compatible local models) under the same
+  checks; audit log of every check.
+- Local accounts with sessions, CSRF protection and sign-in throttling.
+- Sources: HTTP/DNS/TLS probes of declared endpoints; Docker hosts through a socket
+  proxy with an exact read allowlist.
+- One container, `docker compose` and Coolify deployment files.

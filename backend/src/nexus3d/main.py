@@ -159,7 +159,14 @@ class SecurityHeaders:
 
 def run() -> None:
     settings = get_settings()
-    uvicorn.run("nexus3d.main:app", host=settings.host, port=settings.port)
+    proxied = settings.forwarded_allow_ips is not None
+    uvicorn.run(
+        "nexus3d.main:app",
+        host=settings.host,
+        port=settings.port,
+        proxy_headers=proxied,
+        forwarded_allow_ips=settings.forwarded_allow_ips if proxied else None,
+    )
 
 
 app = create_app()

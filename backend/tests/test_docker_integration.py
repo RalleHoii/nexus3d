@@ -1,8 +1,9 @@
 """Docker connector against a real Docker daemon through the filtering socket proxy.
 
 Needs Docker; runs when NEXUS3D_DOCKER_IT=1 (the CI job `docker` sets it). It proves
-the acceptance criterion of M6: a write attempt through the proxy fails, and the
-connector reads containers without seeing their environment.
+that the proxy setup of docker-compose.yml (ADR 0014) passes exactly the reads
+Nexus3d makes and refuses everything else, and that the connector reads containers
+without seeing their environment.
 """
 
 import asyncio
@@ -13,6 +14,7 @@ import time
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import httpx2
 import pytest
@@ -22,6 +24,7 @@ from nexus3d.domain import Status
 from nexus3d.domain.clock import SystemClock
 
 PROXY_IMAGE = "tecnativa/docker-socket-proxy:v0.5.0"
+ALLOWLIST = Path(__file__).resolve().parents[2] / "deploy/docker-proxy/haproxy.cfg.template"
 DOCKER = shutil.which("docker") or "docker"
 SECRET = "it-secret-value-do-not-store"
 
@@ -48,15 +51,9 @@ def proxy() -> Iterator[tuple[str, str]]:
         "--name",
         proxy_name,
         "-e",
-        "CONTAINERS=1",
-        "-e",
-        "NETWORKS=1",
-        "-e",
-        "INFO=1",
-        "-e",
-        "POST=0",
-        "-e",
         "DISABLE_IPV6=1",
+        "-v",
+        f"{ALLOWLIST}:/usr/local/etc/haproxy/haproxy.cfg.template:ro",
         "-v",
         "/var/run/docker.sock:/var/run/docker.sock:ro",
         "-p",
@@ -85,7 +82,7 @@ def proxy() -> Iterator[tuple[str, str]]:
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             try:
-                if httpx2.get(f"{url}/_ping", timeout=2).status_code == 200:
+                if httpx2.get(f"{url}/v1.41/_ping", timeout=2).status_code == 200:
                     break
             except httpx2.HTTPError:
                 pass
@@ -95,19 +92,45 @@ def proxy() -> Iterator[tuple[str, str]]:
         subprocess.run([DOCKER, "rm", "-f", proxy_name, subject], capture_output=True)  # noqa: S603
 
 
-def test_writes_through_the_proxy_are_refused(proxy: tuple[str, str]) -> None:
+def test_only_the_allowlisted_reads_pass_the_proxy(proxy: tuple[str, str]) -> None:
     url, subject = proxy
+    cid = _docker("inspect", "-f", "{{.Id}}", subject)
 
-    for method, path in [
-        ("POST", f"/v1.41/containers/{subject}/stop"),
-        ("POST", f"/v1.41/containers/{subject}/kill"),
-        ("DELETE", f"/v1.41/containers/{subject}"),
-        ("POST", "/v1.41/containers/create"),
+    def status(method: str, path: str, **headers: str) -> int:
+        return httpx2.request(method, f"{url}{path}", headers=headers, timeout=5).status_code
+
+    for path in [
+        "/_ping",
+        "/info",
+        "/networks",
+        "/containers/json?all=1",
+        f"/containers/{cid}/logs?stdout=1&tail=1",
     ]:
-        response = httpx2.request(method, f"{url}{path}", timeout=5)
-        assert response.status_code == 403, (method, path, response.status_code)
-    # Sections the proxy does not enable are refused too, even for reads.
-    assert httpx2.get(f"{url}/v1.41/secrets", timeout=5).status_code == 403
+        assert status("GET", f"/v1.41{path}") == 200, path
+
+    refused = [
+        ("POST", f"/v1.41/containers/{cid}/stop"),
+        ("POST", f"/v1.41/containers/{cid}/kill"),
+        ("DELETE", f"/v1.41/containers/{cid}"),
+        ("POST", "/v1.41/containers/create"),
+        ("HEAD", "/v1.41/containers/json"),
+        # Reads the previous proxy setup let through:
+        ("GET", f"/v1.41/containers/{cid}/json"),  # inspect: environment variables
+        ("GET", f"/v1.41/containers/{cid}/archive?path=/etc/hostname"),  # file contents
+        ("GET", f"/v1.41/containers/{cid}/export"),
+        ("GET", f"/v1.41/containers/{cid}/attach/ws?stdin=1&stream=1"),
+        ("GET", f"/v1.41/containers/{cid}/logs?follow=1"),  # endless stream
+        ("GET", f"/v1.41/containers/{subject}/logs"),  # names instead of ids
+        ("GET", f"/v1.41/containers/{cid}%2Fjson/logs"),  # encoded separators
+        ("GET", "/v1.44/containers/json"),  # other API versions
+        ("GET", "/containers/json"),
+        ("GET", "/v1.41/secrets"),
+        ("GET", "/v1.41/version"),
+    ]
+    for method, path in refused:
+        assert status(method, path) == 403, (method, path)
+    upgrade = {"Connection": "Upgrade", "Upgrade": "websocket"}
+    assert status("GET", "/v1.41/containers/json", **upgrade) in (400, 403)  # never passed on
     assert _docker("inspect", "-f", "{{.State.Running}}", subject) == "true"
 
 

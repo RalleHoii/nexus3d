@@ -205,3 +205,16 @@ def test_the_entry_points_exist() -> None:
 
     assert callable(main.run)
     assert main.app.title == "Nexus3d"
+
+
+def test_empty_environment_variables_count_as_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    from nexus3d.settings import Settings
+
+    for name in ("SETUP_TOKEN", "LLM_API_KEY", "LLM_MODEL", "LLM_BASE_URL", "FORWARDED_ALLOW_IPS"):
+        monkeypatch.setenv(f"NEXUS3D_{name}", "")
+
+    settings = Settings()
+
+    assert settings.setup_token is None
+    assert settings.llm_api_key is None
+    assert settings.forwarded_allow_ips is None

@@ -1,0 +1,35 @@
+# Nexus3d on Coolify (docs/coolify.md). Build pack: Docker Compose,
+# Docker Compose Location: /deploy/coolify/docker-compose.yml
+# No `ports:`: Coolify's proxy routes the domain to port 8000 and terminates TLS.
+
+services:
+  nexus3d:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      SERVICE_URL_NEXUS3D_8000: /
+      # First account: Coolify generates this token; read it under Environment Variables.
+      NEXUS3D_SETUP_TOKEN: ${SERVICE_PASSWORD_64_SETUPTOKEN}
+      NEXUS3D_DEMO: ${NEXUS3D_DEMO:-true}
+      NEXUS3D_COOKIE_SECURE: "true"
+      # Only Coolify's proxy can reach the container, so its client headers are trusted.
+      NEXUS3D_FORWARDED_ALLOW_IPS: "*"
+      NEXUS3D_CONFIG: /etc/nexus3d/nexus.yaml
+      NEXUS3D_LLM_PROVIDER: ${NEXUS3D_LLM_PROVIDER:-none}
+      NEXUS3D_LLM_API_KEY: ${NEXUS3D_LLM_API_KEY:-}
+      NEXUS3D_LLM_MODEL: ${NEXUS3D_LLM_MODEL:-}
+      NEXUS3D_LLM_BASE_URL: ${NEXUS3D_LLM_BASE_URL:-}
+    volumes:
+      - nexus3d-data:/data
+      # From the repository (enable "Preserve repository during deployment").
+      - ../../config:/etc/nexus3d:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  nexus3d-data:

@@ -1,0 +1,45 @@
+# Docker API proxy for Nexus3d (ADR 0014): exactly the requests Nexus3d makes, nothing
+# else. Mounted over the template of tecnativa/docker-socket-proxy, whose entrypoint
+# fills in ${BIND_CONFIG}. Its CONTAINERS/POST/... variables have no effect here.
+
+global
+    log stdout format raw daemon "${LOG_LEVEL}"
+    pidfile /run/haproxy.pid
+    maxconn 1000
+
+defaults
+    mode http
+    log global
+    option httplog
+    option dontlognull
+    option http-server-close
+    timeout http-request 10s
+    timeout connect 10s
+    timeout client 1m
+    timeout server 1m
+    maxconn 500
+    errorfile 403 /usr/local/etc/haproxy/errors/403.http
+
+backend dockerbackend
+    server dockersocket $SOCKET_PATH
+
+frontend dockerfrontend
+    bind ${BIND_CONFIG}
+
+    # Read requests on these paths of API v1.41 only. The raw path is matched (no
+    # decoding), so encoded characters cannot sneak past the patterns.
+    acl read_method method GET
+    acl ping   path -m reg ^/v1\.41/_ping$
+    acl info   path -m reg ^/v1\.41/info$
+    acl nets   path -m reg ^/v1\.41/networks$
+    acl list   path -m reg ^/v1\.41/containers/json$
+    acl logs   path -m reg ^/v1\.41/containers/[0-9a-f]{12,64}/logs$
+    acl upgrade req.hdr(upgrade) -m found
+    acl follow url_param(follow) -m reg -i ^(1|true)$
+
+    http-request deny if upgrade
+    http-request deny if follow
+    http-request allow if read_method ping or read_method info or read_method nets or read_method list or read_method logs
+    http-request deny
+
+    default_backend dockerbackend

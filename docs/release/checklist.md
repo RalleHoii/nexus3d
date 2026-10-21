@@ -3,6 +3,11 @@
 A release (tag, image, making the repository public) happens only with the
 maintainer's explicit approval.
 
+Decided for v0.1 (2026-10-21): the tag `v0.1.0` is made when the repository goes
+public. No container image is published for v0.1; users build it from the repository
+(`docker compose up --build`, Coolify). Publishing an image (ghcr.io) is decided with
+the next release.
+
 ## Before tagging
 
 - [ ] `dev` is green in CI (backend, web, API contract, E2E, docker, compose, secrets).

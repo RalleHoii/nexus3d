@@ -25,23 +25,23 @@ services:
     security_opt: ["no-new-privileges:true"]
     networks: [default, docker-proxy]
 
-  # Gateway to the Docker API: only GET/HEAD, and only the sections below. Not strictly
-  # read-only: GET also reaches container attach (websocket) and file archives, so it
-  # must stay reachable from Nexus3d only (see docs/security/threat-model.md).
+  # Gateway to the Docker API with an exact allowlist (ADR 0014): GET on the five paths
+  # Nexus3d uses (ping, info, networks, container list, container logs), nothing else.
   # Never give Nexus3d the Docker socket itself (access to it equals root on the host).
   socket-proxy:
     profiles: [docker]
     image: tecnativa/docker-socket-proxy:v0.5.0
     restart: unless-stopped
     environment:
-      CONTAINERS: 1
-      NETWORKS: 1
-      INFO: 1
-      POST: 0
       DISABLE_IPV6: 1
     volumes:
+      - ./deploy/docker-proxy/haproxy.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro
       # ":ro" only protects the socket file; what the API allows is up to the proxy.
       - /var/run/docker.sock:/var/run/docker.sock:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /run
     networks: [docker-proxy]
     # no published ports: only reachable from the internal network
 

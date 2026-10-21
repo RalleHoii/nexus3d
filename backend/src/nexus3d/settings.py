@@ -11,7 +11,10 @@ from nexus3d.llm.openai_compatible import validate_base_url
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="NEXUS3D_", env_file=".env", extra="ignore")
+    # Empty variables count as unset (e.g. `${VAR:-}` in a compose file).
+    model_config = SettingsConfigDict(
+        env_prefix="NEXUS3D_", env_file=".env", extra="ignore", env_ignore_empty=True
+    )
 
     # Loopback by default: a topology console must never be exposed unintentionally.
     host: str = "127.0.0.1"
@@ -30,6 +33,10 @@ class Settings(BaseSettings):
     """Offer fault simulation for the demo source (never affects real sources)."""
     sync_interval_seconds: int = Field(default=30, ge=5)
 
+    forwarded_allow_ips: str | None = None
+    """Reverse proxies whose ``X-Forwarded-For``/``-Proto`` headers are trusted (comma
+    separated, or ``*`` when the port is reachable only through the proxy). Needed behind
+    a proxy so sign-in throttling sees client addresses, not the proxy's."""
     allowed_origins: list[str] = []
     """Extra origins (e.g. ``https://nexus.example``) allowed to make changes, for reverse
     proxies that rewrite the Host header. Same-origin requests are always allowed."""
