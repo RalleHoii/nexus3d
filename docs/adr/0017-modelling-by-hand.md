@@ -1,0 +1,82 @@
+# 0017: Modelling by hand: typed relations, zones as objects, tags
+
+Status: proposed (2026-10-21), extends ADR 0016; direction approved in the phase 2 plan
+(`docs/phase-2/01-plan.md` §3, §10)
+
+## Context
+
+Hand-made resources (ADR 0016) could only declare `depends_on`. The maintainer wants
+to connect devices, build a host with containers or a hypervisor with VMs, model a
+network and manage zones, with several ways to each action. The domain already knows
+typed relations (`RelationType`), and zones were plain names on resources.
+
+## Options
+
+1. A relation list per source (`relations: [{from, type, to}]`). One form for every
+   type, but a second way to say what `depends_on` already says, and the YAML stops
+   reading like the inventory.
+2. One field per relation type on the resource (`runs_on`, `connects_to`,
+   `member_of`), next to `depends_on`. Chosen: the file reads like the network, and
+   older files stay valid as they are.
+3. Zones only as names (status quo) or zones as objects in the settings. Chosen: as
+   objects, but a resource still names its zone, so a zone that is not declared keeps
+   working and nothing breaks for discovered resources.
+
+## Decision
+
+1. **Relations by hand.** A resource declared by hand has, all optional:
+   `depends_on` (list), `runs_on` (one reference: a resource runs on one host),
+   `connects_to` (list) and `member_of` (list). References are written as before:
+   a name in the same source or `<source>/<external id>`. They are checked like
+   dependencies (known names in the same source, no reference to itself, unique,
+   at most 50 per list); the bound of 5000 counts every relation declared by hand.
+   `member_of` does not pass a failure on (ADR 0009); the other types do.
+2. **Format.** The format stays `version: 1`: every new field is optional and
+   omitted when empty, so older documents read the same and exports without the new
+   features look as before. An older server refuses a document that uses them
+   (unknown field) instead of dropping them silently.
+3. **Connecting in the views.** A relation is stored with the resource it starts at.
+   It starts at a resource declared by hand and may point at any resource, also a
+   discovered one or one of `nexus.yaml`; discovered resources and the operator's
+   file are never changed. `POST /inventory/relations` takes the start (source and
+   name), the type and the other end (source and external id) and writes the
+   reference itself; `runs_on` replaces what it ran on before. `DELETE` removes one
+   and returns its place, so Undo restores it exactly. The UI preselects the type
+   that fits (`runs_on` for a workload on a host or VM, `connects_to` for a device
+   on a device, `member_of` for a network, otherwise `depends_on`).
+4. **Templates** are prefilled forms for several resources ("Docker host with
+   containers", "Proxmox with VMs", "Router, switches and access points"). They are
+   added as one change (`POST /inventory/manual/many`): all or none.
+5. **Zones as objects.** The console's settings hold `zones` (name, colour from
+   `#rrggbb`, description, parent zone; at most four deep, no cycles, at most 500).
+   A zone listed by `GET /zones` is declared or named by a resource. Renaming a
+   zone follows it through every source of the console: the zone of resources,
+   websites, sources (also Docker hosts) and child zones. Sources the console does
+   not manage (the demo, `nexus.yaml`) keep their zone; the answer names them. A zone
+   is deleted only when empty, or after moving what is in it to another zone. Zone
+   names travel in the body and the query, never in the URL path. Zones are part of
+   the export (`zones:`); in `nexus.yaml` only `sources` apply, as before.
+6. **Tags** on resources declared by hand and on websites: lowercase, `a-z0-9_.:-`,
+   up to 40 characters, at most 20, unique. They are stored with the resource
+   (migration 0009) and shown in the views. Tags on discovered resources need a
+   place outside their source and are left for the alert rules (2c).
+7. **Networks.** A network's `subnet` (normalised, e.g. `192.0.2.0/24`) and `vlan`
+   (1 to 4094) are checked attributes; members are `member_of`.
+8. **Bulk actions** (zone, tag, untag, delete) on resources of the console run as
+   one change with one audit entry; the answer carries everything needed to undo it
+   (`POST /inventory/batch/undo`). Like a single restore, an undo only puts back
+   references to the restored resources themselves.
+
+## Consequences
+
+- A console administrator can relate a hand-made resource to anything in the
+  inventory; incident grouping and investigations follow these relations like
+  discovered ones. No new reach into infrastructure: relations are data, and checks
+  still come only from declared addresses (ADR 0016).
+- Discovered resources cannot start a relation in the console (e.g. a container
+  depending on a NAS): connect from the hand-made end instead. The AI proposals (2d)
+  follow the same rule.
+- Zone renames do not reach the demo or `nexus.yaml`; their resources stay in the old
+  zone, which then exists only as a name.
+- The city view (M8b) can use `runs_on` for floors and annexes and `member_of` for
+  avenues.

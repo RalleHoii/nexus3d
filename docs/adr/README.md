@@ -22,3 +22,6 @@ To change a decision, add a new ADR that supersedes the old one.
 | [0014](0014-docker-proxy-allowlist.md) | Exact allowlist in front of the Docker API | accepted |
 | [0015](0015-console-settings-and-setup.md) | Settings in the console and a setup assistant | accepted |
 | [0016](0016-manual-inventory-and-export.md) | Inventory by hand, export and import | accepted |
+| [0017](0017-modelling-by-hand.md) | Modelling by hand: typed relations, zones as objects, tags | proposed |
+| 0018 | reserved: city view (M8b) | – |
+| [0019](0019-ai-provider-presets.md) | AI provider presets and OpenRouter's zero data retention | proposed |

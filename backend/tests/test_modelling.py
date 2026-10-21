@@ -13,6 +13,7 @@ import yaml
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
+from nexus3d.assistant import build_assistant
 from nexus3d.config import ManualResource, ManualSourceConfig, NexusConfig, ZoneConfig, check_zones
 from nexus3d.domain import RelationType
 from nexus3d.domain.clock import SystemClock
@@ -632,3 +633,17 @@ def test_a_zone_named_only_by_resources_can_get_a_child(console: TestClient) -> 
         "/api/v1/zones", json={"name": "rack", "zone": {"name": "rack", "parent": "rack"}}
     )
     assert response.status_code == 422
+
+
+def test_the_operator_can_require_zero_retention_only_for_openrouter(tmp_path: Path) -> None:
+    base = {
+        "database_url": f"sqlite:///{tmp_path / 'z.db'}",
+        "llm_provider": "openai-compatible",
+        "llm_model": "m",
+        "llm_require_zdr": True,
+    }
+    settings = Settings.model_validate({**base, "llm_base_url": "https://openrouter.ai/api/v1"})
+    provider = build_assistant(settings)
+    assert provider is not None and provider.disclosure.zero_retention
+    with pytest.raises(ValidationError, match="OpenRouter"):
+        Settings.model_validate({**base, "llm_base_url": "http://127.0.0.1:11434/v1"})

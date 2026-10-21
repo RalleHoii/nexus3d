@@ -74,8 +74,17 @@ Probes only send `GET`, never follow redirects and never read response bodies.
 Routers, switches, a NAS or services without an API: **+ Add → Device or service**,
 **Settings → By hand** for many at once, or a `kind: manual` source in `nexus.yaml`.
 One address field sets the check: a URL is checked by HTTP, `host:port` by connecting
-to the port; without one the status shows as unknown. Dependencies may point to resources of other
-sources, e.g. `websites/site:shop.example`:
+to the port; without one the status shows as unknown. **+ Add → From a template** adds a
+Docker host with containers, a Proxmox host with VMs or a router with switches and access
+points in one step.
+
+Connect resources with **Connect…** in the context menu (or `C`), then click the other
+one in the list or the 3D view; in 3D you can also drag from one object to another, and
+the command palette offers "Connect router to switch". The fitting relation is
+preselected: `runs_on` (a container on its host, a VM on its hypervisor), `connects_to`
+(plugged into a switch or router), `member_of` (part of a network, with `subnet` and
+`vlan`) or `depends_on`. References may point to resources of other sources, e.g.
+`websites/site:shop.example`, also to discovered ones (ADR 0017):
 
 ```yaml
   - name: homelab
@@ -83,8 +92,16 @@ sources, e.g. `websites/site:shop.example`:
     zone: homelab
     resources:
       - { name: router, type: device, check: { kind: tcp, host: 192.0.2.1, port: 443 } }
-      - { name: nas, type: host, depends_on: [router] }
+      - { name: switch, type: device, connects_to: [router] }
+      - { name: lan, type: network, attributes: { subnet: 192.0.2.0/24, vlan: 10 } }
+      - { name: nas, type: host, connects_to: [switch], member_of: [lan], tags: [storage] }
+      - { name: photos, type: container, runs_on: nas, depends_on: [demo/postgres] }
 ```
+
+Zones are objects too: right-click a zone (or **Settings → Zones**) to rename it
+everywhere, give it a colour, a description or a parent zone, or delete it. The list
+view is a table: sort by any column, select several rows (Shift, Ctrl/⌘+A) and move,
+tag or delete them at once, with Undo.
 
 ## 3. Read a Docker host
 
