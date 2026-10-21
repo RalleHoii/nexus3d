@@ -50,7 +50,7 @@ def _plain_url(url: str, schemes: tuple[str, ...]) -> str:
 class EndpointConfig(_Strict):
     name: str = Field(min_length=1, max_length=200)
     """Display name, e.g. ``shop.example``; unique within the source."""
-    url: str
+    url: str = Field(max_length=2000)
     zone: str | None = Field(default=None, max_length=100)
     expect_status: list[Annotated[int, Field(ge=100, le=599)]] = Field(default_factory=list)
     """Accepted HTTP status codes; empty means 200 to 399."""
@@ -79,7 +79,7 @@ class ProbeSourceConfig(_Strict):
 class DockerSourceConfig(_Strict):
     kind: Literal["docker"]
     name: str = Field(pattern=NAME)
-    url: str
+    url: str = Field(max_length=2000)
     """The filtering socket proxy, e.g. ``http://socket-proxy:2375``. Never the raw
     Docker socket: access to it equals root on the host (ADR 0004)."""
     zone: str | None = Field(default=None, max_length=100)

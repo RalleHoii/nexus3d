@@ -127,6 +127,7 @@ def complete_setup(
         # Not an attempt on anything: nothing to audit, so this cannot flood the log.
         raise HTTPException(403, "Setup is not available or the token is wrong")
     _throttled(context, (f"setup|{_client(request)}", None))
+    claimed = context.setup_token.value
     if not context.setup_token.consume(body.token):
         record(
             session,
@@ -138,18 +139,24 @@ def complete_setup(
         )
         session.commit()
         raise HTTPException(403, "Setup is not available or the token is wrong")
-    user = service.create_user(session, body.username, body.password, now)
-    new = service.start_session(session, user, now)
-    record(
-        session,
-        at=now,
-        actor=user.username,
-        action=AuditAction.SETUP_COMPLETED,
-        outcome=AuditOutcome.SUCCESS,
-        detail=f"from {_client(request)}, "
-        + ("with the setup token" if body.token else "in the open setup window"),
-    )
-    session.commit()
+    try:
+        user = service.create_user(session, body.username, body.password, now)
+        new = service.start_session(session, user, now)
+        record(
+            session,
+            at=now,
+            actor=user.username,
+            action=AuditAction.SETUP_COMPLETED,
+            outcome=AuditOutcome.SUCCESS,
+            detail=f"from {_client(request)}, "
+            + ("with the setup token" if body.token else "in the open setup window"),
+        )
+        session.commit()
+    except Exception:
+        session.rollback()
+        if claimed is not None:
+            context.setup_token.restore(claimed)  # so setup stays possible
+        raise
     _set_cookie(request, response, new, context)
     return SessionView(
         authenticated=True, username=user.username, csrf_token=new.csrf_token, setup_required=False

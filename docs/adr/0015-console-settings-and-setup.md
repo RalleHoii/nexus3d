@@ -23,11 +23,16 @@ to watch, done.
 2. **Changes apply without a restart.** Sources and the assistant are rebuilt
    (`wiring.py`); connectors whose configuration is unchanged are kept, removed
    sources are retired, the first check of new ones starts at once. Running
-   investigations keep the provider they started with.
+   investigations keep the provider they started with, and a removed connector stays
+   open long enough for them to finish. Changes are serialised; stored settings that
+   no longer validate (e.g. from another version) are partly kept, never a reason not
+   to start.
 3. **The API key is write-only.** It is stored on its own row in the database, used by
    the backend, never returned by the API, logged or written to the audit log (which
-   records "new key" / "key removed"). It is not encrypted: the only place to keep an
-   encryption key would be the same volume.
+   records "new key" / "key removed"). It is bound to the provider and server address
+   it was entered with: changing either without entering a key again drops it, so a
+   console user cannot redirect the key to an address of their choice. It is not
+   encrypted: the only place to keep an encryption key would be the same volume.
 4. **First account: an open window, then the token.** For 15 minutes after start-up,
    while no account exists, the first visitor may create it without a token. After
    that, the token from the log is required as before. Presetting
@@ -46,17 +51,20 @@ to watch, done.
 ## Consequences
 
 - Sources can now be declared by a console user, not only by the operator's file. The
-  same validation applies (http(s) only, no credentials in URLs, Docker only through a
-  proxy base URL); console users are administrators (ADR 0010), who could already
-  reconfigure the host they run on.
+  same validation applies (http(s) only, no credentials in URLs, a Docker source is a
+  base URL, never a socket path). Validation cannot tell a filtering proxy from a
+  Docker daemon listening on TCP; read-only access then rests on the client, which
+  only sends `GET` to list, info, network and log endpoints. Console users are
+  administrators (ADR 0010).
 - Diagnosis tools still take only resource ids (ADR 0004, 0011): nothing a model or
   an investigation produces can add or change a source.
 - A fresh installation reachable from the internet can be claimed by whoever opens it
   first within the window. Operators who expose Nexus3d before opening it themselves
   should preset `NEXUS3D_SETUP_TOKEN`.
-- With proxy trust on and Nexus3d reachable from a private network without the
-  proxy, a client there could choose its own address and evade sign-in throttling
-  per address. The option says so; `NEXUS3D_FORWARDED_ALLOW_IPS` remains for exact
-  proxy addresses.
+- With proxy trust on, every private address counts as a proxy. A client on a private
+  network, directly or through the real proxy, can choose the address Nexus3d sees
+  and so evade sign-in throttling per address; the per-username limit remains. Some
+  setups (rootless Docker, Podman) may make every client appear private.
+  `NEXUS3D_FORWARDED_ALLOW_IPS` remains for exact proxy addresses.
 - Docker hosts still need the socket proxy container next to Nexus3d; the console can
   point to it, not create it.

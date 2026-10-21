@@ -346,7 +346,8 @@ export interface paths {
         get?: never;
         /**
          * Set Assistant
-         * @description Choose the AI assistant. The API key is stored but never returned.
+         * @description Choose the AI assistant. The API key is stored but never returned, and it is only
+         *     used for the provider and server address it was entered with.
          */
         put: operations["setAssistant"];
         post?: never;
@@ -403,8 +404,8 @@ export interface paths {
         get?: never;
         /**
          * Set Proxy
-         * @description Trust ``X-Forwarded-For``/``-Proto`` from reverse proxies on private networks.
-         *     Only switch it on when clients reach Nexus3d through such a proxy alone.
+         * @description Trust ``X-Forwarded-For``/``-Proto`` from proxies on private networks. Clients
+         *     on a private network can then choose the address Nexus3d sees for them.
          */
         put: operations["setProxy"];
         post?: never;
@@ -1307,6 +1308,8 @@ export interface components {
             /** Onboarding Done */
             onboarding_done: boolean;
             proxy: components["schemas"]["ProxySetting"];
+            /** Shadowed Sources */
+            shadowed_sources: string[];
             /** Sources */
             sources: (components["schemas"]["ProbeSourceConfig"] | components["schemas"]["DockerSourceConfig"])[];
         };

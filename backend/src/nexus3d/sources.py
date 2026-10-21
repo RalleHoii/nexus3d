@@ -226,7 +226,7 @@ class Runtime:
             if change is not None:
                 change()
             ids: list[uuid.UUID] = []
-            for source in self.sources:
+            for source in list(self.sources):
                 ids += await sync_source(source, self.factory, self.clock)
             ok = True
             try:
@@ -246,6 +246,8 @@ class Runtime:
     def _evaluate(self, note: Note | None) -> list[uuid.UUID]:
         with transaction(self.factory) as session:
             now = self.clock.now()
+            # Sources removed while this refresh synced them must not come back.
+            retire_unconfigured_sources(session, [s.name for s in self.sources], now)
             created = []
             if note is not None:
                 event = EventRow(at=now, kind=note.kind, detail=note.detail, simulated=True)
@@ -267,10 +269,10 @@ class Runtime:
             )
             return event_views(session, list(rows))
 
-    async def replace_sources(self, sources: list[ConfiguredSource]) -> None:
-        """Swap the sources between two refreshes."""
-        async with self._lock:
-            self.sources = sources
+    def replace_sources(self, sources: list[ConfiguredSource]) -> None:
+        """Swap the sources without waiting for a running refresh: it finishes with the
+        sources it started with, and its evaluation retires the removed ones."""
+        self.sources = sources
 
     async def run_forever(self, interval: float) -> None:
         while True:

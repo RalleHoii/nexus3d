@@ -86,6 +86,7 @@ def create_app(
             allowed_origins=frozenset(o.rstrip("/") for o in settings.allowed_origins),
             diagnosis=diagnosis,
         )
+        app.state.wiring = wiring
         await runtime.refresh()
         task = asyncio.create_task(runtime.run_forever(settings.sync_interval_seconds))
         try:

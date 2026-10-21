@@ -155,6 +155,13 @@ class SetupToken:
                 return True
             return False
 
+    def restore(self, value: str) -> None:
+        """Give back a claim whose account could not be created (``value``: the token
+        before ``consume``)."""
+        with self._lock:
+            if self.value is None:
+                self.value = value
+
 
 class LoginThrottle:
     """At most ``limit`` attempts per key within ``window`` seconds; success resets a key.

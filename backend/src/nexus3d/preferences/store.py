@@ -1,18 +1,35 @@
 """Load and save console settings. The AI provider's API key is stored on its own row:
 it is written, used by the backend and never read back out through the API (ADR 0015)."""
 
+import json
+import logging
+import threading
 from datetime import datetime
-from typing import Literal, Self
+from typing import Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 from sqlalchemy.orm import Session
 
 from nexus3d.config import RESERVED_SOURCE_NAMES, SourceConfig
 from nexus3d.llm.openai_compatible import validate_base_url
 from nexus3d.preferences.models import SettingRow
 
+log = logging.getLogger(__name__)
+
 PREFERENCES = "preferences"
 ASSISTANT_KEY = "assistant_api_key"
+
+WRITES = threading.Lock()
+"""Held around every read-modify-write of the settings, so changes made at the same
+time do not undo each other (one process, ADR 0003)."""
 
 Provider = Literal["none", "anthropic", "openai-compatible"]
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
@@ -63,7 +80,49 @@ class Preferences(_Strict):
 
 def load(session: Session) -> Preferences:
     row = session.get(SettingRow, PREFERENCES)
-    return Preferences() if row is None else Preferences.model_validate_json(row.value)
+    if row is None:
+        return Preferences()
+    try:
+        return Preferences.model_validate_json(row.value)
+    except ValidationError as exc:
+        # E.g. stored by another version: keep what is still valid instead of failing
+        # the start, which the console could then not repair.
+        log.warning("stored console settings are partly invalid, using the rest: %s", exc)
+        return _salvage(row.value)
+
+
+_SOURCE = TypeAdapter(SourceConfig)
+
+
+def _salvage(raw: str) -> Preferences:
+    try:
+        data: Any = json.loads(raw)
+    except ValueError:
+        return Preferences()
+    if not isinstance(data, dict):
+        return Preferences()
+    kept: dict[str, Any] = {}
+    for name in Preferences.model_fields:
+        if name not in data:
+            continue
+        if name == "sources" and isinstance(data[name], list):
+            valid = []
+            for item in data[name]:
+                try:
+                    valid.append(_SOURCE.validate_python(item))
+                except ValidationError:
+                    continue
+            kept[name] = valid
+            continue
+        try:
+            Preferences.model_validate({name: data[name]})
+        except ValidationError:
+            continue
+        kept[name] = data[name]
+    try:
+        return Preferences.model_validate(kept)
+    except ValidationError:  # e.g. duplicate names among the valid sources
+        return Preferences.model_validate({k: v for k, v in kept.items() if k != "sources"})
 
 
 def save(session: Session, preferences: Preferences, now: datetime) -> None:

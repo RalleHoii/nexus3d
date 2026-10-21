@@ -45,8 +45,19 @@ export class ApiError extends Error {
 async function problemDetail(response: Response): Promise<string | null> {
   if (!response.headers.get("content-type")?.includes("problem+json")) return null;
   try {
-    const body = (await response.json()) as { detail?: string; errors?: { msg?: string }[] };
-    return body.errors?.[0]?.msg ?? body.detail ?? null;
+    const body = (await response.json()) as {
+      detail?: string;
+      errors?: { msg?: string; loc?: (string | number)[] }[];
+    };
+    const first = body.errors?.[0];
+    if (!first?.msg) return body.detail ?? null;
+    // e.g. ["body", "sources", 0, "probe", "endpoints", 1, "url"] -> "sources #1 › endpoints #2 › url"
+    const where = (first.loc ?? [])
+      .filter((part) => part !== "body" && part !== "probe" && part !== "docker")
+      .map((part) => (typeof part === "number" ? `#${String(part + 1)}` : part))
+      .join(" ")
+      .replace(/ (?!#)/g, " › ");
+    return where ? `${first.msg} (${where})` : first.msg;
   } catch {
     return null;
   }

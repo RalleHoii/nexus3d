@@ -180,7 +180,7 @@ function SourceCheck({ name }: { name: string }) {
   );
 }
 
-function EndpointStatus({ names }: { names: string[] }) {
+function EndpointStatus({ source, names }: { source: string; names: string[] }) {
   const topology = useQuery({
     queryKey: ["topology"],
     queryFn: ({ signal }) => api.topology(signal),
@@ -192,7 +192,7 @@ function EndpointStatus({ names }: { names: string[] }) {
     queryFn: ({ signal }) => api.sources(signal),
     refetchInterval: 2000,
   });
-  const sourceId = sources.data?.find((s) => s.name === WEBSITES)?.id;
+  const sourceId = sources.data?.find((s) => s.name === source)?.id;
   const byName = new Map(
     (topology.data?.resources ?? [])
       .filter((r) => r.source_id === sourceId && r.external_id.startsWith("site:"))
@@ -215,8 +215,28 @@ function EndpointStatus({ names }: { names: string[] }) {
   );
 }
 
+/** The console's probe source, or a free name for a new one (nexus.yaml may use "websites"). */
+function websitesSource(settings: ConsoleSettings): { current: ProbeSource | undefined; name: string } {
+  const current = settings.sources.find((s): s is ProbeSource => s.kind === "probe");
+  if (current) return { current, name: current.name };
+  const taken = new Set([...settings.file_sources, ...settings.sources].map((s) => s.name));
+  let name = WEBSITES;
+  for (let i = 2; taken.has(name); i += 1) name = `${WEBSITES}-${String(i)}`;
+  return { current, name };
+}
+
+function Shadowed({ settings }: { settings: ConsoleSettings }) {
+  if (!settings.shadowed_sources.length) return null;
+  return (
+    <p className="mb-4 text-sm text-degraded">
+      Ignored, because <code>nexus.yaml</code> now uses the same name:{" "}
+      {settings.shadowed_sources.join(", ")}. Saving here removes them.
+    </p>
+  );
+}
+
 export function WebsitesPanel({ settings, submitLabel, onSaved }: PanelProps) {
-  const current = settings.sources.find((s): s is ProbeSource => s.kind === "probe" && s.name === WEBSITES);
+  const { current, name: sourceName } = websitesSource(settings);
   const [urls, setUrls] = useState<string[]>(() => current?.endpoints.map((e) => e.url) ?? [""]);
   const [checked, setChecked] = useState<string[]>([]);
   const save = useSave(api.setSources);
@@ -234,9 +254,9 @@ export function WebsitesPanel({ settings, submitLabel, onSaved }: PanelProps) {
         taken.add(name);
         return { ...(existing ?? {}), name, url, expect_status: existing?.expect_status ?? [] };
       });
-    const others = otherSources(settings, (s) => !(s.kind === "probe" && s.name === WEBSITES));
+    const others = otherSources(settings, (s) => s !== current);
     const sources: SourceConfig[] = endpoints.length
-      ? [...others, { kind: "probe", name: WEBSITES, zone: current?.zone ?? WEBSITES, endpoints }]
+      ? [...others, { kind: "probe", name: sourceName, zone: current?.zone ?? WEBSITES, endpoints }]
       : others;
     save.mutate(sources, {
       onSuccess: () => {
@@ -251,6 +271,7 @@ export function WebsitesPanel({ settings, submitLabel, onSaved }: PanelProps) {
       title="Websites and services"
       intro="Addresses Nexus3d checks every 30 seconds: HTTP status, DNS and the TLS certificate. It only sends GET requests and never reads the page content."
     >
+      <Shadowed settings={settings} />
       {fromFile.length ? (
         <p className="mb-4 text-sm text-muted">
           Also checked, from <code>nexus.yaml</code>: {fromFile.map((s) => s.name).join(", ")}.
@@ -294,7 +315,7 @@ export function WebsitesPanel({ settings, submitLabel, onSaved }: PanelProps) {
         </button>
         <Submit label={submitLabel} busy={save.isPending} error={save.error} saved={save.isSuccess} />
       </form>
-      {checked.length ? <EndpointStatus names={checked} /> : null}
+      {checked.length ? <EndpointStatus source={sourceName} names={checked} /> : null}
     </Panel>
   );
 }
@@ -337,6 +358,7 @@ export function DockerPanel({ settings, submitLabel, onSaved }: PanelProps) {
         </>
       }
     >
+      <Shadowed settings={settings} />
       <form onSubmit={submit}>
         {hosts.length === 0 ? <p className="text-sm text-faint">No Docker host yet.</p> : null}
         <ul className="space-y-3">
@@ -402,7 +424,11 @@ export function AssistantPanel({ settings, submitLabel, onSaved }: PanelProps) {
   const [baseUrl, setBaseUrl] = useState(a.base_url ?? "");
   const [key, setKey] = useState("");
   const [removeKey, setRemoveKey] = useState(false);
+  const [saved, setSaved] = useState(false);
   const save = useSave(api.setAssistant);
+  // A stored key is only used for the provider and address it was entered for.
+  const target = provider === "openai-compatible" ? baseUrl.trim().replace(/\/$/, "") || null : null;
+  const keyKept = a.api_key_set && provider === a.provider && target === (a.base_url ?? null);
 
   const submit = (event: React.SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -413,12 +439,14 @@ export function AssistantPanel({ settings, submitLabel, onSaved }: PanelProps) {
         base_url: provider === "openai-compatible" ? baseUrl.trim() || null : null,
         effort: a.effort,
         api_key: key.trim() || null,
-        remove_api_key: removeKey && !key.trim(),
+        remove_api_key: removeKey && keyKept && !key.trim(),
       },
       {
         onSuccess: () => {
           setKey("");
           setRemoveKey(false);
+          setSaved(true);
+          save.reset(); // drops the submitted key from memory
           onSaved?.();
         },
       },
@@ -453,11 +481,17 @@ export function AssistantPanel({ settings, submitLabel, onSaved }: PanelProps) {
                 label={provider === "anthropic" ? "API key" : "API key (if the server needs one)"}
                 type="password"
                 autoComplete="off"
-                placeholder={a.api_key_set ? "Stored. Enter a new key to replace it." : ""}
+                placeholder={keyKept ? "Stored. Enter a new key to replace it." : ""}
                 value={key}
-                onChange={(e) => { setKey(e.target.value); }}
+                onChange={(e) => { setKey(e.target.value); setSaved(false); }}
               />
-              {a.api_key_set ? (
+              {a.api_key_set && !keyKept ? (
+                <p className="text-sm text-degraded">
+                  The stored key belongs to another provider or address and is not used here.
+                  Enter the key for this one.
+                </p>
+              ) : null}
+              {keyKept ? (
                 <label className="flex items-center gap-2 text-sm text-muted">
                   <input type="checkbox" checked={removeKey} onChange={(e) => { setRemoveKey(e.target.checked); }} />
                   Remove the stored key
@@ -468,7 +502,7 @@ export function AssistantPanel({ settings, submitLabel, onSaved }: PanelProps) {
               </p>
             </>
           ) : null}
-          <Submit label={submitLabel} busy={save.isPending} error={save.error} saved={save.isSuccess} />
+          <Submit label={submitLabel} busy={save.isPending} error={save.error} saved={saved} />
         </form>
       )}
     </Panel>
@@ -479,7 +513,8 @@ export function AssistantPanel({ settings, submitLabel, onSaved }: PanelProps) {
 
 export function ProxyPanel({ settings, submitLabel, onSaved }: PanelProps) {
   const p = settings.proxy;
-  const [behind, setBehind] = useState(p.behind_proxy || p.detected);
+  // Suggested during setup only; later the stored choice stands.
+  const [behind, setBehind] = useState(p.behind_proxy || (p.detected && !settings.onboarding_done));
   const save = useSave(api.setProxy);
   return (
     <Panel

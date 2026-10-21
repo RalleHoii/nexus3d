@@ -18,6 +18,7 @@ const fresh: ConsoleSettings = {
     pinned: false,
     active: false,
   },
+  shadowed_sources: [],
   proxy: { behind_proxy: false, pinned: false, detected: true },
   onboarding_done: false,
 };

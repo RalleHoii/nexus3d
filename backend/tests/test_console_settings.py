@@ -1,7 +1,10 @@
 """Console settings and the setup assistant (ADR 0015)."""
 
+import json
 import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -9,8 +12,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from nexus3d.auth.service import SetupToken
+from nexus3d.db import create_db_engine, create_session_factory, run_migrations, transaction
 from nexus3d.domain.clock import FixedClock
 from nexus3d.main import create_app
+from nexus3d.preferences import store
+from nexus3d.preferences.models import SettingRow
 from nexus3d.settings import Settings
 from tests.support import ADMIN, SETUP_TOKEN, make_settings, sign_in
 
@@ -322,3 +328,139 @@ def test_proxy_trust_set_by_the_operator_is_pinned(database_url: str, clock: Fix
 def test_onboarding_is_remembered(console: TestClient) -> None:
     assert console.put("/api/v1/settings/onboarding", json={"done": True}).json()["onboarding_done"]
     assert console.get("/api/v1/settings").json()["onboarding_done"] is True
+
+
+# --- Review findings ---
+
+
+def test_a_stored_key_never_follows_another_provider_or_address(console: TestClient) -> None:
+    console.put("/api/v1/settings/assistant", json={"provider": "anthropic", "api_key": FAKE_KEY})
+
+    body = {"provider": "openai-compatible", "base_url": "http://192.0.2.10/v1", "model": "m"}
+    assistant = console.put("/api/v1/settings/assistant", json=body).json()["assistant"]
+
+    assert assistant["api_key_set"] is False and assistant["active"] is True
+    provider = console.app.state.context.diagnosis.assistant  # type: ignore[attr-defined]
+    assert provider._headers == {}  # no Authorization header to the new address
+    assert _audit_details(console)[0] == "assistant: openai-compatible m, key removed"
+
+    # Back to Anthropic: the key has to be entered again.
+    response = console.put("/api/v1/settings/assistant", json={"provider": "anthropic"})
+    assert response.status_code == 422
+    assert "Anthropic needs an API key" in response.text
+
+
+def test_a_key_for_one_local_server_is_not_sent_to_another(console: TestClient) -> None:
+    first = {"provider": "openai-compatible", "base_url": "http://192.0.2.10/v1", "model": "m"}
+    console.put("/api/v1/settings/assistant", json=first | {"api_key": FAKE_KEY})
+
+    moved = first | {"base_url": "http://198.51.100.20/v1"}
+    assert not console.put("/api/v1/settings/assistant", json=moved).json()["assistant"][
+        "api_key_set"
+    ]
+
+    console.put("/api/v1/settings/assistant", json=first | {"api_key": FAKE_KEY})
+    kept = console.put("/api/v1/settings/assistant", json=first | {"model": "other"})
+    assert kept.json()["assistant"]["api_key_set"] is True
+
+
+def test_invalid_stored_settings_do_not_stop_the_start(
+    database_url: str, clock: FixedClock
+) -> None:
+    engine = create_db_engine(database_url)
+    run_migrations(engine)
+    broken = {
+        "demo": False,
+        "removed_field": 1,
+        "sources": [WEBSITES, {"kind": "docker", "name": "x", "url": "unix:///sock"}],
+    }
+    with transaction(create_session_factory(engine)) as session:
+        session.add(
+            SettingRow(key="preferences", value=json.dumps(broken), updated_at=datetime.now(UTC))
+        )
+    engine.dispose()
+
+    with TestClient(create_app(_unpinned(database_url), clock)) as client:
+        sign_in(client)
+        view = client.get("/api/v1/settings").json()
+
+    assert view["demo"]["enabled"] is False
+    assert [s["name"] for s in view["sources"]] == ["websites"]
+
+
+def test_simultaneous_changes_do_not_undo_each_other(console: TestClient) -> None:
+    for attempt in range(5):
+        value = attempt % 2 == 0
+        with ThreadPoolExecutor(2) as pool:
+            done = pool.submit(console.put, "/api/v1/settings/onboarding", json={"done": value})
+            proxy = pool.submit(console.put, "/api/v1/settings/proxy", json={"behind_proxy": value})
+        assert done.result().status_code == proxy.result().status_code == 200
+        view = console.get("/api/v1/settings").json()
+        assert (view["onboarding_done"], view["proxy"]["behind_proxy"]) == (value, value)
+
+
+def test_a_removed_connector_stays_open_for_running_investigations(console: TestClient) -> None:
+    console.put("/api/v1/settings/sources", json={"sources": [WEBSITES]})
+    _wait_for_sync(console, "websites")
+    wiring = console.app.state.wiring  # type: ignore[attr-defined]
+    connector = wiring._built["websites"][1].connector
+
+    console.put("/api/v1/settings/sources", json={"sources": []})
+
+    assert not connector._client.is_closed
+    assert connector in [s.connector for s in wiring._draining]
+
+
+def test_console_sources_shadowed_by_the_file_are_reported(
+    database_url: str, clock: FixedClock, tmp_path: Path
+) -> None:
+    engine = create_db_engine(database_url)
+    run_migrations(engine)
+    with transaction(create_session_factory(engine)) as session:
+        store.save(
+            session,
+            store.Preferences.model_validate({"sources": [WEBSITES]}),
+            datetime.now(UTC),
+        )
+    engine.dispose()
+    config = tmp_path / "nexus.yaml"
+    config.write_text(
+        "sources: [{name: websites, kind: probe, endpoints: [{name: b, url: 'http://127.0.0.1:9/'}]}]"
+    )
+
+    with TestClient(create_app(_unpinned(database_url, config=config), clock)) as client:
+        sign_in(client)
+        view = client.get("/api/v1/settings").json()
+
+    assert view["sources"] == [] and view["shadowed_sources"] == ["websites"]
+
+
+def test_a_name_reused_for_another_kind_of_source(console: TestClient) -> None:
+    console.put("/api/v1/settings/sources", json={"sources": [{**WEBSITES, "name": "home"}]})
+    _wait_for_sync(console, "home")
+
+    docker = {"kind": "docker", "name": "home", "url": "http://127.0.0.1:9"}
+    console.put("/api/v1/settings/sources", json={"sources": [docker]})
+
+    deadline = time.monotonic() + 10
+    while _sources(console)["home"]["kind"] != "docker" and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert _sources(console)["home"]["kind"] == "docker"
+    resources = console.get("/api/v1/resources", params={"limit": 500}).json()["items"]
+    assert "site:closed" not in {r["external_id"] for r in resources}
+
+
+def test_unknown_fields_in_settings_are_refused(console: TestClient) -> None:
+    response = console.put("/api/v1/settings/demo", json={"enabled": False, "enabeld": True})
+
+    assert response.status_code == 422
+
+
+def test_a_failed_account_creation_gives_the_claim_back() -> None:
+    token = SetupToken(window_seconds=900, monotonic=lambda: 0.0)
+    value = token.value
+    assert value is not None and token.consume(None)
+
+    token.restore(value)
+
+    assert token.consume(value)

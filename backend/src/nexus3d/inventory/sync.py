@@ -54,6 +54,16 @@ def ensure_source(session: Session, name: str, kind: str, now: datetime) -> Sour
         source = SourceRow(name=name, kind=kind, created_at=now)
         session.add(source)
         session.flush()
+    elif source.kind != kind:
+        # The name now stands for another kind of source: its old resources are gone.
+        for row in session.scalars(
+            select(ResourceRow).where(
+                ResourceRow.source_id == source.id, ResourceRow.removed_at.is_(None)
+            )
+        ):
+            row.removed_at = now
+        source.kind = kind
+        source.last_sync_error = None
     return source
 
 

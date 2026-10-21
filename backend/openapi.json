@@ -122,6 +122,7 @@
         "type": "object"
       },
       "AssistantUpdate": {
+        "additionalProperties": false,
         "properties": {
           "api_key": {
             "anyOf": [
@@ -520,6 +521,7 @@
         "type": "object"
       },
       "DemoUpdate": {
+        "additionalProperties": false,
         "properties": {
           "enabled": {
             "title": "Enabled",
@@ -546,6 +548,7 @@
             "type": "string"
           },
           "url": {
+            "maxLength": 2000,
             "title": "Url",
             "type": "string"
           },
@@ -589,6 +592,7 @@
             "type": "string"
           },
           "url": {
+            "maxLength": 2000,
             "title": "Url",
             "type": "string"
           },
@@ -1169,6 +1173,7 @@
         "type": "string"
       },
       "OnboardingUpdate": {
+        "additionalProperties": false,
         "properties": {
           "done": {
             "title": "Done",
@@ -1297,6 +1302,7 @@
         "type": "object"
       },
       "ProxyUpdate": {
+        "additionalProperties": false,
         "properties": {
           "behind_proxy": {
             "title": "Behind Proxy",
@@ -2093,6 +2099,13 @@
           "proxy": {
             "$ref": "#/components/schemas/ProxySetting"
           },
+          "shadowed_sources": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Shadowed Sources",
+            "type": "array"
+          },
           "sources": {
             "items": {
               "discriminator": {
@@ -2119,6 +2132,7 @@
           "demo",
           "sources",
           "file_sources",
+          "shadowed_sources",
           "assistant",
           "proxy",
           "onboarding_done"
@@ -2302,6 +2316,7 @@
         "type": "object"
       },
       "SourcesUpdate": {
+        "additionalProperties": false,
         "properties": {
           "sources": {
             "items": {
@@ -3877,7 +3892,7 @@
     },
     "/api/v1/settings/assistant": {
       "put": {
-        "description": "Choose the AI assistant. The API key is stored but never returned.",
+        "description": "Choose the AI assistant. The API key is stored but never returned, and it is only\nused for the provider and server address it was entered with.",
         "operationId": "setAssistant",
         "requestBody": {
           "content": {
@@ -4104,7 +4119,7 @@
     },
     "/api/v1/settings/proxy": {
       "put": {
-        "description": "Trust ``X-Forwarded-For``/``-Proto`` from reverse proxies on private networks.\nOnly switch it on when clients reach Nexus3d through such a proxy alone.",
+        "description": "Trust ``X-Forwarded-For``/``-Proto`` from proxies on private networks. Clients\non a private network can then choose the address Nexus3d sees for them.",
         "operationId": "setProxy",
         "requestBody": {
           "content": {

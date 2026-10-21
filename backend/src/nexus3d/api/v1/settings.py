@@ -6,10 +6,11 @@ changed here. The AI provider's API key can be set and removed, never read back.
 
 import asyncio
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, Field, SecretStr, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
 from nexus3d.api.context import AppContext, ContextDep
 from nexus3d.api.problems import PROBLEM_RESPONSES
@@ -61,35 +62,52 @@ class SettingsView(BaseModel):
     """Sources managed in the console."""
     file_sources: list[SourceConfig]
     """Sources from ``nexus.yaml``: shown, not editable here."""
+    shadowed_sources: list[str]
+    """Console sources ignored because ``nexus.yaml`` now uses their names; saving the
+    sources again drops them."""
     assistant: AssistantSetting
     proxy: ProxySetting
     onboarding_done: bool
 
 
-class DemoUpdate(BaseModel):
+class _Update(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class DemoUpdate(_Update):
     enabled: bool
 
 
-class SourcesUpdate(BaseModel):
+class SourcesUpdate(_Update):
     sources: list[SourceConfig] = Field(max_length=50)
 
 
-class AssistantUpdate(BaseModel):
+class AssistantUpdate(_Update):
     provider: Provider
     model: str | None = Field(default=None, max_length=200)
     base_url: str | None = Field(default=None, max_length=500)
     effort: Effort = "high"
     api_key: SecretStr | None = Field(default=None, max_length=500)
-    """A new key; omitted keeps the stored one."""
+    """A new key. Omitted, the stored one is kept as long as provider and server address
+    stay the same; a key is never sent anywhere but where it was entered for."""
     remove_api_key: bool = False
 
 
-class ProxyUpdate(BaseModel):
+class ProxyUpdate(_Update):
     behind_proxy: bool
 
 
-class OnboardingUpdate(BaseModel):
+class OnboardingUpdate(_Update):
     done: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _Changed:
+    preferences: Preferences
+    detail: str
+    """For the audit log; never contains the key."""
+    api_key: str | Literal[False] | None = False
+    """The key to store; None removes it, False leaves it."""
 
 
 def _view(context: AppContext, request: Request) -> SettingsView:
@@ -98,10 +116,12 @@ def _view(context: AppContext, request: Request) -> SettingsView:
         has_key = store.api_key(session) is not None
     pinned = context.pinned
     assistant = preferences.assistant
+    taken = _taken(context)
     return SettingsView(
         demo=DemoSetting(enabled=context.live.demo, pinned=pinned.demo),
-        sources=list(preferences.sources),
+        sources=[s for s in preferences.sources if s.name not in taken],
         file_sources=list(pinned.file_sources),
+        shadowed_sources=[s.name for s in preferences.sources if s.name in taken],
         assistant=AssistantSetting(
             provider=assistant.provider,
             model=assistant.model,
@@ -120,35 +140,37 @@ def _view(context: AppContext, request: Request) -> SettingsView:
     )
 
 
+def _taken(context: AppContext) -> set[str]:
+    return {"demo"} | {s.name for s in context.pinned.file_sources}
+
+
 async def _change(
     context: AppContext,
     user: UserDep,
-    detail: str,
-    change: Callable[[Preferences], Preferences],
+    change: Callable[[Preferences, str | None], _Changed],
     *,
-    api_key: str | Literal[False] | None = False,
     reconfigure: bool = True,
 ) -> None:
-    """Apply ``change`` to the stored settings (and the key: False leaves it), audit it,
-    then rebuild what depends on them."""
+    """Apply ``change`` to the stored settings and key, audit it, then rebuild what
+    depends on them. Changes are serialised, each on the latest stored state."""
 
     def _save() -> None:
-        with transaction(context.session_factory) as session:
+        with store.WRITES, transaction(context.session_factory) as session:
             now = context.clock.now()
             try:
-                updated = change(store.load(session))
+                changed = change(store.load(session), store.api_key(session))
             except ValidationError as exc:
                 raise HTTPException(422, _first_error(exc)) from None
-            store.save(session, updated, now)
-            if api_key is not False:
-                store.set_api_key(session, api_key, now)
+            store.save(session, changed.preferences, now)
+            if changed.api_key is not False:
+                store.set_api_key(session, changed.api_key, now)
             record(
                 session,
                 at=now,
                 actor=user.username,
                 action=AuditAction.SETTINGS_CHANGED,
                 outcome=AuditOutcome.SUCCESS,
-                detail=detail,
+                detail=changed.detail,
             )
 
     await asyncio.to_thread(_save)
@@ -158,7 +180,10 @@ async def _change(
 
 def _first_error(exc: ValidationError) -> str:
     errors = exc.errors()
-    return str(errors[0]["msg"]) if errors else "Invalid settings"
+    if not errors:
+        return "Invalid settings"
+    where = ".".join(str(part) for part in errors[0]["loc"])
+    return f"{errors[0]['msg']} ({where})" if where else str(errors[0]["msg"])
 
 
 def _summary(source: SourceConfig) -> str:
@@ -181,8 +206,10 @@ async def set_demo(
     await _change(
         context,
         user,
-        f"demo {'on' if body.enabled else 'off'}",
-        lambda p: p.model_copy(update={"demo": body.enabled}),
+        lambda p, _: _Changed(
+            p.model_copy(update={"demo": body.enabled}),
+            f"demo {'on' if body.enabled else 'off'}",
+        ),
     )
     return _view(context, request)
 
@@ -193,15 +220,16 @@ async def set_sources(
 ) -> SettingsView:
     """Replace the sources managed in the console. Their first check runs right away;
     follow it under ``/sources``."""
-    taken = {"demo"} | {s.name for s in context.pinned.file_sources}
-    if clash := sorted(taken & {s.name for s in body.sources}):
+    if clash := sorted(_taken(context) & {s.name for s in body.sources}):
         raise HTTPException(422, f"Source names already in use: {', '.join(clash)}")
     detail = "sources: " + (", ".join(_summary(s) for s in body.sources) or "none")
     await _change(
         context,
         user,
-        detail[:500],
-        lambda p: Preferences.model_validate({**p.model_dump(), "sources": body.sources}),
+        lambda p, _: _Changed(
+            Preferences.model_validate({**p.model_dump(), "sources": body.sources}),
+            detail[:500],
+        ),
     )
     return _view(context, request)
 
@@ -210,15 +238,11 @@ async def set_sources(
 async def set_assistant(
     body: AssistantUpdate, context: ContextDep, user: UserDep, request: Request
 ) -> SettingsView:
-    """Choose the AI assistant. The API key is stored but never returned."""
+    """Choose the AI assistant. The API key is stored but never returned, and it is only
+    used for the provider and server address it was entered with."""
     if context.pinned.assistant:
         raise HTTPException(409, "The AI assistant is set by the operator (NEXUS3D_LLM_*)")
     new_key = body.api_key.get_secret_value().strip() if body.api_key else None
-    with context.session_factory() as session:
-        stored = store.api_key(session)
-    key = None if body.remove_api_key else (new_key or stored)
-    if body.provider == "anthropic" and not key:
-        raise HTTPException(422, "Anthropic needs an API key")
     try:
         preference = AssistantPreference(
             provider=body.provider,
@@ -228,17 +252,40 @@ async def set_assistant(
         )
     except ValidationError as exc:
         raise HTTPException(422, _first_error(exc)) from None
-    changes_key = body.remove_api_key or new_key is not None
-    detail = f"assistant: {body.provider}" + (f" {preference.model}" if preference.model else "")
-    if changes_key:
-        detail += ", key removed" if body.remove_api_key else ", new key"
-    await _change(
-        context,
-        user,
-        detail,
-        lambda p: p.model_copy(update={"assistant": preference}),
-        api_key=key if changes_key else False,
-    )
+
+    def change(p: Preferences, stored: str | None) -> _Changed:
+        same_target = (p.assistant.provider, p.assistant.base_url) == (
+            preference.provider,
+            preference.base_url,
+        )
+        if body.remove_api_key and not new_key:
+            key = None
+        elif new_key:
+            key = new_key
+        else:
+            # Moving a stored key to another provider or server would let anyone with a
+            # session send it to an address of their choice.
+            key = stored if same_target else None
+        if preference.provider == "anthropic" and not key:
+            raise HTTPException(
+                422,
+                "Enter the API key: a stored key is only used for the provider and "
+                "address it was entered for"
+                if stored
+                else "Anthropic needs an API key",
+            )
+        detail = f"assistant: {preference.provider}"
+        if preference.model:
+            detail += f" {preference.model}"
+        if key != stored:
+            detail += ", new key" if key else ", key removed"
+        return _Changed(
+            p.model_copy(update={"assistant": preference}),
+            detail,
+            api_key=False if key == stored else key,
+        )
+
+    await _change(context, user, change)
     return _view(context, request)
 
 
@@ -246,15 +293,17 @@ async def set_assistant(
 async def set_proxy(
     body: ProxyUpdate, context: ContextDep, user: UserDep, request: Request
 ) -> SettingsView:
-    """Trust ``X-Forwarded-For``/``-Proto`` from reverse proxies on private networks.
-    Only switch it on when clients reach Nexus3d through such a proxy alone."""
+    """Trust ``X-Forwarded-For``/``-Proto`` from proxies on private networks. Clients
+    on a private network can then choose the address Nexus3d sees for them."""
     if context.pinned.proxy:
         raise HTTPException(409, "Proxy trust is set by the operator (NEXUS3D_FORWARDED_ALLOW_IPS)")
     await _change(
         context,
         user,
-        f"reverse proxy {'trusted' if body.behind_proxy else 'not trusted'}",
-        lambda p: p.model_copy(update={"behind_proxy": body.behind_proxy}),
+        lambda p, _: _Changed(
+            p.model_copy(update={"behind_proxy": body.behind_proxy}),
+            f"reverse proxy {'trusted' if body.behind_proxy else 'not trusted'}",
+        ),
     )
     return _view(context, request)
 
@@ -267,8 +316,10 @@ async def set_onboarding(
     await _change(
         context,
         user,
-        "setup assistant " + ("finished" if body.done else "reopened"),
-        lambda p: p.model_copy(update={"onboarding_done": body.done}),
+        lambda p, _: _Changed(
+            p.model_copy(update={"onboarding_done": body.done}),
+            "setup assistant " + ("finished" if body.done else "reopened"),
+        ),
         reconfigure=False,
     )
     return _view(context, request)

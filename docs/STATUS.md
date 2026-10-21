@@ -168,7 +168,14 @@ _Last updated: 2026-10-21_
 - UI: setup screen without token in the window (with instructions where the token is
   otherwise), five-step assistant (demo, websites with live check, Docker hosts, AI,
   proxy), the same panels under **Settings** in the header.
-- Tests: 263 backend, 47 frontend, 16 end-to-end (assistant adds a website and sees it
+- Independent review found and fixed: a stored API key followed a change of provider
+  or server address, so it could be sent to any host (now bound to both); invalid
+  stored settings stopped the start; simultaneous changes undid each other; a removed
+  connector was closed under a running investigation (false "down" evidence); the
+  websites step clashed with the documented `nexus.yaml` example name; a reused source
+  name kept its old kind; settings changes waited for a running sync; a failed first
+  account blocked setup until restart; unknown fields were accepted.
+- Tests: 272 backend, 47 frontend, 16 end-to-end (assistant adds a website and sees it
   checked).
 
 ## Open (maintainer)

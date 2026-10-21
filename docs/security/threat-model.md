@@ -52,7 +52,7 @@ browser ──(session cookie, CSRF)── Nexus3d API ──(GET only)── pr
 | T8 | Data sent to an AI provider without consent | Provider `none` by default; disclosure of receiver and data before each run; per-run opt-out; fixed base URL for Anthropic | `test_assist`, `test_llm_adapters` |
 | T9 | Tampering with the audit trail through the UI or API | Append-only from the application's view: the API only lists entries (`GET /audit`) | API review (OpenAPI document) |
 | T10 | Compromised container gains host access | Non-root user, read-only root filesystem, no capabilities, `no-new-privileges`; no Docker socket in the Nexus3d container | `docker-compose.yml` review |
-| T11 | Console settings widen what Nexus3d reads or leak the provider key | Sources declared in the console pass the same validation as `nexus.yaml` (http(s), no credentials, Docker only through a proxy); operator settings win; settings routes need a session and CSRF token and are audited; the API key is write-only | `test_console_settings` |
+| T11 | Console settings widen what Nexus3d reads or leak the provider key | Sources declared in the console pass the same validation as `nexus.yaml` (http(s), no credentials, Docker only through a proxy); operator settings win; settings routes need a session and CSRF token and are audited; the API key is write-only and bound to the provider and address it was entered for | `test_console_settings` |
 
 ## Residual risks (accepted for v0.1)
 
@@ -75,5 +75,6 @@ browser ──(session cookie, CSRF)── Nexus3d API ──(GET only)── pr
   (ADR 0015).
 - The AI provider key set in the console is stored unencrypted in the database
   volume.
-- With reverse-proxy trust switched on, a client that reaches Nexus3d from a private
-  network without the proxy can choose its own address for sign-in throttling.
+- With reverse-proxy trust switched on, a client on a private network (directly or
+  through the proxy) can choose the address Nexus3d sees for it, and evade sign-in
+  throttling per address; the per-username limit remains.

@@ -9,6 +9,7 @@ simulated faults.
 
 import asyncio
 import logging
+from collections.abc import Coroutine
 
 from nexus3d.api.context import LiveState, Pinned
 from nexus3d.assistant import assistant_pinned, build_assistant
@@ -31,6 +32,10 @@ from nexus3d.sources import (
 )
 
 log = logging.getLogger(__name__)
+
+DRAIN_SECONDS = 360.0
+"""How long a removed connector stays open for calls already in flight: longer than an
+investigation can run (90 s rule-based plus 240 s assistant stage)."""
 
 
 def pinned(settings: Settings) -> Pinned:
@@ -66,7 +71,8 @@ class Wiring:
         self._built: dict[str, tuple[str, ConfiguredSource]] = {}
         """Source name -> (configuration fingerprint, source)."""
         self._lock = asyncio.Lock()
-        self._refreshes: set[asyncio.Task[bool]] = set()
+        self._tasks: set[asyncio.Task[object]] = set()
+        self._draining: list[ConfiguredSource] = []
 
     def _load(self) -> tuple[store.Preferences, str | None]:
         with self._factory() as session:
@@ -110,7 +116,7 @@ class Wiring:
             dropped = [s for _, s in self._built.values() if id(s) not in kept]
             self._built = built
 
-            await self._runtime.replace_sources(sources)
+            self._runtime.replace_sources(sources)
             self._live.capabilities = {s.name: s.connector.capabilities for s in sources}
             self._live.simulation = build_simulation(self._settings, self._runtime)
             self._live.demo = demo
@@ -120,16 +126,26 @@ class Wiring:
                 or build_assistant(self._settings, preferences.assistant, api_key)
             )
             for source in dropped:
-                await source.connector.close()
+                # A running investigation may still be reading through it.
+                self._draining.append(source)
+                self._spawn(self._close_later(source))
             await asyncio.to_thread(retire_unconfigured, sources, self._factory, self._clock)
         if refresh:
-            task = asyncio.create_task(self._runtime.refresh())
-            self._refreshes.add(task)
-            task.add_done_callback(self._refreshes.discard)
+            self._spawn(self._runtime.refresh())
+
+    def _spawn(self, work: Coroutine[object, object, object]) -> None:
+        task = asyncio.create_task(work)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def _close_later(self, source: ConfiguredSource) -> None:
+        await asyncio.sleep(DRAIN_SECONDS)
+        self._draining.remove(source)
+        await source.connector.close()
 
     async def close(self) -> None:
-        for task in self._refreshes:
+        for task in self._tasks:
             task.cancel()
-        await asyncio.gather(*self._refreshes, return_exceptions=True)
-        for _, source in self._built.values():
+        await asyncio.gather(*self._tasks, return_exceptions=True)
+        for source in [*self._draining, *(s for _, s in self._built.values())]:
             await source.connector.close()
