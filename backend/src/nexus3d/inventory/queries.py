@@ -34,7 +34,10 @@ class Page[T]:
 def list_sources(
     session: Session, capabilities: dict[str, frozenset[Capability]]
 ) -> list[SourceView]:
-    rows = session.scalars(select(SourceRow).order_by(SourceRow.name))
+    """The configured sources (keys of ``capabilities``); removed ones are left out."""
+    rows = session.scalars(
+        select(SourceRow).where(SourceRow.name.in_(capabilities)).order_by(SourceRow.name)
+    )
     return [
         SourceView(
             id=row.id,

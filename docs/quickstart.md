@@ -2,25 +2,35 @@
 
 Nexus3d runs as one container. You need Docker with Compose v2.24 or later.
 
-## 1. Start the demo
+## 1. Start and set up
 
 ```sh
 git clone <your fork or the release> nexus3d && cd nexus3d
 docker compose up -d --build
-docker compose logs nexus3d | grep "setup token"
 ```
 
-Open <http://127.0.0.1:8000>, enter the setup token from the log and create the
-first account. The demo shows a fictional self-hoster (two VPS and a home server);
-**Simulate** in the header starts controlled failures, **Investigate** explains them.
+Open <http://127.0.0.1:8000> within 15 minutes and create the first account. A setup
+assistant follows: demo on or off, the websites to check, Docker hosts, the AI
+assistant and whether a reverse proxy is in front. Each step can be skipped and
+changed later under **Settings** (ADR 0015).
+
+Later than 15 minutes, setup needs the one-time token from the log
+(`docker compose logs nexus3d | grep "setup token"`). If Nexus3d is reachable by
+others before you open it, preset `NEXUS3D_SETUP_TOKEN` in `.env`: then only the
+token works.
+
+The demo shows a fictional self-hoster (two VPS and a home server); **Simulate** in
+the header starts controlled failures, **Investigate** explains them.
 
 The port is bound to `127.0.0.1` only. For access from other machines, put a reverse
-proxy with TLS in front and set `NEXUS3D_COOKIE_SECURE=true` (and, if it rewrites the
-`Host` header, `NEXUS3D_ALLOWED_ORIGINS`) in `.env`.
+proxy with TLS in front (and, if it rewrites the `Host` header, set
+`NEXUS3D_ALLOWED_ORIGINS` in `.env`).
 
 ## 2. Watch your own endpoints
 
-Edit `config/nexus.yaml` (mounted read-only into the container):
+Add them in the setup assistant or under **Settings → Websites**. Operators who
+prefer a file use `config/nexus.yaml` (mounted read-only into the container); its
+sources are shown in the console but can only be changed in the file:
 
 ```yaml
 sources:
@@ -59,18 +69,16 @@ write are refused. Nexus3d never gets the Docker socket itself (access to it equ
 root on the host) and never reads environment variables. A Docker host elsewhere
 needs its own proxy with the same allowlist, reachable only from Nexus3d.
 
-## 4. Turn off the demo, configure the AI assistant
+## 4. Demo and AI assistant
 
-In `.env` next to `docker-compose.yml` (see `.env.example`):
+Both are in the setup assistant and under **Settings**. What is sent to an AI
+provider is shown before each investigation (ADR 0012); its API key is stored on the
+server and never shown again.
 
-```sh
-NEXUS3D_DEMO=false
-# optional, see ADR 0012: what is sent where is shown before each investigation
-NEXUS3D_LLM_PROVIDER=anthropic
-NEXUS3D_LLM_API_KEY=...
-```
-
-Then `docker compose up -d` again. Data lives in the `nexus3d-data` volume.
+The same settings can also be fixed through `.env` (see `.env.example`), e.g.
+`NEXUS3D_DEMO=false` or `NEXUS3D_LLM_PROVIDER=anthropic` with `NEXUS3D_LLM_API_KEY`.
+The console then shows them as set by the server. Data lives in the `nexus3d-data`
+volume.
 
 ## Other Docker platforms
 
@@ -81,18 +89,19 @@ that builds a Dockerfile from Git (a PaaS, Portainer, plain Docker) runs it:
 |---|---|
 | Build | `Dockerfile` in the repository root |
 | Port | `8000`, plain HTTP; let the platform's proxy terminate TLS |
-| Volume | `/data`: accounts, inventory, audit log. Without it, a redeploy loses them |
-| `NEXUS3D_COOKIE_SECURE` | `true` when served over HTTPS |
-| `NEXUS3D_FORWARDED_ALLOW_IPS` | the proxy's address, or `*` if nothing but the proxy can reach the container (see `.env.example`) |
-| `NEXUS3D_CONFIG` | path of a mounted `nexus.yaml`, e.g. `/etc/nexus3d/nexus.yaml` |
-| `NEXUS3D_DEMO` | `false` hides the demo |
+| Volume | `/data`: accounts, settings, inventory, audit log. Without it, a redeploy loses them |
 
-The setup token is in the container log. With plain Docker:
+Nothing else is required: open the address and the setup assistant takes over,
+including the question whether a reverse proxy is in front. Optional, for operators
+who want to fix settings outside the console: `NEXUS3D_SETUP_TOKEN`,
+`NEXUS3D_FORWARDED_ALLOW_IPS`, `NEXUS3D_CONFIG` (a mounted `nexus.yaml`),
+`NEXUS3D_DEMO`, `NEXUS3D_LLM_*` (see `.env.example`).
+
+With plain Docker:
 
 ```sh
 docker build -t nexus3d .
 docker run -d --name nexus3d -p 127.0.0.1:8000:8000 -v nexus3d-data:/data \
-  -v "$PWD/config:/etc/nexus3d:ro" -e NEXUS3D_CONFIG=/etc/nexus3d/nexus.yaml \
   --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
   nexus3d
 ```

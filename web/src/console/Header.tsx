@@ -1,7 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 
 import { api } from "../api/client";
 import { useSources } from "../api/queries";
+import { SettingsDialog } from "../settings/SettingsDialog";
 import { SimulationMenu } from "./Simulation";
 import { timeAgo } from "../ui/time";
 
@@ -50,8 +52,25 @@ function SourcesStatus() {
 function UserMenu() {
   const client = useQueryClient();
   const session = client.getQueryData<{ username?: string | null }>(["session"]);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   return (
     <div className="flex items-center gap-2 border-l border-line pl-4">
+      <button
+        type="button"
+        onClick={() => {
+          setSettingsOpen(true);
+        }}
+        className="mono-label rounded-md border border-line px-2 py-1 text-muted hover:border-line-strong hover:text-fg"
+      >
+        Settings
+      </button>
+      {settingsOpen ? (
+        <SettingsDialog
+          onClose={() => {
+            setSettingsOpen(false);
+          }}
+        />
+      ) : null}
       <span className="mono-label normal-case text-muted">{session?.username}</span>
       <button
         type="button"

@@ -113,6 +113,10 @@ class DiagnosisService:
     def assistant(self) -> LLMProvider | None:
         return self._assistant
 
+    def set_assistant(self, assistant: LLMProvider | None) -> None:
+        """Use another provider for new runs; running ones keep theirs."""
+        self._assistant = assistant
+
     def recover(self) -> int:
         """Runs left active by a previous process can never finish: mark them failed."""
         with transaction(self._factory) as session:

@@ -118,9 +118,9 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "Audit and auth stay independent of infrastructure"
+name = "Audit, auth and console settings stay independent of infrastructure"
 type = "forbidden"
-source_modules = ["nexus3d.audit", "nexus3d.auth"]
+source_modules = ["nexus3d.audit", "nexus3d.auth", "nexus3d.preferences"]
 forbidden_modules = [
     "nexus3d.api", "nexus3d.connectors", "nexus3d.diagnosis", "nexus3d.sources", "nexus3d.tools",
 ]

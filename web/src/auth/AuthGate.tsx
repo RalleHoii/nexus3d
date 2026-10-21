@@ -36,7 +36,7 @@ function errorText(error: unknown, action: "login" | "setup"): string {
     if (error.status === 401) return "Wrong username or password.";
     if (error.status === 403) {
       return action === "setup"
-        ? "The setup token is wrong or setup is no longer available."
+        ? "The setup token is wrong, or setup is closed: reload the page."
         : "The server refused the request (origin not allowed).";
     }
     if (error.status === 422) return "Check the fields: the password needs at least 12 characters.";
@@ -85,19 +85,39 @@ function Login() {
   );
 }
 
-function Setup() {
+function Setup({ tokenRequired, openSeconds }: { tokenRequired: boolean; openSeconds: number }) {
   const [token, setToken] = useState("");
   const [username, setUsername] = useState("admin");
   const [password, setPassword] = useState("");
-  const { submit, error, busy } = useSubmit("setup", () => api.setup(token, username, password));
+  const { submit, error, busy } = useSubmit("setup", () =>
+    api.setup(tokenRequired ? token : null, username, password),
+  );
+  const minutes = Math.max(1, Math.ceil(openSeconds / 60));
   return (
-    <Shell title="Create the first account">
+    <Shell title="Welcome to Nexus3d">
       <p className="mt-3 text-sm text-muted">
-        Nexus3d printed a one-time setup token to its log when it started. Only someone with
-        access to the server can read it.
+        Create the administrator account. Next, a short setup assistant helps you choose what
+        to watch.
       </p>
+      {tokenRequired ? (
+        <div className="mt-4 rounded-md border border-line bg-bg p-3 text-sm text-muted">
+          <p className="text-fg">This installation needs its setup token.</p>
+          <p className="mt-1">
+            Nexus3d printed it to its log at start-up, in a line with <code>setup token</code>.
+            Open the log of the container, e.g. under <em>Logs</em> in your hosting panel or with{" "}
+            <code>docker compose logs nexus3d</code>.
+          </p>
+        </div>
+      ) : (
+        <p className="mt-4 rounded-md border border-line bg-bg p-3 text-sm text-muted">
+          Setup is open for about {minutes} more {minutes === 1 ? "minute" : "minutes"}. After
+          that, it needs the setup token from the server log.
+        </p>
+      )}
       <form onSubmit={submit} className="mt-6 space-y-4">
-        <Field label="Setup token" autoComplete="off" value={token} onChange={(e) => { setToken(e.target.value); }} />
+        {tokenRequired && (
+          <Field label="Setup token" autoComplete="off" value={token} onChange={(e) => { setToken(e.target.value); }} />
+        )}
         <Field label="Username" autoComplete="username" value={username} onChange={(e) => { setUsername(e.target.value); }} />
         <Field label="Password (at least 12 characters)" type="password" autoComplete="new-password" minLength={12} value={password} onChange={(e) => { setPassword(e.target.value); }} />
         {error && <p role="alert" className="text-sm text-down">{error}</p>}
@@ -126,7 +146,11 @@ export function AuthGate({ children }: { children: ReactNode }) {
   if (!data) return null;
   if (!data.authenticated) {
     setCsrfToken(null);
-    return data.setup_required ? <Setup /> : <Login />;
+    return data.setup_required ? (
+      <Setup tokenRequired={data.setup_token_required} openSeconds={data.setup_open_seconds} />
+    ) : (
+      <Login />
+    );
   }
   setCsrfToken(data.csrf_token ?? null);
   return <>{children}</>;

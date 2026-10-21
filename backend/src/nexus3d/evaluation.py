@@ -209,7 +209,7 @@ async def evaluate_fault(fault: ScenarioFault, provider: LLMProvider | None) -> 
             runtime = Runtime(sources, factory, clock, Broadcaster())
             await runtime.refresh()
             await runtime.refresh(change=lambda: mock.activate(fault.name))
-            registry = ToolRegistry(ToolEnv(factory, ConnectorGateway(sources), clock))
+            registry = ToolRegistry(ToolEnv(factory, ConnectorGateway(lambda: sources), clock))
             for tool in BUILTIN_TOOLS:
                 registry.register(tool)
             service = DiagnosisService(factory, clock, registry, assistant=provider)

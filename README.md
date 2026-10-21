@@ -24,12 +24,12 @@ incidents with a **strictly read-only**, evidence-based diagnosis workflow.
 ## Quickstart
 
 ```sh
-docker compose up -d --build
-docker compose logs nexus3d | grep "setup token"   # then open http://127.0.0.1:8000
+docker compose up -d --build   # then open http://127.0.0.1:8000
 ```
 
-The demo scenario is on by default. To watch your own endpoints and Docker hosts, see
-[docs/quickstart.md](docs/quickstart.md).
+Create the first account; a setup assistant then asks what to watch (websites,
+Docker hosts), whether to keep the demo and which AI assistant to use, if any. Details
+and other platforms: [docs/quickstart.md](docs/quickstart.md).
 
 ## Development
 
@@ -42,9 +42,10 @@ make dev     # backend on http://127.0.0.1:8000, frontend on http://127.0.0.1:51
 make check   # all linters, type checks and tests
 ```
 
-On first start the backend logs a one-time setup token; open the console and
-use it to create the first account. Serving Nexus3d over HTTPS behind a reverse
-proxy? Set `NEXUS3D_COOKIE_SECURE=true` (see [`.env.example`](.env.example)).
+On first start, open the console within 15 minutes to create the first account;
+later, use the one-time setup token from the backend log. Settings made in the
+console can also be fixed through environment variables (see
+[`.env.example`](.env.example)).
 
 ### AI assistant (optional)
 

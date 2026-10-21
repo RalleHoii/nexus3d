@@ -36,7 +36,7 @@ class RelationPage(BaseModel):
 
 @router.get("/sources", operation_id="listSources")
 def list_sources(session: SessionDep, context: ContextDep) -> list[SourceView]:
-    return queries.list_sources(session, context.capabilities)
+    return queries.list_sources(session, context.live.capabilities)
 
 
 @router.get("/resources", operation_id="listResources")

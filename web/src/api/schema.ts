@@ -86,7 +86,8 @@ export interface paths {
         put?: never;
         /**
          * Complete Setup
-         * @description Create the first account with the one-time setup token from the server log.
+         * @description Create the first account: with the one-time setup token from the server log, or
+         *     without it shortly after the first start (``setup_open_seconds``).
          */
         post: operations["completeSetup"];
         delete?: never;
@@ -318,6 +319,122 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Settings */
+        get: operations["getSettings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/assistant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Assistant
+         * @description Choose the AI assistant. The API key is stored but never returned.
+         */
+        put: operations["setAssistant"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/demo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Demo */
+        put: operations["setDemo"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/onboarding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Onboarding
+         * @description Mark the setup assistant as finished (or show it again).
+         */
+        put: operations["setOnboarding"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/proxy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Proxy
+         * @description Trust ``X-Forwarded-For``/``-Proto`` from reverse proxies on private networks.
+         *     Only switch it on when clients reach Nexus3d through such a proxy alone.
+         */
+        put: operations["setProxy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Sources
+         * @description Replace the sources managed in the console. Their first check runs right away;
+         *     follow it under ``/sources``.
+         */
+        put: operations["setSources"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/simulation": {
         parameters: {
             query?: never;
@@ -433,6 +550,54 @@ export interface components {
             /** Sends */
             sends: string[];
         };
+        /** AssistantSetting */
+        AssistantSetting: {
+            /** Active */
+            active: boolean;
+            /** Api Key Set */
+            api_key_set: boolean;
+            /** Base Url */
+            base_url: string | null;
+            /**
+             * Effort
+             * @enum {string}
+             */
+            effort: "low" | "medium" | "high" | "xhigh" | "max";
+            /** Model */
+            model: string | null;
+            /** Pinned */
+            pinned: boolean;
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "none" | "anthropic" | "openai-compatible";
+        };
+        /** AssistantUpdate */
+        AssistantUpdate: {
+            /** Api Key */
+            api_key?: string | null;
+            /** Base Url */
+            base_url?: string | null;
+            /**
+             * Effort
+             * @default high
+             * @enum {string}
+             */
+            effort: "low" | "medium" | "high" | "xhigh" | "max";
+            /** Model */
+            model?: string | null;
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "none" | "anthropic" | "openai-compatible";
+            /**
+             * Remove Api Key
+             * @default false
+             */
+            remove_api_key: boolean;
+        };
         /** AssistantView */
         AssistantView: {
             /** Failure */
@@ -454,7 +619,7 @@ export interface components {
          * AuditAction
          * @enum {string}
          */
-        AuditAction: "setup_completed" | "login" | "logout" | "simulation_changed" | "diagnosis_started" | "diagnosis_finished" | "diagnosis_cancelled" | "tool_call";
+        AuditAction: "setup_completed" | "login" | "logout" | "simulation_changed" | "diagnosis_started" | "diagnosis_finished" | "diagnosis_cancelled" | "tool_call" | "settings_changed";
         /** AuditEventView */
         AuditEventView: {
             action: components["schemas"]["AuditAction"];
@@ -532,6 +697,43 @@ export interface components {
          * @enum {string}
          */
         Confidence: "low" | "medium" | "high";
+        /** DemoSetting */
+        DemoSetting: {
+            /** Enabled */
+            enabled: boolean;
+            /** Pinned */
+            pinned: boolean;
+        };
+        /** DemoUpdate */
+        DemoUpdate: {
+            /** Enabled */
+            enabled: boolean;
+        };
+        /** DockerSourceConfig */
+        DockerSourceConfig: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "docker";
+            /** Name */
+            name: string;
+            /** Url */
+            url: string;
+            /** Zone */
+            zone?: string | null;
+        };
+        /** EndpointConfig */
+        EndpointConfig: {
+            /** Expect Status */
+            expect_status?: number[];
+            /** Name */
+            name: string;
+            /** Url */
+            url: string;
+            /** Zone */
+            zone?: string | null;
+        };
         /**
          * EventKind
          * @enum {string}
@@ -752,6 +954,25 @@ export interface components {
          * @enum {string}
          */
         MemberRole: "suspected_origin" | "affected";
+        /** OnboardingUpdate */
+        OnboardingUpdate: {
+            /** Done */
+            done: boolean;
+        };
+        /** ProbeSourceConfig */
+        ProbeSourceConfig: {
+            /** Endpoints */
+            endpoints: components["schemas"]["EndpointConfig"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "probe";
+            /** Name */
+            name: string;
+            /** Zone */
+            zone?: string | null;
+        };
         /** Problem */
         Problem: {
             /** Detail */
@@ -769,6 +990,20 @@ export interface components {
              * @default about:blank
              */
             type: string;
+        };
+        /** ProxySetting */
+        ProxySetting: {
+            /** Behind Proxy */
+            behind_proxy: boolean;
+            /** Detected */
+            detected: boolean;
+            /** Pinned */
+            pinned: boolean;
+        };
+        /** ProxyUpdate */
+        ProxyUpdate: {
+            /** Behind Proxy */
+            behind_proxy: boolean;
         };
         /**
          * RelationOrigin
@@ -1044,12 +1279,36 @@ export interface components {
              */
             csrf_token?: string | null;
             /**
+             * Setup Open Seconds
+             * @description Seconds left to create the first account without a token.
+             * @default 0
+             */
+            setup_open_seconds: number;
+            /**
              * Setup Required
              * @description No account exists yet; use /auth/setup.
              */
             setup_required: boolean;
+            /**
+             * Setup Token Required
+             * @description Setup needs the token from the server log.
+             * @default true
+             */
+            setup_token_required: boolean;
             /** Username */
             username?: string | null;
+        };
+        /** SettingsView */
+        SettingsView: {
+            assistant: components["schemas"]["AssistantSetting"];
+            demo: components["schemas"]["DemoSetting"];
+            /** File Sources */
+            file_sources: (components["schemas"]["ProbeSourceConfig"] | components["schemas"]["DockerSourceConfig"])[];
+            /** Onboarding Done */
+            onboarding_done: boolean;
+            proxy: components["schemas"]["ProxySetting"];
+            /** Sources */
+            sources: (components["schemas"]["ProbeSourceConfig"] | components["schemas"]["DockerSourceConfig"])[];
         };
         /** SetupRequest */
         SetupRequest: {
@@ -1057,9 +1316,9 @@ export interface components {
             password: string;
             /**
              * Token
-             * @description Setup token from the server log.
+             * @description Setup token from the server log; not needed while setup is open.
              */
-            token: string;
+            token?: string | null;
             /** Username */
             username: string;
         };
@@ -1116,6 +1375,11 @@ export interface components {
             last_sync_error: components["schemas"]["SyncErrorCode"] | null;
             /** Name */
             name: string;
+        };
+        /** SourcesUpdate */
+        SourcesUpdate: {
+            /** Sources */
+            sources: (components["schemas"]["ProbeSourceConfig"] | components["schemas"]["DockerSourceConfig"])[];
         };
         /** StartRequest */
         StartRequest: {
@@ -2106,6 +2370,386 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    getSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsView"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    setAssistant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssistantUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsView"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    setDemo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DemoUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsView"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    setOnboarding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnboardingUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsView"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    setProxy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProxyUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsView"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    setSources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SourcesUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsView"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

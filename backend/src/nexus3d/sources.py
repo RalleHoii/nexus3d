@@ -54,20 +54,31 @@ class ConfiguredSource:
     connector: Connector
 
 
+def demo_source(settings: Settings, clock: Clock) -> ConfiguredSource:
+    scenario = load_scenario(settings.demo_scenario)
+    return ConfiguredSource(name="demo", connector=MockConnector(scenario, clock))
+
+
+def file_sources(settings: Settings) -> list[SourceConfig]:
+    """Sources declared in ``nexus.yaml`` (``NEXUS3D_CONFIG``)."""
+    return [] if settings.config is None else list(load_config(settings.config).sources)
+
+
+def source_ttl(settings: Settings) -> int:
+    # Fresh observations every sync; a few missed syncs count as stale.
+    return max(60, settings.sync_interval_seconds * 4)
+
+
 def build_sources(settings: Settings, clock: Clock) -> list[ConfiguredSource]:
-    sources: list[ConfiguredSource] = []
-    if settings.demo:
-        scenario = load_scenario(settings.demo_scenario)
-        sources.append(ConfiguredSource(name="demo", connector=MockConnector(scenario, clock)))
-    if settings.config is not None:
-        # Fresh observations every sync; a few missed syncs count as stale.
-        ttl = max(60, settings.sync_interval_seconds * 4)
-        for source in load_config(settings.config).sources:
-            sources.append(ConfiguredSource(source.name, _connector(source, clock, ttl)))
+    """The sources of the environment and ``nexus.yaml`` alone (no console settings)."""
+    sources = [demo_source(settings, clock)] if settings.demo else []
+    ttl = source_ttl(settings)
+    for source in file_sources(settings):
+        sources.append(ConfiguredSource(source.name, build_connector(source, clock, ttl)))
     return sources
 
 
-def _connector(source: SourceConfig, clock: Clock, ttl: int) -> Connector:
+def build_connector(source: SourceConfig, clock: Clock, ttl: int) -> Connector:
     if isinstance(source, ProbeSourceConfig):
         endpoints = [
             ProbeEndpoint(
@@ -256,6 +267,11 @@ class Runtime:
             )
             return event_views(session, list(rows))
 
+    async def replace_sources(self, sources: list[ConfiguredSource]) -> None:
+        """Swap the sources between two refreshes."""
+        async with self._lock:
+            self.sources = sources
+
     async def run_forever(self, interval: float) -> None:
         while True:
             await asyncio.sleep(interval)
@@ -318,16 +334,24 @@ class MockSimulation:
 class ConnectorGateway:
     """SourceGateway for the diagnosis tools: read-only views onto the connectors."""
 
-    def __init__(self, sources: list[ConfiguredSource]) -> None:
-        self._connectors = {s.name: s.connector for s in sources}
+    def __init__(self, sources: Callable[[], list[ConfiguredSource]]) -> None:
+        self._sources = sources
+        """The current sources; they change when the console settings do."""
+
+    def _connector(self, source_name: str) -> Connector:
+        for source in self._sources():
+            if source.name == source_name:
+                return source.connector
+        raise KeyError(source_name)
 
     def capabilities(self, source_name: str) -> frozenset[Capability]:
-        connector = self._connectors.get(source_name)
-        return connector.capabilities if connector else frozenset()
+        try:
+            return self._connector(source_name).capabilities
+        except KeyError:
+            return frozenset()
 
     async def live_status(self, source_name: str, external_id: str) -> list[LiveSignal]:
-        connector = self._connectors[source_name]
-        observations = await connector.get_status_of(external_id)
+        observations = await self._connector(source_name).get_status_of(external_id)
         return [
             LiveSignal(
                 signal=o.signal,
@@ -344,7 +368,7 @@ class ConnectorGateway:
     async def logs(
         self, source_name: str, external_id: str, since: datetime, limit: int
     ) -> list[LogLine]:
-        entries = await self._connectors[source_name].query_logs(external_id, since, limit)
+        entries = await self._connector(source_name).query_logs(external_id, since, limit)
         return [
             LogLine(at=e.at, level=e.level, message=e.message, simulated=e.simulated)
             for e in entries

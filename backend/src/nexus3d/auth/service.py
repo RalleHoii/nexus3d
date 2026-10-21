@@ -6,6 +6,7 @@ import secrets
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -111,21 +112,48 @@ def tokens_match(a: str, b: str) -> bool:
     return hmac.compare_digest(a.encode(), b.encode())
 
 
-class SetupToken:
-    """One-time token for creating the first account. It is printed to the server
-    log at start-up (or preset via configuration), so only someone with access to
-    the server can claim a fresh installation."""
+SETUP_WINDOW_SECONDS = 15 * 60
 
-    def __init__(self, preset: str | None = None) -> None:
+
+class SetupToken:
+    """Guards the creation of the first account (ADR 0015).
+
+    For ``window_seconds`` after start-up the first visitor may create it without a
+    token, like the setup screens of other self-hosted apps. After that, and always
+    when the operator presets a token, only the one-time token works: it is printed to
+    the server log, so only someone with access to the server can read it.
+    """
+
+    def __init__(
+        self,
+        preset: str | None = None,
+        *,
+        window_seconds: float = SETUP_WINDOW_SECONDS,
+        monotonic: Callable[[], float] = time.monotonic,
+    ) -> None:
         self.value: str | None = preset or secrets.token_urlsafe(24)
+        self._monotonic = monotonic
+        self._open_until = None if preset else monotonic() + window_seconds
         self._lock = threading.Lock()
 
-    def consume(self, candidate: str) -> bool:
+    def open_seconds(self) -> int:
+        """Seconds the setup stays open without a token; 0 when a token is required."""
+        if self.value is None or self._open_until is None:
+            return 0
+        return max(0, int(self._open_until - self._monotonic()))
+
+    def consume(self, candidate: str | None) -> bool:
+        """Claim the setup, once: with the token, or without one while the window is open."""
         with self._lock:
-            if self.value is None or not tokens_match(self.value, candidate):
+            if self.value is None:
                 return False
-            self.value = None
-            return True
+            if candidate is not None and tokens_match(self.value, candidate):
+                self.value = None
+                return True
+            if candidate is None and self.open_seconds() > 0:
+                self.value = None
+                return True
+            return False
 
 
 class LoginThrottle:

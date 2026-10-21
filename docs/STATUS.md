@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-10-20_
+_Last updated: 2026-10-21_
 
 ## Done
 
@@ -152,6 +152,24 @@ _Last updated: 2026-10-20_
   method tricks, request smuggling and absolute-form URIs did not get through.
 - Tests: 236 backend (3 skipped: Docker integration outside CI, real-model recordings),
   42 frontend, 15 end-to-end; Docker integration and compose smoke run locally.
+
+### Setup assistant and console settings (ADR 0015, after M6)
+
+- Requested by the maintainer: set up like other self-hosted apps, without editing
+  variables. Decisions: settings stored in the app, API key write-only, first visitor
+  may create the account within 15 minutes of start-up.
+- Settings in the database (`app_settings`, migration 0008): demo, sources (same
+  validation as `nexus.yaml`), AI assistant, reverse-proxy trust, setup done. Operator
+  settings (environment, `nexus.yaml`) win and are shown as fixed.
+- Sources and the assistant are rebuilt without a restart (`wiring.py`); unchanged
+  connectors are kept; removed sources are retired and no longer listed.
+- Session cookie Secure automatically over HTTPS; forwarded addresses trusted from
+  private networks once the console says a proxy is in front.
+- UI: setup screen without token in the window (with instructions where the token is
+  otherwise), five-step assistant (demo, websites with live check, Docker hosts, AI,
+  proxy), the same panels under **Settings** in the header.
+- Tests: 263 backend, 47 frontend, 16 end-to-end (assistant adds a website and sees it
+  checked).
 
 ## Open (maintainer)
 

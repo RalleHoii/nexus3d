@@ -25,13 +25,30 @@ export type Evidence = Schemas["EvidenceView"];
 export type Report = Schemas["Report"];
 export type TargetKind = Schemas["TargetKind"];
 export type AssistantInfo = Schemas["AssistantInfo"];
+export type ConsoleSettings = Schemas["SettingsView"];
+export type ProbeSource = Schemas["ProbeSourceConfig"];
+export type DockerSource = Schemas["DockerSourceConfig"];
+export type SourceConfig = ProbeSource | DockerSource;
+export type AssistantUpdate = Schemas["AssistantUpdate"];
 
 export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** The server's explanation (problem+json), shown as plain text. */
+    readonly detail: string | null = null,
   ) {
     super(message);
+  }
+}
+
+async function problemDetail(response: Response): Promise<string | null> {
+  if (!response.headers.get("content-type")?.includes("problem+json")) return null;
+  try {
+    const body = (await response.json()) as { detail?: string; errors?: { msg?: string }[] };
+    return body.errors?.[0]?.msg ?? body.detail ?? null;
+  } catch {
+    return null;
   }
 }
 
@@ -61,6 +78,7 @@ async function request<T>(
     throw new ApiError(
       response.status,
       `${method} ${path} failed: HTTP ${String(response.status)}`,
+      await problemDetail(response),
     );
   }
   return (await response.json()) as T;
@@ -100,8 +118,13 @@ export const api = {
   session: (signal?: AbortSignal) => getJson<SessionInfo>("/api/v1/auth/session", signal),
   login: (username: string, password: string) =>
     request<SessionInfo>("POST", "/api/v1/auth/login", undefined, { username, password }),
-  setup: (token: string, username: string, password: string) =>
-    request<SessionInfo>("POST", "/api/v1/auth/setup", undefined, { token, username, password }),
+  /** `token` null: create the first account while setup is open without one. */
+  setup: (token: string | null, username: string, password: string) =>
+    request<SessionInfo>("POST", "/api/v1/auth/setup", undefined, {
+      ...(token ? { token } : {}),
+      username,
+      password,
+    }),
   logout: () => request<SessionInfo>("POST", "/api/v1/auth/logout"),
   startDiagnosis: (targetKind: TargetKind, targetId: string, useAssistant: boolean) =>
     request<Run>("POST", "/api/v1/diagnoses", undefined, {
@@ -117,6 +140,19 @@ export const api = {
     getJson<Run[]>(`/api/v1/diagnoses?limit=5&target_id=${encodeURIComponent(targetId)}`, signal),
   cancelDiagnosis: (id: string) =>
     request<Run>("POST", `/api/v1/diagnoses/${encodeURIComponent(id)}/cancel`),
+  settings: (signal?: AbortSignal) => getJson<ConsoleSettings>("/api/v1/settings", signal),
+  setDemo: (enabled: boolean) =>
+    request<ConsoleSettings>("PUT", "/api/v1/settings/demo", undefined, { enabled }),
+  setSources: (sources: SourceConfig[]) =>
+    request<ConsoleSettings>("PUT", "/api/v1/settings/sources", undefined, { sources }),
+  setAssistant: (update: AssistantUpdate) =>
+    request<ConsoleSettings>("PUT", "/api/v1/settings/assistant", undefined, update),
+  setProxy: (behindProxy: boolean) =>
+    request<ConsoleSettings>("PUT", "/api/v1/settings/proxy", undefined, {
+      behind_proxy: behindProxy,
+    }),
+  setOnboarding: (done: boolean) =>
+    request<ConsoleSettings>("PUT", "/api/v1/settings/onboarding", undefined, { done }),
   audit: (cursor: string | null, signal?: AbortSignal) =>
     getJson<AuditPage>(
       `/api/v1/audit?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,

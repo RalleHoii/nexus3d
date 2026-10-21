@@ -44,7 +44,7 @@ def registry(
 ) -> Iterator[ToolRegistry]:
     sources = [ConfiguredSource("demo", mock)]
     asyncio.run(Runtime(sources, session_factory, clock, Broadcaster()).refresh())
-    reg = ToolRegistry(ToolEnv(session_factory, ConnectorGateway(sources), clock))
+    reg = ToolRegistry(ToolEnv(session_factory, ConnectorGateway(lambda: sources), clock))
     for tool in BUILTIN_TOOLS:
         reg.register(tool)
     yield reg
@@ -274,8 +274,7 @@ def test_unsupported_capability_fails_cleanly(
         def capabilities(self, source_name: str) -> frozenset[typing.Any]:
             return super().capabilities(source_name) - {"query_logs"}
 
-    gateway = NoLogs([])
-    gateway._connectors = registry._env.gateway._connectors  # type: ignore[attr-defined]
+    gateway = NoLogs(registry._env.gateway._sources)  # type: ignore[attr-defined]
     reg = ToolRegistry(ToolEnv(session_factory, gateway, clock))
     for tool in BUILTIN_TOOLS:
         reg.register(tool)

@@ -113,6 +113,7 @@ class AuditAction(StrEnum):
     DIAGNOSIS_FINISHED = "diagnosis_finished"
     DIAGNOSIS_CANCELLED = "diagnosis_cancelled"
     TOOL_CALL = "tool_call"
+    SETTINGS_CHANGED = "settings_changed"
 
 
 class AuditOutcome(StrEnum):

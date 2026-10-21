@@ -52,6 +52,148 @@
         "title": "AssistantInfo",
         "type": "object"
       },
+      "AssistantSetting": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "api_key_set": {
+            "title": "Api Key Set",
+            "type": "boolean"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "effort": {
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "title": "Effort",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "pinned": {
+            "title": "Pinned",
+            "type": "boolean"
+          },
+          "provider": {
+            "enum": [
+              "none",
+              "anthropic",
+              "openai-compatible"
+            ],
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "model",
+          "base_url",
+          "effort",
+          "api_key_set",
+          "pinned",
+          "active"
+        ],
+        "title": "AssistantSetting",
+        "type": "object"
+      },
+      "AssistantUpdate": {
+        "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "format": "password",
+                "maxLength": 500,
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "effort": {
+            "default": "high",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "title": "Effort",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "provider": {
+            "enum": [
+              "none",
+              "anthropic",
+              "openai-compatible"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "remove_api_key": {
+            "default": false,
+            "title": "Remove Api Key",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "provider"
+        ],
+        "title": "AssistantUpdate",
+        "type": "object"
+      },
       "AssistantView": {
         "properties": {
           "failure": {
@@ -118,7 +260,8 @@
           "diagnosis_started",
           "diagnosis_finished",
           "diagnosis_cancelled",
-          "tool_call"
+          "tool_call",
+          "settings_changed"
         ],
         "title": "AuditAction",
         "type": "string"
@@ -357,6 +500,117 @@
         ],
         "title": "Confidence",
         "type": "string"
+      },
+      "DemoSetting": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "pinned": {
+            "title": "Pinned",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "pinned"
+        ],
+        "title": "DemoSetting",
+        "type": "object"
+      },
+      "DemoUpdate": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "DemoUpdate",
+        "type": "object"
+      },
+      "DockerSourceConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "docker",
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "zone": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zone"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "url"
+        ],
+        "title": "DockerSourceConfig",
+        "type": "object"
+      },
+      "EndpointConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "expect_status": {
+            "items": {
+              "maximum": 599.0,
+              "minimum": 100.0,
+              "type": "integer"
+            },
+            "title": "Expect Status",
+            "type": "array"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "zone": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zone"
+          }
+        },
+        "required": [
+          "name",
+          "url"
+        ],
+        "title": "EndpointConfig",
+        "type": "object"
       },
       "EventKind": {
         "enum": [
@@ -914,6 +1168,62 @@
         "title": "MemberRole",
         "type": "string"
       },
+      "OnboardingUpdate": {
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "done"
+        ],
+        "title": "OnboardingUpdate",
+        "type": "object"
+      },
+      "ProbeSourceConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "endpoints": {
+            "items": {
+              "$ref": "#/components/schemas/EndpointConfig"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Endpoints",
+            "type": "array"
+          },
+          "kind": {
+            "const": "probe",
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "zone": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zone"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "endpoints"
+        ],
+        "title": "ProbeSourceConfig",
+        "type": "object"
+      },
       "Problem": {
         "properties": {
           "detail": {
@@ -961,6 +1271,42 @@
           "status"
         ],
         "title": "Problem",
+        "type": "object"
+      },
+      "ProxySetting": {
+        "properties": {
+          "behind_proxy": {
+            "title": "Behind Proxy",
+            "type": "boolean"
+          },
+          "detected": {
+            "title": "Detected",
+            "type": "boolean"
+          },
+          "pinned": {
+            "title": "Pinned",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "behind_proxy",
+          "pinned",
+          "detected"
+        ],
+        "title": "ProxySetting",
+        "type": "object"
+      },
+      "ProxyUpdate": {
+        "properties": {
+          "behind_proxy": {
+            "title": "Behind Proxy",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "behind_proxy"
+        ],
+        "title": "ProxyUpdate",
         "type": "object"
       },
       "RelationOrigin": {
@@ -1675,9 +2021,21 @@
             "description": "Send as X-CSRF-Token header on state-changing requests.",
             "title": "Csrf Token"
           },
+          "setup_open_seconds": {
+            "default": 0,
+            "description": "Seconds left to create the first account without a token.",
+            "title": "Setup Open Seconds",
+            "type": "integer"
+          },
           "setup_required": {
             "description": "No account exists yet; use /auth/setup.",
             "title": "Setup Required",
+            "type": "boolean"
+          },
+          "setup_token_required": {
+            "default": true,
+            "description": "Setup needs the token from the server log.",
+            "title": "Setup Token Required",
             "type": "boolean"
           },
           "username": {
@@ -1699,6 +2057,75 @@
         "title": "SessionView",
         "type": "object"
       },
+      "SettingsView": {
+        "properties": {
+          "assistant": {
+            "$ref": "#/components/schemas/AssistantSetting"
+          },
+          "demo": {
+            "$ref": "#/components/schemas/DemoSetting"
+          },
+          "file_sources": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "docker": "#/components/schemas/DockerSourceConfig",
+                  "probe": "#/components/schemas/ProbeSourceConfig"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ProbeSourceConfig"
+                },
+                {
+                  "$ref": "#/components/schemas/DockerSourceConfig"
+                }
+              ]
+            },
+            "title": "File Sources",
+            "type": "array"
+          },
+          "onboarding_done": {
+            "title": "Onboarding Done",
+            "type": "boolean"
+          },
+          "proxy": {
+            "$ref": "#/components/schemas/ProxySetting"
+          },
+          "sources": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "docker": "#/components/schemas/DockerSourceConfig",
+                  "probe": "#/components/schemas/ProbeSourceConfig"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ProbeSourceConfig"
+                },
+                {
+                  "$ref": "#/components/schemas/DockerSourceConfig"
+                }
+              ]
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "demo",
+          "sources",
+          "file_sources",
+          "assistant",
+          "proxy",
+          "onboarding_done"
+        ],
+        "title": "SettingsView",
+        "type": "object"
+      },
       "SetupRequest": {
         "properties": {
           "password": {
@@ -1708,11 +2135,18 @@
             "type": "string"
           },
           "token": {
-            "description": "Setup token from the server log.",
-            "maxLength": 256,
-            "minLength": 1,
-            "title": "Token",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Setup token from the server log; not needed while setup is open.",
+            "title": "Token"
           },
           "username": {
             "pattern": "^[a-zA-Z0-9_.-]{3,64}$",
@@ -1721,7 +2155,6 @@
           }
         },
         "required": [
-          "token",
           "username",
           "password"
         ],
@@ -1866,6 +2299,37 @@
           "last_sync_error"
         ],
         "title": "SourceView",
+        "type": "object"
+      },
+      "SourcesUpdate": {
+        "properties": {
+          "sources": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "docker": "#/components/schemas/DockerSourceConfig",
+                  "probe": "#/components/schemas/ProbeSourceConfig"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ProbeSourceConfig"
+                },
+                {
+                  "$ref": "#/components/schemas/DockerSourceConfig"
+                }
+              ]
+            },
+            "maxItems": 50,
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sources"
+        ],
+        "title": "SourcesUpdate",
         "type": "object"
       },
       "StartRequest": {
@@ -2335,7 +2799,7 @@
     },
     "/api/v1/auth/setup": {
       "post": {
-        "description": "Create the first account with the one-time setup token from the server log.",
+        "description": "Create the first account: with the one-time setup token from the server log, or\nwithout it shortly after the first start (``setup_open_seconds``).",
         "operationId": "completeSetup",
         "requestBody": {
           "content": {
@@ -3343,6 +3807,450 @@
         "summary": "Get Resource",
         "tags": [
           "inventory"
+        ]
+      }
+    },
+    "/api/v1/settings": {
+      "get": {
+        "operationId": "getSettings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Settings",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/assistant": {
+      "put": {
+        "description": "Choose the AI assistant. The API key is stored but never returned.",
+        "operationId": "setAssistant",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssistantUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Set Assistant",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/demo": {
+      "put": {
+        "operationId": "setDemo",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DemoUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Set Demo",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/onboarding": {
+      "put": {
+        "description": "Mark the setup assistant as finished (or show it again).",
+        "operationId": "setOnboarding",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OnboardingUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Set Onboarding",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/proxy": {
+      "put": {
+        "description": "Trust ``X-Forwarded-For``/``-Proto`` from reverse proxies on private networks.\nOnly switch it on when clients reach Nexus3d through such a proxy alone.",
+        "operationId": "setProxy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProxyUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Set Proxy",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/sources": {
+      "put": {
+        "description": "Replace the sources managed in the console. Their first check runs right away;\nfollow it under ``/sources``.",
+        "operationId": "setSources",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourcesUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Set Sources",
+        "tags": [
+          "settings"
         ]
       }
     },

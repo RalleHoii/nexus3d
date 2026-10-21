@@ -5,34 +5,29 @@ import contextlib
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import ClassVar
+from typing import Any, ClassVar, cast
 
 import uvicorn
 from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from nexus3d import __version__
 from nexus3d.api import v1
-from nexus3d.api.context import AppContext
+from nexus3d.api.context import AppContext, LiveState
 from nexus3d.api.problems import install_problem_handlers
-from nexus3d.assistant import build_assistant
-from nexus3d.auth.service import LoginThrottle, SetupToken, has_users
+from nexus3d.auth.service import SETUP_WINDOW_SECONDS, LoginThrottle, SetupToken, has_users
 from nexus3d.db import create_db_engine, create_session_factory, run_migrations
 from nexus3d.diagnosis.service import DiagnosisService
 from nexus3d.domain.clock import Clock, SystemClock
 from nexus3d.incidents.broadcast import Broadcaster
 from nexus3d.llm import LLMProvider
 from nexus3d.settings import Settings, get_settings
-from nexus3d.sources import (
-    ConnectorGateway,
-    Runtime,
-    build_simulation,
-    build_sources,
-    retire_unconfigured,
-)
+from nexus3d.sources import ConnectorGateway, Runtime
 from nexus3d.tools.builtin import BUILTIN_TOOLS
 from nexus3d.tools.registry import ToolEnv, ToolRegistry
+from nexus3d.wiring import Wiring
 
 log = logging.getLogger("nexus3d")
 
@@ -45,16 +40,14 @@ def create_app(
     """``assistant`` replaces the provider built from the settings (tests, evaluation)."""
     settings = settings or get_settings()
     clock = clock or SystemClock()
-    assistant = assistant or build_assistant(settings)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         engine = create_db_engine(settings.database_url)
         await asyncio.to_thread(run_migrations, engine)
         factory = create_session_factory(engine)
-        sources = build_sources(settings, clock)
-        runtime = Runtime(sources, factory, clock, Broadcaster())
-        registry = ToolRegistry(ToolEnv(factory, ConnectorGateway(sources), clock))
+        runtime = Runtime([], factory, clock, Broadcaster())
+        registry = ToolRegistry(ToolEnv(factory, ConnectorGateway(lambda: runtime.sources), clock))
         for tool in BUILTIN_TOOLS:
             registry.register(tool)
         diagnosis = DiagnosisService(
@@ -63,33 +56,36 @@ def create_app(
             registry,
             max_tool_calls=settings.diagnosis_max_tool_calls,
             max_seconds=settings.diagnosis_max_seconds,
-            assistant=assistant,
             assistant_turns=settings.llm_max_turns,
             assistant_seconds=settings.llm_max_seconds,
         )
         if interrupted := diagnosis.recover():
             log.warning("marked %d interrupted diagnosis run(s) as failed", interrupted)
+        live = LiveState()
+        wiring = Wiring(settings, clock, factory, runtime, diagnosis, live, assistant=assistant)
+        await wiring.apply(refresh=False)
         setup_token = SetupToken(settings.setup_token)
         with factory() as session:
             if not has_users(session) and settings.setup_token is None:
                 log.warning(
-                    "No account exists yet. Open the console and create one with "
-                    "the setup token: %s",
+                    "No account exists yet. Open the console within %d minutes to create "
+                    "it; later, use the setup token: %s",
+                    SETUP_WINDOW_SECONDS // 60,
                     setup_token.value,
                 )
         app.state.context = AppContext(
             session_factory=factory,
             clock=clock,
-            capabilities={s.name: s.connector.capabilities for s in sources},
+            live=live,
+            pinned=wiring.pinned,
+            reconfigure=wiring.apply,
             broadcaster=runtime.broadcaster,
-            simulation=build_simulation(settings, runtime),
             setup_token=setup_token,
             throttle=LoginThrottle(),
             cookie_secure=settings.cookie_secure,
             allowed_origins=frozenset(o.rstrip("/") for o in settings.allowed_origins),
             diagnosis=diagnosis,
         )
-        await asyncio.to_thread(retire_unconfigured, sources, factory, clock)
         await runtime.refresh()
         task = asyncio.create_task(runtime.run_forever(settings.sync_interval_seconds))
         try:
@@ -99,14 +95,14 @@ def create_app(
             await diagnosis.shutdown()
             with contextlib.suppress(asyncio.CancelledError):
                 await task
-            for source in sources:
-                await source.connector.close()
+            await wiring.close()
             engine.dispose()
 
     app = FastAPI(title="Nexus3d", version=__version__, lifespan=lifespan)
     install_problem_handlers(app)
     app.include_router(v1.router)
     app.add_middleware(SecurityHeaders)
+    app.add_middleware(TrustedProxies)
     if settings.web_dir is not None:
 
         @app.api_route("/api/{rest:path}", include_in_schema=False)
@@ -155,6 +151,42 @@ class SecurityHeaders:
             await send(message)
 
         await self.app(scope, receive, with_headers)
+
+
+# Where reverse proxies of container platforms run (Coolify, Traefik, Caddy, ...).
+PRIVATE_NETWORKS = [
+    "127.0.0.0/8",
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "::1",
+    "fc00::/7",
+]
+
+
+class TrustedProxies:
+    """Honours ``X-Forwarded-For``/``-Proto`` from proxies on private networks once the
+    console says Nexus3d runs behind one (ADR 0015). ``NEXUS3D_FORWARDED_ALLOW_IPS``
+    configures uvicorn instead and pins the setting."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+        # uvicorn types ASGI more narrowly than Starlette; the protocol is the same.
+        self.proxied: Any = ProxyHeadersMiddleware(cast(Any, app), trusted_hosts=PRIVATE_NETWORKS)
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        context: AppContext | None = (
+            getattr(scope["app"].state, "context", None) if "app" in scope else None
+        )
+        if (
+            scope["type"] in ("http", "websocket")
+            and context is not None
+            and context.live.behind_proxy
+            and not context.pinned.proxy
+        ):
+            await self.proxied(scope, receive, send)
+            return
+        await self.app(scope, receive, send)
 
 
 def run() -> None:

@@ -3,7 +3,16 @@
 from fastapi import APIRouter, Depends
 
 from nexus3d.api.security import require_user
-from nexus3d.api.v1 import audit, auth, diagnoses, health, incidents, inventory, simulation
+from nexus3d.api.v1 import (
+    audit,
+    auth,
+    diagnoses,
+    health,
+    incidents,
+    inventory,
+    settings,
+    simulation,
+)
 
 router = APIRouter(prefix="/api/v1")
 # Open: health checks and signing in.
@@ -16,4 +25,5 @@ protected.include_router(incidents.router)
 protected.include_router(simulation.router)
 protected.include_router(audit.router)
 protected.include_router(diagnoses.router)
+protected.include_router(settings.router)
 router.include_router(protected)

@@ -3,7 +3,7 @@
 Scope: one Nexus3d instance as shipped (container, `docker-compose.yml`), its
 connectors, the diagnosis and the optional AI assistant. Decisions referenced:
 ADR 0004 (read-only layers), 0010 (authentication), 0011 (tools and diagnosis),
-0012 (AI assistant), 0013 (connectors).
+0012 (AI assistant), 0013 (connectors), 0014 (Docker proxy), 0015 (console settings).
 
 ## Assets
 
@@ -19,7 +19,8 @@ ADR 0004 (read-only layers), 0010 (authentication), 0011 (tools and diagnosis),
 
 - **Operator** (trusted): writes the configuration, runs the container, holds the
   host.
-- **Console user** (authenticated, currently every user is an administrator).
+- **Console user** (authenticated, currently every user is an administrator): can
+  also declare sources and choose the AI assistant in the console (ADR 0015).
 - **Network attacker**: reaches the console port (if exposed) or sits between
   Nexus3d and a probed endpoint.
 - **Content attacker**: controls text that ends up in logs, names or labels (a form
@@ -46,11 +47,12 @@ browser ──(session cookie, CSRF)── Nexus3d API ──(GET only)── pr
 | T3 | Prompt injection makes the model run other tools or claim a cause | Model only proposes calls; registry enforces allowlist, scope, budget and audit; references instead of ids; at most 10 proposals per answer; the citation check removes causes without own evidence and uncited facts; healthy causes cannot be identified | `test_assist`, `test_evaluation` (injection scenarios) |
 | T4 | Secrets end up in evidence, the UI or model requests | Docker: no container inspect (no env), command lines and labels dropped; logs and tool results redacted (known secret formats) and truncated; provider errors reduced to codes; keys never logged or returned | `test_docker`, `test_tools` (redaction), `test_assist` (disclosure) |
 | T5 | Logs or metadata execute in the browser (XSS) | Untrusted text rendered only as React text (lint rule), evidence as escaped JSON; CSP `script-src 'self'` | web tests, `test_api_inventory` (headers) |
-| T6 | Unauthorised access to the console | Sessions with hashed tokens, CSRF token plus origin check, argon2id, sign-in throttling, every route but health and sign-in requires a session; port bound to loopback by default | `test_auth` |
+| T6 | Unauthorised access to the console | Sessions with hashed tokens, CSRF token plus origin check, argon2id, sign-in throttling, every route but health and sign-in requires a session; port bound to loopback by default; the first account only within 15 minutes of start-up or with the token from the log, never once an account exists (ADR 0015) | `test_auth`, `test_console_settings` |
 | T7 | Abuse of authenticated features (resource exhaustion) | Run limits (2 running, 10 active), hard budgets per run, SSE stream limits, bounded hashing | `test_diagnosis_service`, `test_auth` |
 | T8 | Data sent to an AI provider without consent | Provider `none` by default; disclosure of receiver and data before each run; per-run opt-out; fixed base URL for Anthropic | `test_assist`, `test_llm_adapters` |
 | T9 | Tampering with the audit trail through the UI or API | Append-only from the application's view: the API only lists entries (`GET /audit`) | API review (OpenAPI document) |
 | T10 | Compromised container gains host access | Non-root user, read-only root filesystem, no capabilities, `no-new-privileges`; no Docker socket in the Nexus3d container | `docker-compose.yml` review |
+| T11 | Console settings widen what Nexus3d reads or leak the provider key | Sources declared in the console pass the same validation as `nexus.yaml` (http(s), no credentials, Docker only through a proxy); operator settings win; settings routes need a session and CSRF token and are audited; the API key is write-only | `test_console_settings` |
 
 ## Residual risks (accepted for v0.1)
 
@@ -68,3 +70,10 @@ browser ──(session cookie, CSRF)── Nexus3d API ──(GET only)── pr
   contain secrets in unknown formats). Everything else is refused (ADR 0014).
 - No rate limiting in front of authenticated read endpoints; deploy behind a
   reverse proxy when exposed.
+- A fresh installation reachable from the internet can be claimed by the first
+  visitor within 15 minutes of start-up; preset `NEXUS3D_SETUP_TOKEN` to prevent it
+  (ADR 0015).
+- The AI provider key set in the console is stored unencrypted in the database
+  volume.
+- With reverse-proxy trust switched on, a client that reaches Nexus3d from a private
+  network without the proxy can choose its own address for sign-in throttling.

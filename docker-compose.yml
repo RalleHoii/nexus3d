@@ -10,7 +10,7 @@ services:
     ports:
       - "127.0.0.1:8000:8000" # loopback only; put a TLS reverse proxy in front for remote access
     environment:
-      NEXUS3D_DEMO: ${NEXUS3D_DEMO:-true}
+      NEXUS3D_DEMO: ${NEXUS3D_DEMO:-} # empty: on, switchable in the console
       NEXUS3D_CONFIG: /etc/nexus3d/nexus.yaml
     env_file: # optional: NEXUS3D_SETUP_TOKEN, NEXUS3D_LLM_*, ... (see .env.example)
       - path: .env

@@ -4,6 +4,7 @@ import { lazy, Suspense, useState } from "react";
 import { ApiError } from "./api/client";
 import { AuthGate } from "./auth/AuthGate";
 import { Console } from "./console/Console";
+import { Onboarding } from "./settings/Onboarding";
 
 // Dev-only; the import is dropped from production builds.
 const PerfHarness = import.meta.env.DEV
@@ -36,7 +37,9 @@ export function App({ client }: { client?: QueryClient }) {
         </Suspense>
       ) : (
         <AuthGate>
-          <Console />
+          <Onboarding>
+            <Console />
+          </Onboarding>
         </AuthGate>
       )}
     </QueryClientProvider>

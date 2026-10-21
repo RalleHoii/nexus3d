@@ -1,11 +1,12 @@
-from collections.abc import Iterator
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Iterator
+from dataclasses import dataclass, field
 from typing import Annotated
 
 from fastapi import Depends, Request
 from sqlalchemy.orm import Session
 
 from nexus3d.auth.service import LoginThrottle, SetupToken
+from nexus3d.config import SourceConfig
 from nexus3d.db import SessionFactory
 from nexus3d.diagnosis.service import DiagnosisService
 from nexus3d.domain import Capability
@@ -14,14 +15,38 @@ from nexus3d.incidents.broadcast import Broadcaster
 from nexus3d.simulation import SimulationController
 
 
+@dataclass(slots=True)
+class LiveState:
+    """What the current configuration produced; replaced when settings change."""
+
+    capabilities: dict[str, frozenset[Capability]] = field(default_factory=dict)
+    """Declared connector capabilities per source name."""
+    simulation: SimulationController | None = None
+    demo: bool = False
+    behind_proxy: bool = False
+    """Forwarded headers from proxies on private networks are trusted."""
+
+
+@dataclass(frozen=True, slots=True)
+class Pinned:
+    """Settings the operator fixed outside the console (environment, ``nexus.yaml``).
+    The console shows them but cannot change them (ADR 0015)."""
+
+    demo: bool
+    assistant: bool
+    proxy: bool
+    file_sources: tuple[SourceConfig, ...] = ()
+
+
 @dataclass(frozen=True, slots=True)
 class AppContext:
     session_factory: SessionFactory
     clock: Clock
-    capabilities: dict[str, frozenset[Capability]]
-    """Declared connector capabilities per source name."""
+    live: LiveState
+    pinned: Pinned
+    reconfigure: Callable[[], Awaitable[None]]
+    """Apply changed console settings: rebuild sources and the AI assistant."""
     broadcaster: Broadcaster
-    simulation: SimulationController | None
     setup_token: SetupToken
     throttle: LoginThrottle
     cookie_secure: bool

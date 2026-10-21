@@ -28,6 +28,12 @@ class SessionView(BaseModel):
         default=None, description="Send as X-CSRF-Token header on state-changing requests."
     )
     setup_required: bool = Field(description="No account exists yet; use /auth/setup.")
+    setup_token_required: bool = Field(
+        default=True, description="Setup needs the token from the server log."
+    )
+    setup_open_seconds: int = Field(
+        default=0, description="Seconds left to create the first account without a token."
+    )
 
 
 class LoginRequest(BaseModel):
@@ -36,12 +42,27 @@ class LoginRequest(BaseModel):
 
 
 class SetupRequest(BaseModel):
-    token: str = Field(min_length=1, max_length=256, description="Setup token from the server log.")
+    token: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=256,
+        description="Setup token from the server log; not needed while setup is open.",
+    )
     username: Username
     password: Annotated[str, Field(min_length=service.MIN_PASSWORD_LENGTH, max_length=1024)]
 
 
-def _set_cookie(response: Response, new: service.NewSession, secure: bool) -> None:
+def _https(request: Request) -> bool:
+    """Served over HTTPS, directly or behind a TLS proxy. The forwarded header may be
+    forged, but it only ever adds the Secure flag, which cannot weaken the cookie."""
+    forwarded = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    return request.url.scheme == "https" or forwarded == "https"
+
+
+def _set_cookie(
+    request: Request, response: Response, new: service.NewSession, context: AppContext
+) -> None:
+    secure = context.cookie_secure or _https(request)
     response.set_cookie(
         SESSION_COOKIE,
         new.token,
@@ -75,7 +96,15 @@ def get_session(request: Request, session: SessionDep, context: ContextDep) -> S
     token = request.cookies.get(SESSION_COOKIE)
     resolved = service.resolve_session(session, token, context.clock.now()) if token else None
     if resolved is None:
-        return SessionView(authenticated=False, setup_required=not service.has_users(session))
+        if service.has_users(session):
+            return SessionView(authenticated=False, setup_required=False)
+        open_seconds = context.setup_token.open_seconds()
+        return SessionView(
+            authenticated=False,
+            setup_required=True,
+            setup_token_required=open_seconds == 0,
+            setup_open_seconds=open_seconds,
+        )
     user, row = resolved
     return SessionView(
         authenticated=True, username=user.username, csrf_token=row.csrf_token, setup_required=False
@@ -90,7 +119,8 @@ def complete_setup(
     session: SessionDep,
     context: ContextDep,
 ) -> SessionView:
-    """Create the first account with the one-time setup token from the server log."""
+    """Create the first account: with the one-time setup token from the server log, or
+    without it shortly after the first start (``setup_open_seconds``)."""
     check_origin(request)
     now = context.clock.now()
     if service.has_users(session):
@@ -116,10 +146,11 @@ def complete_setup(
         actor=user.username,
         action=AuditAction.SETUP_COMPLETED,
         outcome=AuditOutcome.SUCCESS,
-        detail=f"from {_client(request)}",
+        detail=f"from {_client(request)}, "
+        + ("with the setup token" if body.token else "in the open setup window"),
     )
     session.commit()
-    _set_cookie(response, new, context.cookie_secure)
+    _set_cookie(request, response, new, context)
     return SessionView(
         authenticated=True, username=user.username, csrf_token=new.csrf_token, setup_required=False
     )
@@ -160,7 +191,7 @@ def login(
         detail=f"from {_client(request)}",
     )
     session.commit()
-    _set_cookie(response, new, context.cookie_secure)
+    _set_cookie(request, response, new, context)
     return SessionView(
         authenticated=True, username=user.username, csrf_token=new.csrf_token, setup_required=False
     )

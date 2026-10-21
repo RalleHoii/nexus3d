@@ -57,7 +57,7 @@ def factory(session_factory: SessionFactory, clock: FixedClock) -> SessionFactor
 
 
 def _service(factory: SessionFactory, clock: FixedClock, gate: _Gate) -> DiagnosisService:
-    registry = ToolRegistry(ToolEnv(factory, ConnectorGateway([]), clock))
+    registry = ToolRegistry(ToolEnv(factory, ConnectorGateway(list), clock))
     registry.register(_gated_tool(gate))
     return DiagnosisService(factory, clock, registry, concurrency=1)
 

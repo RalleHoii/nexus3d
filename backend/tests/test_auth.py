@@ -46,6 +46,8 @@ def test_fresh_installation_requires_setup(anon_client: TestClient) -> None:
         "username": None,
         "csrf_token": None,
         "setup_required": True,
+        "setup_token_required": True,  # preset by the test settings
+        "setup_open_seconds": 0,
     }
 
 

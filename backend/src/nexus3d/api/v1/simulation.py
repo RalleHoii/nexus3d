@@ -16,9 +16,9 @@ router = APIRouter(prefix="/simulation", tags=["simulation"], responses=PROBLEM_
 
 
 def _controller(context: AppContext) -> SimulationController:
-    if context.simulation is None:
+    if context.live.simulation is None:
         raise HTTPException(404, "Simulation is not available")
-    return context.simulation
+    return context.live.simulation
 
 
 @router.get("", operation_id="getSimulation")
