@@ -29,6 +29,14 @@ class DiagnosisRunRow(Base):
     report: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     simulated: Mapped[bool] = mapped_column(Boolean, default=False)
     """Some evidence came from a fault simulation."""
+    assistant: Mapped[str | None] = mapped_column(String(200))
+    """``provider:model`` when the AI stage was used, else None (rule-based only)."""
+    assistant_model: Mapped[str | None] = mapped_column(String(200))
+    """The model that actually answered (may differ after a server-side fallback)."""
+    assistant_failure: Mapped[str | None] = mapped_column(String(50))
+    assistant_turns: Mapped[int] = mapped_column(default=0)
+    assistant_input_tokens: Mapped[int] = mapped_column(default=0)
+    assistant_output_tokens: Mapped[int] = mapped_column(default=0)
 
 
 Index("ix_diagnosis_runs_target_id", DiagnosisRunRow.target_id)

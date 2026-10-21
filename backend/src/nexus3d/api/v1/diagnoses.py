@@ -17,6 +17,26 @@ router = APIRouter(prefix="/diagnoses", tags=["diagnosis"], responses=PROBLEM_RE
 class StartRequest(BaseModel):
     target_kind: TargetKind
     target_id: uuid.UUID
+    use_assistant: bool = True
+    """Let the configured AI assistant write the report (ignored when none is configured)."""
+
+
+class AssistantInfo(BaseModel):
+    """What the AI assistant is and what it receives, shown before it is used."""
+
+    enabled: bool
+    provider: str
+    model: str | None
+    endpoint: str | None
+    """Host that receives the data."""
+    sends: list[str]
+
+
+SENT_DATA = [
+    "Names, types and zones of the resources in the investigation's scope",
+    "Collected evidence after redaction: status signals, dependencies, status changes and "
+    "log lines (secrets in known formats are removed)",
+]
 
 
 def _service(context: AppContext) -> DiagnosisService:
@@ -33,12 +53,26 @@ def _service(context: AppContext) -> DiagnosisService:
 async def start_diagnosis(body: StartRequest, context: ContextDep, user: UserDep) -> RunView:
     """Start a read-only investigation. Poll the run until it is no longer active."""
     try:
-        run = await _service(context).start(body.target_kind, body.target_id, user.username)
+        run = await _service(context).start(
+            body.target_kind, body.target_id, user.username, use_assistant=body.use_assistant
+        )
     except TooManyRunsError:
         raise HTTPException(429, "Too many investigations in progress") from None
     if run is None:
         raise HTTPException(404, "Target not found")
     return run
+
+
+@router.get("/assistant", operation_id="getAssistant")
+def get_assistant(context: ContextDep) -> AssistantInfo:
+    """The configured AI assistant. API keys are never returned."""
+    provider = _service(context).assistant
+    if provider is None:
+        return AssistantInfo(enabled=False, provider="none", model=None, endpoint=None, sends=[])
+    d = provider.disclosure
+    return AssistantInfo(
+        enabled=True, provider=d.provider, model=d.model, endpoint=d.endpoint, sends=SENT_DATA
+    )
 
 
 @router.get("", operation_id="listDiagnoses")

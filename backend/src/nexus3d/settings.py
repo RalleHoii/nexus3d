@@ -1,9 +1,12 @@
 """Runtime configuration, read from environment variables prefixed with ``NEXUS3D_``."""
 
 from functools import lru_cache
+from typing import Literal, Self
 
-from pydantic import Field
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from nexus3d.llm.openai_compatible import validate_base_url
 
 
 class Settings(BaseSettings):
@@ -34,6 +37,40 @@ class Settings(BaseSettings):
     setup_token: str | None = Field(default=None, min_length=16)
     """Preset the one-time setup token (automation, tests). Otherwise one is generated
     and printed to the log while no account exists."""
+
+    # --- AI assistant for investigations (ADR 0005, ADR 0012). Off by default. ---
+    llm_provider: Literal["none", "anthropic", "openai-compatible"] = "none"
+    """Who writes the investigation report. ``none``: the rule-based report only and
+    nothing leaves the host."""
+    llm_model: str | None = None
+    """Model name. Default for ``anthropic``: claude-opus-5-5. Required for
+    ``openai-compatible``."""
+    llm_api_key: SecretStr | None = None
+    llm_base_url: str | None = None
+    """``openai-compatible`` only, e.g. ``http://127.0.0.1:11434/v1`` for Ollama."""
+    llm_effort: Literal["low", "medium", "high", "xhigh", "max"] | None = "high"
+    """``anthropic`` only: reasoning effort. Empty for the model's default."""
+    llm_refusal_fallback: bool = True
+    """``anthropic`` only: retry a request declined by a safety classifier on
+    Anthropic's recommended fallback model (supported models only)."""
+    llm_max_turns: int = Field(default=8, ge=1, le=8)
+    """Model responses per investigation (hard limit 8)."""
+    llm_max_seconds: float = Field(default=180, gt=0, le=240)
+    """Time for the AI stage of one investigation (hard limit 240 s)."""
+    llm_max_output_tokens: int = Field(default=16000, ge=1024, le=32000)
+
+    @model_validator(mode="after")
+    def _check_llm(self) -> Self:
+        if self.llm_provider == "anthropic" and self.llm_api_key is None:
+            raise ValueError("NEXUS3D_LLM_API_KEY is required for the anthropic provider")
+        if self.llm_provider == "openai-compatible":
+            if not self.llm_base_url or not self.llm_model:
+                raise ValueError(
+                    "NEXUS3D_LLM_BASE_URL and NEXUS3D_LLM_MODEL are required for the "
+                    "openai-compatible provider"
+                )
+            validate_base_url(self.llm_base_url)
+        return self
 
 
 @lru_cache

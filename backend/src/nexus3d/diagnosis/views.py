@@ -8,6 +8,19 @@ from nexus3d.diagnosis.report import Report
 from nexus3d.domain import RunState, TargetKind, ToolOutcome, Verdict
 
 
+class AssistantView(BaseModel):
+    provider: str
+    model: str
+    """Configured model."""
+    served_by: str | None
+    """Model that answered, when known (may differ after a server-side fallback)."""
+    failure: str | None
+    """Why the AI stage did not produce the report; the rule-based report is shown then."""
+    turns: int
+    input_tokens: int
+    output_tokens: int
+
+
 class RunView(BaseModel):
     id: uuid.UUID
     target_kind: TargetKind
@@ -22,6 +35,8 @@ class RunView(BaseModel):
     finished_at: datetime | None
     tool_calls: int
     simulated: bool
+    assistant: AssistantView | None
+    """None when the report is rule-based only."""
 
 
 class EvidenceView(BaseModel):

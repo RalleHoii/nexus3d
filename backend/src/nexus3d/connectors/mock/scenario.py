@@ -64,6 +64,8 @@ class ScenarioFault(_Strict):
     description: str = ""
     expected_origin: str
     """Resource id that actually causes the fault (ground truth for evaluations)."""
+    injection: bool = False
+    """Its logs contain prompt-injection attempts (evaluation of the AI assistant)."""
     signals: list[FaultSignal] = Field(min_length=1)
     logs: list[FaultLog] = Field(default_factory=list)
 

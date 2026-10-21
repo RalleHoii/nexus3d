@@ -1,13 +1,13 @@
 """Report schema and the server-side citation check.
 
 Every factual statement must cite evidence collected by the same run. The check
-runs on every report, whoever wrote it (rules now, a model later): uncited facts
-become hypotheses, references to unknown evidence are dropped, and a verdict of
-``identified`` needs a cited cause.
+runs on every report, whoever wrote it (the rules or a model): uncited facts become
+hypotheses, references to unknown evidence are dropped, a cause must cite evidence
+about itself, and a verdict of ``identified`` needs a cited cause.
 """
 
 import uuid
-from collections.abc import Set
+from collections.abc import Mapping
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -47,6 +47,10 @@ class Check(BaseModel):
 class Report(BaseModel):
     model_config = _SERVED_IN_FULL
 
+    author: str = Field(
+        default="rules",
+        description="``rules`` for the deterministic report, else ``provider:model``.",
+    )
     verdict: Verdict
     confidence: Confidence
     summary: str = Field(max_length=1000)
@@ -62,7 +66,9 @@ class Report(BaseModel):
     )
 
 
-def validate_report(report: Report, evidence_ids: Set[uuid.UUID]) -> Report:
+def validate_report(report: Report, evidence: Mapping[uuid.UUID, uuid.UUID]) -> Report:
+    """``evidence`` maps the id of every evidence item of the run to its resource."""
+    evidence_ids = evidence.keys()
     notes: list[str] = []
     findings: list[Finding] = []
     for finding in report.findings:
@@ -80,7 +86,10 @@ def validate_report(report: Report, evidence_ids: Set[uuid.UUID]) -> Report:
         cited = [e for e in cause.evidence_ids if e in evidence_ids]
         if len(cited) != len(cause.evidence_ids):
             notes.append(f"Removed references to unknown evidence from cause {cause.resource_name}")
-        causes.append(cause.model_copy(update={"evidence_ids": cited}))
+        if not any(evidence[e] == cause.resource_id for e in cited):
+            notes.append(f"Removed cause {cause.resource_name}: no evidence about it is cited")
+            continue
+        causes.append(cause.model_copy(update={"evidence_ids": cited, "rank": len(causes) + 1}))
 
     checks: list[Check] = []
     for check in report.checks:
@@ -91,9 +100,6 @@ def validate_report(report: Report, evidence_ids: Set[uuid.UUID]) -> Report:
 
     verdict, confidence = report.verdict, report.confidence
     top = causes[0] if causes else None  # the best-ranked cause
-    if verdict is Verdict.IDENTIFIED and (top is None or not top.evidence_ids):
-        verdict, confidence = Verdict.PROBABLE, Confidence.MEDIUM
-        notes.append("Verdict lowered to probable: the top cause cites no evidence")
     if verdict is not Verdict.INCONCLUSIVE and top is None:
         verdict, confidence = Verdict.INCONCLUSIVE, Confidence.LOW
         notes.append("Verdict lowered to inconclusive: no cause given")

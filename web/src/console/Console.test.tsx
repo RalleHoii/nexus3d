@@ -155,7 +155,9 @@ const run: RunDetail = {
   finished_at: "2026-01-15T12:00:01Z",
   tool_calls: 4,
   simulated: true,
+  assistant: null,
   report: {
+    author: "rules",
     verdict: "identified",
     confidence: "high",
     summary: "postgres is degraded and explains the failure of shop-api.",

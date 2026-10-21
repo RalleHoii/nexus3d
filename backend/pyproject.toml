@@ -7,6 +7,7 @@ authors = [{ name = "Nexus3d contributors" }]
 requires-python = ">=3.13"
 dependencies = [
     "alembic>=1.20.0",
+    "anthropic>=1.17.0",
     "argon2-cffi>=25.1.0",
     "fastapi>=0.154.0",
     "pydantic-settings>=2.16.1",

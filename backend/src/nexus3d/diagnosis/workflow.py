@@ -37,6 +37,10 @@ from nexus3d.tools.registry import Evidence, RunScope, ToolCallResult, ToolRegis
 FAILING = (Status.DOWN, Status.DEGRADED)
 _SEVERITY = {Status.DOWN: 2, Status.DEGRADED: 1, Status.UNKNOWN: 0, Status.HEALTHY: 0}
 _PROBLEM_LEVELS = {"warning", "error", "critical"}
+SIMULATION_NOTE = (
+    "Part of the evidence comes from a fault simulation, not from real infrastructure."
+)
+READ_ONLY_STEP = "Nexus3d only reads: any change has to be made by you."
 MAX_STATUS_CHECKS = 10
 MAX_DEEP_CHECKS = 3
 SCOPE_DEPTH = 4
@@ -103,16 +107,22 @@ class Investigation:
     registry: ToolRegistry
     scope: RunScope
     cancelled: Callable[[], bool]
-    calls: list[tuple[ToolCallResult, uuid.UUID]] = field(default_factory=list)
+    calls: list[tuple[ToolCallResult, uuid.UUID | None]] = field(default_factory=list)
+    """Every attempt in order, with the resource it was about (None if not resolvable)."""
 
     async def call(self, tool: str, resource_id: uuid.UUID, **params: int) -> Evidence | None:
+        result = await self.call_raw(tool, {"resource_id": str(resource_id), **params}, resource_id)
+        return result.evidence
+
+    async def call_raw(
+        self, tool: str, arguments: dict[str, Any], resource_id: uuid.UUID | None
+    ) -> ToolCallResult:
+        """A call as proposed (e.g. by a model); the registry validates everything."""
         if self.cancelled():
             raise Cancelled
-        result = await self.registry.call(
-            self.scope, tool, {"resource_id": str(resource_id), **params}
-        )
+        result = await self.registry.call(self.scope, tool, arguments)
         self.calls.append((result, resource_id))
-        return result.evidence
+        return result
 
     @property
     def exhausted(self) -> bool:
@@ -127,7 +137,7 @@ def mentions_simulated(value: Any) -> bool:
     return False
 
 
-def _status_of(evidence: Evidence | None) -> Status:
+def status_of(evidence: Evidence | None) -> Status:
     if evidence is None:
         return Status.UNKNOWN
     statuses = [Status(s["status"]) for s in evidence.content.get("signals", [])]
@@ -187,8 +197,8 @@ async def investigate(
         rows = {r.id: r for r in session.scalars(select(ResourceRow))}
     names = {rid: r.name for rid, r in rows.items()}
 
-    def name(rid: uuid.UUID) -> str:
-        return names.get(rid, "unknown resource")
+    def name(rid: uuid.UUID | None) -> str:
+        return names.get(rid, "unknown resource") if rid else "unknown resource"
 
     # 1. Topology around the entry point, 2. live status of the entry point.
     deps = await inv.call("list_dependencies", target.entry, depth=3)
@@ -208,7 +218,7 @@ async def investigate(
             continue
         status[rid] = await inv.call("check_status", rid)
 
-    current = {rid: _status_of(ev) for rid, ev in status.items()}
+    current = {rid: status_of(ev) for rid, ev in status.items()}
     failing = {rid for rid, s in current.items() if s in FAILING}
     unknown = sorted((rid for rid, s in current.items() if s is Status.UNKNOWN), key=name)
     closure = {rid: dependency_closure(graph, rid) for rid in failing}
@@ -268,9 +278,7 @@ async def investigate(
     ]
     uncertainties: list[str] = []
     if simulated:
-        uncertainties.append(
-            "Part of the evidence comes from a fault simulation, not from real infrastructure."
-        )
+        uncertainties.append(SIMULATION_NOTE)
     if inv.exhausted:
         uncertainties.append("The tool budget ran out; some checks were not made.")
 
@@ -430,7 +438,7 @@ async def investigate(
     steps = (
         [s.format(name=name(top)) for s in _NEXT_STEPS.get(kind, _DEFAULT_STEPS)] if kind else []
     )
-    steps.append("Nexus3d only reads: any change has to be made by you.")
+    steps.append(READ_ONLY_STEP)
     verb = "is the cause" if verdict is Verdict.IDENTIFIED else "is the most likely cause"
     summary = _short(
         f"{name(top)} ({current[top].value}) {verb} of the problem with {target.name}"

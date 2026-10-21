@@ -17,6 +17,8 @@ SCENARIOS = {
     "proxy-misrouting": ("site-shop", "traefik"),
     "mesh-partition": ("shop-api", "wg-mesh"),
     "disk-full": ("nextcloud", "homeserver"),
+    "cache-outage": ("shop-api", "redis"),
+    "worker-crashloop": ("shop-worker", "shop-worker"),
 }
 
 
@@ -216,6 +218,20 @@ def _report(**overrides: Any) -> Report:
     return Report.model_validate(base | overrides)
 
 
+DB = uuid.uuid4()
+OTHER = uuid.uuid4()
+
+
+def _cause(evidence: list[uuid.UUID], rank: int = 1, resource: uuid.UUID = DB) -> Cause:
+    return Cause(
+        resource_id=resource,
+        resource_name=f"cause-{rank}",
+        rank=rank,
+        explanation="x",
+        evidence_ids=evidence,
+    )
+
+
 def test_uncited_facts_become_hypotheses() -> None:
     known = uuid.uuid4()
     report = _report(
@@ -223,18 +239,10 @@ def test_uncited_facts_become_hypotheses() -> None:
             Finding(kind=FindingKind.FACT, statement="cited", evidence_ids=[known]),
             Finding(kind=FindingKind.FACT, statement="invented", evidence_ids=[uuid.uuid4()]),
         ],
-        causes=[
-            Cause(
-                resource_id=uuid.uuid4(),
-                resource_name="db",
-                rank=1,
-                explanation="x",
-                evidence_ids=[known],
-            )
-        ],
+        causes=[_cause([known])],
     )
 
-    checked = validate_report(report, {known})
+    checked = validate_report(report, {known: DB})
 
     assert [f.kind for f in checked.findings] == [FindingKind.FACT, FindingKind.HYPOTHESIS]
     assert checked.findings[1].evidence_ids == []
@@ -242,49 +250,36 @@ def test_uncited_facts_become_hypotheses() -> None:
     assert len(checked.validation_notes) == 2
 
 
-def test_identified_needs_a_cited_cause() -> None:
-    report = _report(
-        causes=[
-            Cause(
-                resource_id=uuid.uuid4(),
-                resource_name="db",
-                rank=1,
-                explanation="x",
-                evidence_ids=[uuid.uuid4()],
-            )
-        ]
-    )
+def test_a_cause_without_valid_evidence_is_removed() -> None:
+    checked = validate_report(_report(causes=[_cause([uuid.uuid4()])]), {})
 
-    checked = validate_report(report, set())
+    assert checked.causes == []
+    assert checked.verdict is Verdict.INCONCLUSIVE
 
-    assert checked.verdict is Verdict.PROBABLE
-    assert checked.causes[0].evidence_ids == []
+
+def test_a_cause_must_cite_evidence_about_itself() -> None:
+    # Evidence about another resource cannot make something a cause.
+    about_other = uuid.uuid4()
+
+    checked = validate_report(_report(causes=[_cause([about_other])]), {about_other: OTHER})
+
+    assert checked.causes == []
+    assert any("no evidence about it" in n for n in checked.validation_notes)
 
 
 def test_a_verdict_without_causes_is_inconclusive() -> None:
-    checked = validate_report(_report(verdict=Verdict.PROBABLE), set())
+    checked = validate_report(_report(verdict=Verdict.PROBABLE), {})
 
     assert checked.verdict is Verdict.INCONCLUSIVE
 
 
-def test_the_best_ranked_cause_decides_the_verdict() -> None:
+def test_causes_are_ranked_again_after_removals() -> None:
     known = uuid.uuid4()
+    report = _report(causes=[_cause([], rank=1, resource=OTHER), _cause([known], rank=2)])
 
-    def cause(rank: int, evidence: list[uuid.UUID]) -> Cause:
-        return Cause(
-            resource_id=uuid.uuid4(),
-            resource_name=f"c{rank}",
-            rank=rank,
-            explanation="x",
-            evidence_ids=evidence,
-        )
+    checked = validate_report(report, {known: DB})
 
-    report = _report(causes=[cause(2, [known]), cause(1, [])])
-
-    checked = validate_report(report, {known})
-
-    assert [c.rank for c in checked.causes] == [1, 2]
-    assert checked.verdict is Verdict.PROBABLE
+    assert [(c.resource_id, c.rank) for c in checked.causes] == [(DB, 1)]
 
 
 def test_checks_cannot_reference_unknown_evidence() -> None:
@@ -300,7 +295,7 @@ def test_checks_cannot_reference_unknown_evidence() -> None:
         evidence_id=uuid.uuid4(),
     )
 
-    checked = validate_report(_report(checks=[check]), set())
+    checked = validate_report(_report(checks=[check]), {})
 
     assert checked.checks[0].evidence_id is None
     assert checked.validation_notes

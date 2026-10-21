@@ -10,9 +10,16 @@ from sqlalchemy import select
 
 from nexus3d.audit.log import record
 from nexus3d.db import SessionFactory, transaction
+from nexus3d.diagnosis.assist import AssistOutcome, assist
 from nexus3d.diagnosis.models import DiagnosisRunRow
 from nexus3d.diagnosis.report import Report, validate_report
-from nexus3d.diagnosis.views import EvidenceView, RunDetailView, RunView, ToolCallView
+from nexus3d.diagnosis.views import (
+    AssistantView,
+    EvidenceView,
+    RunDetailView,
+    RunView,
+    ToolCallView,
+)
 from nexus3d.diagnosis.workflow import (
     Cancelled,
     Investigation,
@@ -25,6 +32,7 @@ from nexus3d.diagnosis.workflow import (
 from nexus3d.domain import AuditAction, AuditOutcome, RunState, TargetKind
 from nexus3d.domain.clock import Clock
 from nexus3d.inventory.models import ResourceRow
+from nexus3d.llm import LLMProvider
 from nexus3d.tools import budget
 from nexus3d.tools.models import EvidenceRow, ToolCallRow
 from nexus3d.tools.registry import RunScope, ToolRegistry
@@ -38,6 +46,21 @@ MAX_ACTIVE_RUNS = 10
 
 class TooManyRunsError(Exception):
     pass
+
+
+def _assistant(row: DiagnosisRunRow) -> AssistantView | None:
+    if row.assistant is None:
+        return None
+    provider, _, model = row.assistant.partition(":")
+    return AssistantView(
+        provider=provider,
+        model=model,
+        served_by=row.assistant_model,
+        failure=row.assistant_failure,
+        turns=row.assistant_turns,
+        input_tokens=row.assistant_input_tokens,
+        output_tokens=row.assistant_output_tokens,
+    )
 
 
 def _view(row: DiagnosisRunRow) -> RunView:
@@ -55,6 +78,7 @@ def _view(row: DiagnosisRunRow) -> RunView:
         finished_at=row.finished_at,
         tool_calls=row.tool_calls,
         simulated=row.simulated,
+        assistant=_assistant(row),
     )
 
 
@@ -68,6 +92,9 @@ class DiagnosisService:
         max_tool_calls: int = budget.MAX_TOOL_CALLS,
         max_seconds: float = budget.MAX_RUN_SECONDS,
         concurrency: int = 2,
+        assistant: LLMProvider | None = None,
+        assistant_turns: int = 8,
+        assistant_seconds: float = 180,
     ) -> None:
         self._factory = factory
         self._clock = clock
@@ -78,6 +105,13 @@ class DiagnosisService:
         self._tasks: dict[uuid.UUID, asyncio.Task[None]] = {}
         self._cancel: set[uuid.UUID] = set()
         self._reserved = 0
+        self._assistant = assistant
+        self._assistant_turns = assistant_turns
+        self._assistant_seconds = assistant_seconds
+
+    @property
+    def assistant(self) -> LLMProvider | None:
+        return self._assistant
 
     def recover(self) -> int:
         """Runs left active by a previous process can never finish: mark them failed."""
@@ -91,26 +125,33 @@ class DiagnosisService:
                 row.finished_at = self._clock.now()
             return len(rows)
 
-    async def start(self, kind: TargetKind, target_id: uuid.UUID, actor: str) -> RunView | None:
+    async def start(
+        self, kind: TargetKind, target_id: uuid.UUID, actor: str, *, use_assistant: bool = True
+    ) -> RunView | None:
         # Check and reserve without awaiting in between, so concurrent requests cannot
         # all pass the check.
         if len(self._tasks) + self._reserved >= MAX_ACTIVE_RUNS:
             raise TooManyRunsError
         self._reserved += 1
         try:
-            created = await asyncio.to_thread(self._create, kind, target_id, actor)
+            assistant = self._assistant if use_assistant else None
+            created = await asyncio.to_thread(self._create, kind, target_id, actor, assistant)
         finally:
             self._reserved -= 1
         if created is None:
             return None
         view, target = created
-        task = asyncio.create_task(self._execute(view.id, target, actor))
+        task = asyncio.create_task(self._execute(view.id, target, actor, assistant))
         self._tasks[view.id] = task
         task.add_done_callback(lambda _: self._tasks.pop(view.id, None))
         return view
 
     def _create(
-        self, kind: TargetKind, target_id: uuid.UUID, actor: str
+        self,
+        kind: TargetKind,
+        target_id: uuid.UUID,
+        actor: str,
+        assistant: LLMProvider | None,
     ) -> tuple[RunView, Target] | None:
         with transaction(self._factory) as session:
             target = resolve_target(session, kind, target_id)
@@ -124,6 +165,11 @@ class DiagnosisService:
                 state=RunState.QUEUED,
                 requested_by=actor,
                 created_at=now,
+                assistant=(
+                    f"{assistant.disclosure.provider}:{assistant.disclosure.model}"[:200]
+                    if assistant
+                    else None
+                ),
             )
             session.add(row)
             session.flush()
@@ -180,10 +226,13 @@ class DiagnosisService:
                 for key, value in fields.items():
                     setattr(row, key, value)
 
-    async def _execute(self, run_id: uuid.UUID, target: Target, actor: str) -> None:
+    async def _execute(
+        self, run_id: uuid.UUID, target: Target, actor: str, assistant: LLMProvider | None
+    ) -> None:
         state: RunState = RunState.FAILED
         failure: str | None = "internal_error"
         report: Report | None = None
+        assisted: AssistOutcome | None = None
         inv: Investigation | None = None
         scope: RunScope | None = None
         try:
@@ -199,14 +248,39 @@ class DiagnosisService:
                     actor=actor,
                     resource_ids=scope_ids,
                     max_calls=self._max_calls,
-                    deadline=time.monotonic() + self._max_seconds,
+                    deadline=time.monotonic()
+                    + self._max_seconds
+                    + (self._assistant_seconds if assistant else 0),
                 )
                 inv = Investigation(self._registry, scope, cancelled=lambda: run_id in self._cancel)
                 draft = await investigate(inv, self._factory, target)
+                if assistant is not None:
+                    rows = await asyncio.to_thread(self._resources)
+                    assisted = await assist(
+                        assistant,
+                        inv,
+                        target,
+                        draft,
+                        rows,
+                        max_turns=self._assistant_turns,
+                        max_seconds=self._assistant_seconds,
+                    )
+                    if assisted.report is not None:
+                        draft = assisted.report
+                    else:
+                        note = (
+                            f"The AI assistant did not finish ({assisted.failure}); "
+                            "this is the rule-based report."
+                        )
+                        draft = draft.model_copy(
+                            update={"uncertainties": [note, *draft.uncertainties]}
+                        )
                 if run_id in self._cancel:
                     raise Cancelled
-                evidence_ids = {c.evidence.id for c, _ in inv.calls if c.evidence}
-                report = validate_report(draft, evidence_ids)
+                evidence = {
+                    c.evidence.id: c.evidence.resource_id for c, _ in inv.calls if c.evidence
+                }
+                report = validate_report(draft, evidence)
                 state, failure = RunState.SUCCEEDED, None
         except Cancelled:
             state, failure = RunState.CANCELLED, None
@@ -234,6 +308,7 @@ class DiagnosisService:
                         report,
                         scope.calls if scope else 0,
                         simulated,
+                        assisted,
                     )
                 )
             except Exception:
@@ -247,6 +322,7 @@ class DiagnosisService:
         report: Report | None,
         tool_calls: int,
         simulated: bool,
+        assisted: AssistOutcome | None,
     ) -> None:
         with transaction(self._factory) as session:
             row = session.get(DiagnosisRunRow, run_id)
@@ -257,6 +333,14 @@ class DiagnosisService:
             row.finished_at = self._clock.now()
             row.tool_calls = tool_calls
             row.simulated = simulated
+            if assisted is not None:
+                row.assistant_model = assisted.model[:200] or None
+                row.assistant_failure = assisted.failure
+                row.assistant_turns = assisted.turns
+                row.assistant_input_tokens = assisted.usage.input_tokens
+                row.assistant_output_tokens = assisted.usage.output_tokens
+            elif row.assistant is not None and state is not RunState.SUCCEEDED:
+                row.assistant_failure = "not_reached"
             if report is not None:
                 row.report = report.model_dump(mode="json")
                 row.verdict = report.verdict
@@ -271,6 +355,13 @@ class DiagnosisService:
                 detail=state.value + (f", verdict {report.verdict.value}" if report else ""),
                 run_id=run_id,
             )
+
+    def _resources(self) -> dict[uuid.UUID, ResourceRow]:
+        with self._factory() as session:
+            rows = list(session.scalars(select(ResourceRow)))
+            for row in rows:
+                session.expunge(row)
+            return {r.id: r for r in rows}
 
     def _scope(self, target: Target) -> frozenset[uuid.UUID]:
         with self._factory() as session:
