@@ -72,6 +72,34 @@ NEXUS3D_LLM_API_KEY=...
 
 Then `docker compose up -d` again. Data lives in the `nexus3d-data` volume.
 
+## Other Docker platforms
+
+The image needs nothing but the `Dockerfile` in the repository root, so any platform
+that builds a Dockerfile from Git (a PaaS, Portainer, plain Docker) runs it:
+
+| Setting | Value |
+|---|---|
+| Build | `Dockerfile` in the repository root |
+| Port | `8000`, plain HTTP; let the platform's proxy terminate TLS |
+| Volume | `/data`: accounts, inventory, audit log. Without it, a redeploy loses them |
+| `NEXUS3D_COOKIE_SECURE` | `true` when served over HTTPS |
+| `NEXUS3D_FORWARDED_ALLOW_IPS` | the proxy's address, or `*` if nothing but the proxy can reach the container (see `.env.example`) |
+| `NEXUS3D_CONFIG` | path of a mounted `nexus.yaml`, e.g. `/etc/nexus3d/nexus.yaml` |
+| `NEXUS3D_DEMO` | `false` hides the demo |
+
+The setup token is in the container log. With plain Docker:
+
+```sh
+docker build -t nexus3d .
+docker run -d --name nexus3d -p 127.0.0.1:8000:8000 -v nexus3d-data:/data \
+  -v "$PWD/config:/etc/nexus3d:ro" -e NEXUS3D_CONFIG=/etc/nexus3d/nexus.yaml \
+  --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
+  nexus3d
+```
+
+Reading a Docker host needs the socket proxy of section 3 beside it, with the same
+allowlist, on a network only Nexus3d shares.
+
 ## Updating, backups
 
 `git pull && docker compose up -d --build`; migrations run at start. To back up,
