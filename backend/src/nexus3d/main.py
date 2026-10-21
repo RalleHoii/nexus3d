@@ -191,6 +191,12 @@ class TrustedProxies:
 
 
 def run() -> None:
+    from nexus3d.cli import main  # export/import need no server
+
+    raise SystemExit(main(serve=serve))
+
+
+def serve() -> None:
     settings = get_settings()
     proxied = settings.forwarded_allow_ips is not None
     uvicorn.run(

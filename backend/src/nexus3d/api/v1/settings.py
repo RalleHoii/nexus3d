@@ -9,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
 from nexus3d.api.context import AppContext, ContextDep
@@ -20,6 +20,14 @@ from nexus3d.config import ProbeSourceConfig, SourceConfig
 from nexus3d.db import transaction
 from nexus3d.domain import AuditAction, AuditOutcome
 from nexus3d.preferences import store
+from nexus3d.preferences.portable import (
+    ImportPlan,
+    InvalidDocumentError,
+    Mode,
+    export_text,
+    plan_import,
+    read_document,
+)
 from nexus3d.preferences.store import AssistantPreference, Effort, Preferences, Provider
 
 router = APIRouter(
@@ -99,6 +107,25 @@ class ProxyUpdate(_Update):
 
 class OnboardingUpdate(_Update):
     done: bool
+
+
+class ImportRequest(_Update):
+    content: str = Field(max_length=1_100_000)
+    """The exported YAML (or JSON) document."""
+    mode: Mode = "merge"
+    """``merge`` keeps sources the document does not mention; ``replace`` removes them."""
+
+
+class ImportPreview(BaseModel):
+    valid: bool
+    errors: list[str]
+    """Why the document cannot be imported; nothing is changed then."""
+    added: list[str]
+    changed: list[str]
+    removed: list[str]
+    unchanged: list[str]
+    settings: list[str]
+    notes: list[str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -322,4 +349,94 @@ async def set_onboarding(
         ),
         reconfigure=False,
     )
+    return _view(context, request)
+
+
+@router.get(
+    "/export",
+    operation_id="exportSettings",
+    response_class=Response,
+    responses={200: {"content": {"application/yaml": {}}, "description": "The configuration."}},
+)
+def export_settings(context: ContextDep, user: UserDep) -> Response:
+    """The console's configuration as YAML, without secrets (ADR 0016)."""
+    with transaction(context.session_factory) as session:
+        text = export_text(store.load(session))
+        record(
+            session,
+            at=context.clock.now(),
+            actor=user.username,
+            action=AuditAction.SETTINGS_CHANGED,
+            outcome=AuditOutcome.SUCCESS,
+            detail="configuration exported",
+        )
+    return Response(
+        text,
+        media_type="application/yaml",
+        headers={"Content-Disposition": 'attachment; filename="nexus3d-config.yaml"'},
+    )
+
+
+def _plan(context: AppContext, current: Preferences, body: ImportRequest) -> ImportPlan:
+    pinned = context.pinned
+    return plan_import(
+        current,
+        read_document(body.content),
+        body.mode,
+        reserved=_taken(context),
+        pinned_demo=pinned.demo,
+        pinned_assistant=pinned.assistant,
+        pinned_proxy=pinned.proxy,
+    )
+
+
+@router.post("/import/preview", operation_id="previewImport")
+def preview_import(body: ImportRequest, context: ContextDep) -> ImportPreview:
+    """What an import would change. Changes nothing."""
+    with context.session_factory() as session:
+        current = store.load(session)
+    try:
+        plan = _plan(context, current, body)
+    except InvalidDocumentError as exc:
+        return ImportPreview(
+            valid=False,
+            errors=exc.errors,
+            added=[],
+            changed=[],
+            removed=[],
+            unchanged=[],
+            settings=[],
+            notes=[],
+        )
+    return ImportPreview(
+        valid=True,
+        errors=[],
+        added=plan.added,
+        changed=plan.changed,
+        removed=plan.removed,
+        unchanged=plan.unchanged,
+        settings=plan.settings,
+        notes=plan.notes,
+    )
+
+
+@router.post("/import", operation_id="importSettings")
+async def import_settings(
+    body: ImportRequest, context: ContextDep, user: UserDep, request: Request
+) -> SettingsView:
+    """Apply an exported configuration as a whole, or nothing (422 with the reasons)."""
+
+    def change(p: Preferences, stored: str | None) -> _Changed:
+        try:
+            plan = _plan(context, p, body)
+        except InvalidDocumentError as exc:
+            raise HTTPException(422, "; ".join(exc.errors)[:2000]) from None
+        detail = f"configuration imported ({body.mode}): {plan.summary()}"
+        if plan.drop_key and stored:
+            detail += ", key removed"
+        return _Changed(
+            plan.preferences, detail[:500], api_key=None if plan.drop_key and stored else False
+        )
+
+    await _change(context, user, change)
     return _view(context, request)

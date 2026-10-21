@@ -1,0 +1,183 @@
+"""Export and import of the console's configuration (ADR 0016).
+
+One format for everything: the export is a ``nexus.yaml`` with ``version`` and
+``settings``. It never contains secrets: the AI provider's key, accounts and sessions
+stay where they are and are entered again after an import. An imported document is
+untrusted input: it is parsed with limits (``config.parse_document``), validated like
+every other source, previewed as a diff, and applied as a whole or not at all.
+"""
+
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+import yaml
+from pydantic import ValidationError
+
+from nexus3d.config import ExportedAssistant, ExportedSettings, NexusConfig, parse_document
+from nexus3d.preferences.store import AssistantPreference, Preferences
+
+FORMAT_VERSION = 1
+HEADER = """\
+# Nexus3d configuration (format version 1).
+# No secrets are exported. After importing, enter again: the AI provider's API key.
+# Also usable as nexus.yaml; there, only `sources` apply.
+"""
+
+Mode = Literal["merge", "replace"]
+
+
+class InvalidDocumentError(ValueError):
+    def __init__(self, errors: list[str]) -> None:
+        super().__init__("; ".join(errors))
+        self.errors = errors
+
+
+def export_text(preferences: Preferences) -> str:
+    settings: dict[str, Any] = {"behind_proxy": preferences.behind_proxy}
+    if preferences.demo is not None:
+        settings["demo"] = preferences.demo
+    a = preferences.assistant
+    settings["assistant"] = ExportedAssistant(
+        provider=a.provider, model=a.model, base_url=a.base_url, effort=a.effort
+    ).model_dump(mode="json", exclude_none=True)
+    document = {
+        "version": FORMAT_VERSION,
+        "settings": settings,
+        "sources": [s.model_dump(mode="json", exclude_defaults=True) for s in preferences.sources],
+    }
+    return HEADER + yaml.safe_dump(document, sort_keys=False, allow_unicode=True)
+
+
+def _messages(exc: ValidationError, limit: int = 10) -> list[str]:
+    out = []
+    for e in exc.errors()[:limit]:
+        where = ".".join(str(part) for part in e["loc"])
+        out.append(f"{where}: {e['msg']}" if where else str(e["msg"]))
+    return out
+
+
+def read_document(text: str) -> NexusConfig:
+    """Parse and validate an import. Raises ``InvalidDocumentError``."""
+    try:
+        data = parse_document(text)
+    except ValueError as exc:
+        raise InvalidDocumentError([str(exc)]) from None
+    if not isinstance(data, dict):
+        raise InvalidDocumentError(["the document must be a mapping with `sources`"])
+    try:
+        return NexusConfig.model_validate(data)
+    except ValidationError as exc:
+        raise InvalidDocumentError(_messages(exc)) from None
+
+
+@dataclass
+class ImportPlan:
+    preferences: Preferences
+    added: list[str] = field(default_factory=list)
+    changed: list[str] = field(default_factory=list)
+    removed: list[str] = field(default_factory=list)
+    unchanged: list[str] = field(default_factory=list)
+    settings: list[str] = field(default_factory=list)
+    """Readable changes of settings, e.g. ``demo: on → off``."""
+    notes: list[str] = field(default_factory=list)
+    drop_key: bool = False
+    """The stored API key belongs to another provider or address: remove it."""
+
+    def summary(self) -> str:
+        parts = [f"+{len(self.added)} ~{len(self.changed)} -{len(self.removed)} sources"]
+        if self.settings:
+            parts.append("settings: " + ", ".join(self.settings))
+        return "; ".join(parts)
+
+
+def _on(value: bool | None) -> str:
+    return "default" if value is None else "on" if value else "off"
+
+
+def plan_import(
+    current: Preferences,
+    document: NexusConfig,
+    mode: Mode,
+    *,
+    reserved: set[str],
+    pinned_demo: bool = False,
+    pinned_assistant: bool = False,
+    pinned_proxy: bool = False,
+) -> ImportPlan:
+    """The settings after the import, and what changes. Raises ``InvalidDocumentError``."""
+    if clash := sorted(reserved & {s.name for s in document.sources}):
+        raise InvalidDocumentError(
+            [f"source names already used by the server (demo or nexus.yaml): {', '.join(clash)}"]
+        )
+    before = {s.name: s for s in current.sources}
+    incoming = {s.name: s for s in document.sources}
+    if mode == "replace":
+        sources = list(document.sources)
+    else:
+        sources = [incoming.get(s.name, s) for s in current.sources]
+        sources += [s for s in document.sources if s.name not in before]
+    plan = ImportPlan(preferences=current)
+    for name, source in incoming.items():
+        if name not in before:
+            plan.added.append(name)
+        elif before[name] != source:
+            plan.changed.append(name)
+        else:
+            plan.unchanged.append(name)
+    if mode == "replace":
+        plan.removed = [name for name in before if name not in incoming]
+
+    exported = document.settings or ExportedSettings()
+    update: dict[str, Any] = {"sources": sources, "onboarding_done": True}
+    replace = mode == "replace"
+
+    demo = exported.demo if exported.demo is not None or replace else current.demo
+    if demo != current.demo:
+        if pinned_demo:
+            plan.notes.append("demo: fixed by the server, not changed")
+        else:
+            update["demo"] = demo
+            plan.settings.append(f"demo: {_on(current.demo)} → {_on(demo)}")
+
+    proxy = (
+        exported.behind_proxy
+        if exported.behind_proxy is not None
+        else (False if replace else current.behind_proxy)
+    )
+    if proxy != current.behind_proxy:
+        if pinned_proxy:
+            plan.notes.append("reverse proxy: fixed by the server, not changed")
+        else:
+            update["behind_proxy"] = proxy
+            plan.settings.append(
+                f"reverse proxy trusted: {_on(current.behind_proxy)} → {_on(proxy)}"
+            )
+
+    if exported.assistant is not None or replace:
+        e = exported.assistant or ExportedAssistant()
+        try:
+            assistant = AssistantPreference(
+                provider=e.provider, model=e.model, base_url=e.base_url, effort=e.effort
+            )
+        except ValidationError as exc:
+            raise InvalidDocumentError(
+                [f"settings.assistant.{m}" for m in _messages(exc)]
+            ) from None
+        if assistant != current.assistant:
+            if pinned_assistant:
+                plan.notes.append("AI assistant: fixed by the server, not changed")
+            else:
+                update["assistant"] = assistant
+                plan.settings.append(
+                    f"AI assistant: {current.assistant.provider} → {assistant.provider}"
+                )
+                old = (current.assistant.provider, current.assistant.base_url)
+                plan.drop_key = old != (assistant.provider, assistant.base_url)
+        if assistant.provider != "none" and not pinned_assistant:
+            plan.notes.append("enter the AI provider's API key again (it is never exported)")
+
+    try:
+        plan.preferences = Preferences.model_validate({**current.model_dump(), **update})
+    except ValidationError as exc:
+        raise InvalidDocumentError(_messages(exc)) from None
+    return plan
