@@ -52,6 +52,16 @@ def proxy() -> Iterator[tuple[str, str]]:
         proxy_name,
         "-e",
         "DISABLE_IPV6=1",
+        # The hardening of docker-compose.yml: proves the proxy runs with it.
+        "--read-only",
+        "--tmpfs",
+        "/tmp",  # noqa: S108 - a tmpfs inside the proxy container
+        "--tmpfs",
+        "/run",
+        "--cap-drop",
+        "ALL",
+        "--security-opt",
+        "no-new-privileges:true",
         "-v",
         f"{ALLOWLIST}:/usr/local/etc/haproxy/haproxy.cfg.template:ro",
         "-v",
@@ -99,14 +109,15 @@ def test_only_the_allowlisted_reads_pass_the_proxy(proxy: tuple[str, str]) -> No
     def status(method: str, path: str, **headers: str) -> int:
         return httpx2.request(method, f"{url}{path}", headers=headers, timeout=5).status_code
 
+    logs = f"/v1.41/containers/{cid}/logs?stdout=1&stderr=1&timestamps=1&since=0&tail=5"
     for path in [
-        "/_ping",
-        "/info",
-        "/networks",
-        "/containers/json?all=1",
-        f"/containers/{cid}/logs?stdout=1&tail=1",
+        "/v1.41/_ping",
+        "/v1.41/info",
+        "/v1.41/networks",
+        "/v1.41/containers/json?all=1",
+        logs,  # exactly the connector's query
     ]:
-        assert status("GET", f"/v1.41{path}") == 200, path
+        assert status("GET", path) == 200, path
 
     refused = [
         ("POST", f"/v1.41/containers/{cid}/stop"),
@@ -119,7 +130,15 @@ def test_only_the_allowlisted_reads_pass_the_proxy(proxy: tuple[str, str]) -> No
         ("GET", f"/v1.41/containers/{cid}/archive?path=/etc/hostname"),  # file contents
         ("GET", f"/v1.41/containers/{cid}/export"),
         ("GET", f"/v1.41/containers/{cid}/attach/ws?stdin=1&stream=1"),
-        ("GET", f"/v1.41/containers/{cid}/logs?follow=1"),  # endless stream
+        # Endless streams: Docker reads any value but 0/false/no/none as true.
+        ("GET", f"/v1.41/containers/{cid}/logs?follow=1"),
+        ("GET", f"{logs}&follow=yes"),
+        ("GET", f"{logs}&follow=%31"),
+        ("GET", f"{logs}&fol%6Cow=1"),
+        ("GET", f"{logs}&follow=0&follow=1"),
+        ("GET", f"/v1.41/containers/{cid}/logs?stdout=1&stderr=1&timestamps=1&since=0&tail=5000"),
+        ("GET", "/v1.41/containers/json?all=1&size=1"),
+        ("GET", "/v1.41/_ping?x=1"),
         ("GET", f"/v1.41/containers/{subject}/logs"),  # names instead of ids
         ("GET", f"/v1.41/containers/{cid}%2Fjson/logs"),  # encoded separators
         ("GET", "/v1.44/containers/json"),  # other API versions

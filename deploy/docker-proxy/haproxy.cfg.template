@@ -35,11 +35,16 @@ frontend dockerfrontend
     acl list   path -m reg ^/v1\.41/containers/json$
     acl logs   path -m reg ^/v1\.41/containers/[0-9a-f]{12,64}/logs$
     acl upgrade req.hdr(upgrade) -m found
-    acl follow url_param(follow) -m reg -i ^(1|true)$
+    # Exactly the queries the connector sends. An allowlist, not a denylist of values:
+    # Docker decodes the query and reads any value but 0/false/no/none as true, so
+    # follow=yes or fol%6Cow=1 would hold a log stream open forever.
+    acl has_query query -m found
+    acl list_q   query -m str all=1
+    acl logs_q   query -m reg ^stdout=1&stderr=1&timestamps=1&since=[0-9]{1,12}&tail=[0-9]{1,3}$
 
     http-request deny if upgrade
-    http-request deny if follow
-    http-request allow if read_method ping or read_method info or read_method nets or read_method list or read_method logs
+    http-request allow if read_method ping !has_query or read_method info !has_query or read_method nets !has_query
+    http-request allow if read_method list list_q or read_method logs logs_q
     http-request deny
 
     default_backend dockerbackend

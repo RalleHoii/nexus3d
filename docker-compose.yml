@@ -42,6 +42,8 @@ services:
     tmpfs:
       - /tmp
       - /run
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     networks: [docker-proxy]
     # no published ports: only reachable from the internal network
 

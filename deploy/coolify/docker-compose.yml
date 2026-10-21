@@ -1,11 +1,12 @@
 # Nexus3d on Coolify (docs/coolify.md). Build pack: Docker Compose,
 # Docker Compose Location: /deploy/coolify/docker-compose.yml
-# No `ports:`: Coolify's proxy routes the domain to port 8000 and terminates TLS.
+# Paths are relative to the repository root: Coolify runs compose with the repository
+# as project directory. No `ports:`: Coolify's proxy routes the domain to port 8000 and terminates TLS.
 
 services:
   nexus3d:
     build:
-      context: ../..
+      context: .
       dockerfile: Dockerfile
     restart: unless-stopped
     environment:
@@ -24,7 +25,7 @@ services:
     volumes:
       - nexus3d-data:/data
       # From the repository (enable "Preserve repository during deployment").
-      - ../../config:/etc/nexus3d:ro
+      - ./config:/etc/nexus3d:ro
     read_only: true
     tmpfs:
       - /tmp

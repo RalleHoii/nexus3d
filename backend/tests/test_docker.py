@@ -2,8 +2,10 @@
 
 import asyncio
 import json
+import re
 import struct
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import httpx2
@@ -16,6 +18,7 @@ from nexus3d.domain.clock import FixedClock
 NOW = datetime(2026, 1, 15, 12, 0, tzinfo=UTC)
 CID = "a" * 64
 SECRET = "hunter2-database-password"
+PROXY_CONFIG = Path(__file__).resolve().parents[2] / "deploy/docker-proxy/haproxy.cfg.template"
 
 CONTAINERS = [
     {
@@ -179,3 +182,19 @@ def test_logs_of_a_recreated_container_are_found_again() -> None:
     entries = _run(connector.query_logs("container:shop-api", NOW.replace(hour=11), 10))
 
     assert len(entries) == 2
+
+
+def test_every_request_passes_the_proxy_allowlist() -> None:
+    """The proxy allowlists exact queries (ADR 0014): a changed parameter would be refused."""
+    rules = dict(re.findall(r"acl (\w+_q)\s+query -m (?:str|reg) (\S+)", PROXY_CONFIG.read_text()))
+    fake = FakeDocker()
+    connector = _connector(fake)
+
+    _run(connector.sync_resources())
+    _run(connector.get_status())
+    _run(connector.query_logs("container:shop-api", NOW.replace(hour=11), 50))
+
+    queries = {r.url.path.rsplit("/", 1)[-1]: r.url.query.decode() for r in fake.requests}
+    assert queries["json"] == rules["list_q"]
+    assert re.fullmatch(rules["logs_q"].strip("^$"), queries["logs"])
+    assert {queries[p] for p in ("_ping", "info", "networks")} == {""}

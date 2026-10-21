@@ -26,14 +26,20 @@ everything else with 403:
 | `/v1.41/containers/json` | container list and state |
 | `/v1.41/containers/<id>/logs` | logs, by 12 to 64 hex digit id only |
 
-Requests with an `Upgrade` header and `follow=1` are refused. The raw path is matched
-(no URL decoding), so encoded separators cannot slip past the patterns. The proxy
-container runs with a read-only root filesystem on an internal network without
-published ports.
+The query string is allowlisted too: none for ping, info and networks, `all=1` for
+the list, and for logs exactly the connector's
+`stdout=1&stderr=1&timestamps=1&since=<n>&tail=<n>`. A denylist of values would not
+hold: Docker decodes the query and reads any value but `0`/`false`/`no`/`none` as
+true, so `follow=yes` or `fol%6Cow=1` would open an endless log stream. Requests with
+an `Upgrade` header are refused. Path and query are matched raw (no URL decoding), so
+encoded characters cannot slip past the patterns. The proxy container runs with a
+read-only root filesystem, no capabilities and `no-new-privileges`, on an internal
+network without published ports.
 
 ## Consequences
 
-- A new Docker API use in the connector needs a matching line in the allowlist; the
+- A new Docker API use in the connector, or a change to its query parameters, needs a
+  matching line in the allowlist; the
   integration test (`test_docker_integration.py`) checks both lists.
 - Pinning `v1.41` in the path also pins the API version the daemon must support
   (Docker 20.10 and later).

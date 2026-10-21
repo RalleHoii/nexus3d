@@ -1,5 +1,7 @@
 # Nexus3d on Coolify, also reading the Docker host it runs on (docs/coolify.md).
 # Docker Compose Location: /deploy/coolify/docker-compose.docker.yml
+# Paths are relative to the repository root: Coolify runs compose with the repository
+# as project directory.
 # The proxy passes exactly the reads Nexus3d makes (ADR 0014); Nexus3d never gets the
 # Docker socket. Declare in config/nexus.yaml:
 #   - { name: coolify-host, kind: docker, url: "http://socket-proxy:2375" }
@@ -7,7 +9,7 @@
 services:
   nexus3d:
     build:
-      context: ../..
+      context: .
       dockerfile: Dockerfile
     restart: unless-stopped
     environment:
@@ -23,7 +25,7 @@ services:
       NEXUS3D_LLM_BASE_URL: ${NEXUS3D_LLM_BASE_URL:-}
     volumes:
       - nexus3d-data:/data
-      - ../../config:/etc/nexus3d:ro
+      - ./config:/etc/nexus3d:ro
     read_only: true
     tmpfs:
       - /tmp
@@ -37,12 +39,14 @@ services:
     environment:
       DISABLE_IPV6: 1
     volumes:
-      - ../docker-proxy/haproxy.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro
+      - ./deploy/docker-proxy/haproxy.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
     read_only: true
     tmpfs:
       - /tmp
       - /run
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     networks: [docker-proxy]
 
 volumes:

@@ -147,6 +147,12 @@ _Last updated: 2026-10-20_
   Coolify.
 - Release decision: tag `v0.1.0` when the repository goes public; no published image for
   v0.1 (built from the repository).
+- Independent review of the allowlist (live bypass attempts against the proxy) found and
+  fixed: `follow=yes`, `follow=%31`, `fol%6Cow=1` opened endless log streams (now the exact
+  queries are allowlisted too); the Coolify compose paths resolved outside the repository
+  on Coolify (now relative to the repository root); the proxy kept its capabilities (now
+  `cap_drop: ALL`, `no-new-privileges`, covered by the integration test). Path tricks,
+  method tricks, request smuggling and absolute-form URIs did not get through.
 - Tests: 236 backend (3 skipped: Docker integration outside CI, real-model recordings),
   42 frontend, 15 end-to-end; Docker integration and compose smoke run locally.
 

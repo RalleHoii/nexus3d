@@ -2,12 +2,15 @@
 
 Coolify builds Nexus3d from your Git repository with the Docker Compose build pack,
 puts its proxy (with HTTPS) in front and keeps the data in a volume. Tested locally
-with the same compose files; Coolify itself has not been part of the tests yet.
+with the same compose files, run the way Coolify runs them
+(`docker compose --project-directory . -f deploy/coolify/docker-compose.yml`); Coolify
+itself has not been part of the tests yet.
 
 ## 1. Create the resource
 
 1. In Coolify: your project → **+ New** → your repository. The repository is private,
-   so use the GitHub App or a deploy key Coolify offers.
+   so use the GitHub App or a deploy key Coolify offers. Pick the branch to deploy;
+   until the next release reaches `main`, that is `dev`.
 2. **General → Build pipeline:**
    - **Build strategy:** Compose
    - **Base Directory:** `/`
@@ -52,6 +55,9 @@ Commit, then **Redeploy**.
 - The compose files set `NEXUS3D_COOKIE_SECURE=true` (HTTPS through Coolify's proxy)
   and trust the proxy's `X-Forwarded-For`, so sign-in throttling sees real client
   addresses. The container has no published port, so only the proxy can reach it.
+  Keep it that way: with **Connect to predefined network** enabled, or another
+  container (e.g. a tunnel) on the same network, that container could send its own
+  `X-Forwarded-For` and evade the sign-in throttling.
 - Reading the Coolify host means Nexus3d sees Coolify's own containers too (names,
   images, state, logs). Nothing else: the proxy refuses every other Docker API call.
 - Backups: the `nexus3d-data` volume holds one SQLite database.

@@ -61,7 +61,7 @@ class Settings(BaseSettings):
     llm_base_url: str | None = None
     """``openai-compatible`` only, e.g. ``http://127.0.0.1:11434/v1`` for Ollama."""
     llm_effort: Literal["low", "medium", "high", "xhigh", "max"] | None = "high"
-    """``anthropic`` only: reasoning effort. Empty for the model's default."""
+    """``anthropic`` only: reasoning effort."""
     llm_refusal_fallback: bool = True
     """``anthropic`` only: retry a request declined by a safety classifier on
     Anthropic's recommended fallback model (supported models only)."""
