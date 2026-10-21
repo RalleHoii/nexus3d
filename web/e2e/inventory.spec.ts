@@ -46,7 +46,7 @@ test("a device added by hand is checked, linked and survives export and import",
       page.waitForEvent("download"),
       dialog.getByRole("button", { name: "Download configuration" }).click(),
     ]);
-    const exported = await readFile((await download.path()) ?? "", "utf-8");
+    const exported = await readFile(await download.path(), "utf-8");
     expect(exported).toContain("name: gateway");
 
     await dialog.getByLabel("Configuration", { exact: true }).fill(exported.replace("port: 8765", "port: 9"));
