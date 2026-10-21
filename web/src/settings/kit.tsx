@@ -28,17 +28,26 @@ export function Pinned({ what }: { what: string }) {
   );
 }
 
-export function Submit({ label, busy, error, saved }: { label: string; busy: boolean; error: unknown; saved: boolean }) {
+export function Submit({ label, busy, error, saved, disabled = false, hint }: {
+  label: string;
+  busy: boolean;
+  error: unknown;
+  saved: boolean;
+  disabled?: boolean;
+  /** Shown instead of the result while the button is disabled. */
+  hint?: string;
+}) {
   return (
     <div className="mt-5 flex items-center gap-3">
       <button
         type="submit"
-        disabled={busy}
+        disabled={busy || disabled}
         className="rounded-md bg-ember px-3 py-2 text-sm font-medium text-bg disabled:opacity-60"
       >
         {busy ? "Saving…" : label}
       </button>
-      {saved && !busy && !error ? <span className="mono-label text-healthy">Saved</span> : null}
+      {disabled && hint ? <span className="text-sm text-faint">{hint}</span> : null}
+      {saved && !busy && !error && !disabled ? <span className="mono-label text-healthy">Saved</span> : null}
       {error ? (
         <p role="alert" className="text-sm text-down">
           {errorText(error)}

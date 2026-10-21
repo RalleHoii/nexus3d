@@ -196,7 +196,7 @@ export function InventoryPanel({ settings, submitLabel, onSaved }: PanelProps) {
       title="Devices and services by hand"
       intro="Everything Nexus3d cannot discover: routers, switches, a NAS, services without an API. Give a resource an HTTP or TCP check to see its status; without one it shows as unknown."
     >
-      <form onSubmit={submit}>
+      <div>
         <div className="flex items-center gap-2">
           <input aria-label="Search resources" placeholder="Search" value={filter} onChange={(e) => { setFilter(e.target.value); }} className={inputClass} />
           <button
@@ -223,6 +223,7 @@ export function InventoryPanel({ settings, submitLabel, onSaved }: PanelProps) {
                   const taken = new Set(rows.map((x) => x.name));
                   let copy = `${r.name}-copy`;
                   for (let n = 2; taken.has(copy); n += 1) copy = `${r.name}-copy-${String(n)}`;
+                  setEditing(null); // positions shift: never edit the wrong row
                   setRows([...rows.slice(0, i + 1), { ...r, name: copy }, ...rows.slice(i + 1)]);
                 }}
                 className="mono-label text-muted hover:text-fg"
@@ -233,6 +234,7 @@ export function InventoryPanel({ settings, submitLabel, onSaved }: PanelProps) {
                 type="button"
                 aria-label={`Delete ${r.name}`}
                 onClick={() => {
+                  setEditing(null);
                   setRows(rows.filter((_, k) => k !== i).map((x) => ({ ...x, depends_on: (x.depends_on ?? []).filter((d) => d !== r.name) })));
                 }}
                 className="mono-label text-muted hover:text-down"
@@ -242,8 +244,7 @@ export function InventoryPanel({ settings, submitLabel, onSaved }: PanelProps) {
             </li>
           ))}
         </ul>
-        <Submit label={submitLabel} busy={save.isPending} error={save.error} saved={save.isSuccess} />
-      </form>
+      </div>
       {editing !== null ? (
         <div className="mt-4">
           <ResourceEditor
@@ -264,6 +265,16 @@ export function InventoryPanel({ settings, submitLabel, onSaved }: PanelProps) {
           />
         </div>
       ) : null}
+      <form onSubmit={submit}>
+        <Submit
+          label={submitLabel}
+          busy={save.isPending}
+          error={save.error}
+          saved={save.isSuccess}
+          disabled={editing !== null}
+          hint="Finish the resource first (Done or Cancel)."
+        />
+      </form>
       <details className="mt-5">
         <summary className="mono-label cursor-pointer text-muted">Add many at once (CSV)</summary>
         <p className="mt-2 text-sm text-faint">
