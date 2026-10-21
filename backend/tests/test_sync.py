@@ -252,3 +252,32 @@ def test_resources_of_unconfigured_sources_are_retired(
 
     with session_factory() as session:
         assert queries.list_resources(session, clock.now()).items == []
+
+
+def test_an_edge_reported_by_a_connector_replaces_the_declared_one(
+    session_factory: SessionFactory, clock: FixedClock
+) -> None:
+    """A source name reused for another kind, with the same ids: the connector's edge
+    must not collide with the one declared before (it once failed the sync)."""
+    from nexus3d.db import transaction
+    from nexus3d.inventory.sync import (
+        DeclaredRelation,
+        apply_declared_relations,
+        apply_sync,
+        ensure_source,
+    )
+
+    records = [ResourceRecord(n, ResourceType.SERVICE, n) for n in ("x", "y")]
+    declared = [DeclaredRelation("lab", "x", "lab", "y")]
+    with transaction(session_factory) as session:
+        source = ensure_source(session, "lab", "manual", clock.now())
+        apply_sync(session, source, InventorySnapshot(records, []), None, clock.now())
+        assert apply_declared_relations(session, declared) == 1
+    with transaction(session_factory) as session:
+        source = ensure_source(session, "lab", "probe", clock.now())
+        reported = [RelationRecord("x", "y", RelationType.DEPENDS_ON)]
+        apply_sync(session, source, InventorySnapshot(records, reported), None, clock.now())
+        apply_declared_relations(session, [])
+    with session_factory() as session:
+        [edge] = session.scalars(select(RelationRow)).all()
+        assert edge.origin.value == "discovered"

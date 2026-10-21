@@ -21,8 +21,8 @@ from nexus3d.connectors.base import (
 )
 from nexus3d.connectors.probe import (
     MAX_PARALLEL,
-    SYNC_BUDGET_SECONDS,
     TIMEOUT_SECONDS,
+    CheckRounds,
     http_check,
     probe_client,
     tcp_check,
@@ -73,6 +73,7 @@ class ManualConnector(Connector):
         self._ttl = ttl_seconds
         self._client = http_client or probe_client()
         self._slots = asyncio.Semaphore(MAX_PARALLEL)
+        self._rounds = CheckRounds()
 
     async def sync_resources(self) -> InventorySnapshot:
         resources = []
@@ -84,14 +85,11 @@ class ManualConnector(Connector):
         return InventorySnapshot(resources=resources, relations=[])
 
     async def get_status(self) -> Sequence[StatusObservation]:
-        tasks = [asyncio.create_task(self._run(e)) for e in self._entries if e.check]
-        if not tasks:
-            return []
-        done, pending = await asyncio.wait(tasks, timeout=SYNC_BUDGET_SECONDS)
-        for task in pending:
-            task.cancel()
-        await asyncio.gather(*pending, return_exceptions=True)
-        return [t.result() for t in done if not t.cancelled() and t.exception() is None]
+        """Results within the sync budget (see ``CheckRounds``)."""
+        checked = [e for e in self._entries if e.check]
+        return await self._rounds.run(
+            checked, lambda e: (e.name, e.check.kind if e.check else ""), self._run
+        )
 
     async def get_status_of(self, external_id: str) -> Sequence[StatusObservation]:
         return [await self._run(e) for e in self._entries if e.check and e.name == external_id]

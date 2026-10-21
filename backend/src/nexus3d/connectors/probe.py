@@ -12,10 +12,10 @@ import ipaddress
 import socket
 import ssl
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import ClassVar
+from typing import Any, ClassVar
 from urllib.parse import urlsplit
 
 import httpx2
@@ -39,6 +39,42 @@ SLOW_SECONDS = 3.0
 CERT_WARNING_DAYS = 14
 MAX_PARALLEL = 32
 """With 500 endpoints (up to 3 checks each) a sync still ends in about a minute."""
+
+
+class CheckRounds:
+    """Runs all checks of a sync within ``SYNC_BUDGET_SECONDS``.
+
+    Checks the budget cuts off run first in the next round, so the same ones are not
+    left out every time; until then their last observation is reported again with its
+    own time, so it goes stale (last known status) instead of disappearing (unknown).
+    """
+
+    def __init__(self) -> None:
+        self._last: dict[tuple[str, str], StatusObservation] = {}
+        self._behind: set[tuple[str, str]] = set()
+
+    async def run[C](
+        self,
+        checks: Sequence[C],
+        key: Callable[[C], tuple[str, str]],
+        run: Callable[[C], Coroutine[Any, Any, StatusObservation]],
+    ) -> list[StatusObservation]:
+        if not checks:
+            return []
+        # The semaphore admits waiting checks in order: the ones left behind go first.
+        ordered = sorted(checks, key=lambda c: key(c) not in self._behind)
+        tasks = {asyncio.create_task(run(c)): key(c) for c in ordered}
+        done, pending = await asyncio.wait(tasks, timeout=SYNC_BUDGET_SECONDS)
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+        results = [t.result() for t in done if not t.cancelled() and t.exception() is None]
+        finished = {(o.external_id, o.signal) for o in results}
+        wanted = set(tasks.values())
+        self._last = {k: v for k, v in self._last.items() if k in wanted}
+        self._last.update(((o.external_id, o.signal), o) for o in results)
+        self._behind = wanted - finished
+        return results + [self._last[k] for k in self._behind if k in self._last]
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,6 +147,7 @@ class ProbeConnector(Connector):
         self._ttl = ttl_seconds
         self._client = http_client or probe_client()
         self._slots = asyncio.Semaphore(MAX_PARALLEL)
+        self._rounds = CheckRounds()
         self._ssl_context = ssl_context
 
     # --- Inventory ---
@@ -164,16 +201,10 @@ class ProbeConnector(Connector):
     # --- Status ---
 
     async def get_status(self) -> Sequence[StatusObservation]:
-        """Results within ``SYNC_BUDGET_SECONDS``; checks still running then are
-        cancelled and reported next time (their last observation goes stale)."""
-        tasks = [asyncio.create_task(self._run(c)) for c in self._checks()]
-        if not tasks:
-            return []
-        done, pending = await asyncio.wait(tasks, timeout=SYNC_BUDGET_SECONDS)
-        for task in pending:
-            task.cancel()
-        await asyncio.gather(*pending, return_exceptions=True)
-        return [t.result() for t in done if not t.cancelled() and t.exception() is None]
+        """Results within ``SYNC_BUDGET_SECONDS`` (see ``CheckRounds``)."""
+        return await self._rounds.run(
+            self._checks(), lambda c: (c.external_id, c.signal), self._run
+        )
 
     async def get_status_of(self, external_id: str) -> Sequence[StatusObservation]:
         return [await self._run(c) for c in self._checks() if c.external_id == external_id]

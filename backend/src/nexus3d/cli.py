@@ -2,13 +2,18 @@
 
 Export and import work on the database directly, with the same validation as the
 console (ADR 0016). A running server picks up an import at its next start or the
-next settings change in the console.
+next settings change in the console. In a container, use stdin and stdout:
+
+    docker compose exec nexus3d nexus3d export > nexus3d-config.yaml
+    docker compose exec -T nexus3d nexus3d import - < nexus3d-config.yaml
 """
 
 import argparse
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+
+from sqlalchemy.engine import make_url
 
 from nexus3d.audit.log import record
 from nexus3d.db import (
@@ -22,12 +27,14 @@ from nexus3d.domain import AuditAction, AuditOutcome
 from nexus3d.domain.clock import SystemClock
 from nexus3d.preferences import store
 from nexus3d.preferences.portable import (
+    ImportPlan,
     InvalidDocumentError,
     Mode,
     export_text,
     plan_import,
     read_document,
 )
+from nexus3d.preferences.store import Preferences
 from nexus3d.settings import Settings, get_settings
 from nexus3d.wiring import pinned
 
@@ -40,80 +47,117 @@ def _factory(settings: Settings) -> SessionFactory:
     return create_session_factory(engine)
 
 
+def _database_exists(settings: Settings) -> bool:
+    url = make_url(settings.database_url)
+    return not url.database or url.database == ":memory:" or Path(url.database).exists()
+
+
+def _fail(message: str) -> int:
+    print(f"error: {message}", file=sys.stderr)
+    return 2
+
+
 def export(settings: Settings, output: Path | None) -> int:
     factory = _factory(settings)
+    with factory() as session:
+        text = export_text(
+            store.load(session), skip={s.name for s in pinned(settings).file_sources}
+        )
+    try:
+        if output is None:
+            sys.stdout.write(text)
+        else:
+            output.write_text(text, encoding="utf-8")
+    except OSError as exc:
+        return _fail(f"cannot write {output}: {exc.strerror or exc}")
     with transaction(factory) as session:
-        text = export_text(store.load(session))
         record(
             session,
             at=SystemClock().now(),
             actor=ACTOR,
-            action=AuditAction.SETTINGS_CHANGED,
+            action=AuditAction.SETTINGS_EXPORTED,
             outcome=AuditOutcome.SUCCESS,
             detail="configuration exported",
         )
-    if output is None:
-        sys.stdout.write(text)
-    else:
-        output.write_text(text, encoding="utf-8")
     return 0
 
 
+def _read(path: Path) -> str:
+    if str(path) == "-":
+        return sys.stdin.read()
+    return path.read_text(encoding="utf-8")
+
+
+def _show(plan: ImportPlan) -> None:
+    for label, names in (
+        ("add", plan.added),
+        ("change", plan.changed),
+        ("remove", plan.removed),
+        ("keep", plan.unchanged),
+    ):
+        for name in names:
+            print(f"{label:>6}  source {name}")
+    for line in plan.settings:
+        print(f"   set  {line}")
+    for note in plan.notes:
+        print(f"  note  {note}")
+
+
 def import_(settings: Settings, path: Path, *, replace: bool, dry_run: bool) -> int:
-    factory = _factory(settings)
-    fixed = pinned(settings)
-    reserved = {"demo"} | {s.name for s in fixed.file_sources}
     try:
-        document = read_document(path.read_text(encoding="utf-8"))
+        document = read_document(_read(path))
+    except OSError as exc:
+        return _fail(f"cannot read {path}: {exc.strerror or exc}")
+    except UnicodeError:
+        return _fail(f"{path} is not UTF-8 text")
     except InvalidDocumentError as exc:
         for error in exc.errors:
             print(f"error: {error}", file=sys.stderr)
         return 2
+    fixed = pinned(settings)
     mode: Mode = "replace" if replace else "merge"
-    with store.WRITES, transaction(factory) as session:
-        try:
-            plan = plan_import(
-                store.load(session),
-                document,
-                mode,
-                reserved=reserved,
-                pinned_demo=fixed.demo,
-                pinned_assistant=fixed.assistant,
-                pinned_proxy=fixed.proxy,
-            )
-        except InvalidDocumentError as exc:
-            for error in exc.errors:
-                print(f"error: {error}", file=sys.stderr)
-            return 2
-        for label, names in (
-            ("add", plan.added),
-            ("change", plan.changed),
-            ("remove", plan.removed),
-            ("keep", plan.unchanged),
-        ):
-            for name in names:
-                print(f"{label:>6}  source {name}")
-        for line in plan.settings:
-            print(f"   set  {line}")
-        for note in plan.notes:
-            print(f"  note  {note}")
-        if dry_run:
-            print("dry run: nothing changed")
-            session.rollback()
-            return 0
-        now = SystemClock().now()
-        store.save(session, plan.preferences, now)
-        if plan.drop_key and store.api_key(session):
-            store.set_api_key(session, None, now)
-        record(
-            session,
-            at=now,
-            actor=ACTOR,
-            action=AuditAction.SETTINGS_CHANGED,
-            outcome=AuditOutcome.SUCCESS,
-            detail=f"configuration imported ({mode}): {plan.summary()}"[:500],
+
+    def plan_for(current: Preferences) -> ImportPlan:
+        return plan_import(
+            current,
+            document,
+            mode,
+            reserved={"demo"} | {s.name for s in fixed.file_sources},
+            pinned_demo=fixed.demo,
+            pinned_assistant=fixed.assistant,
+            pinned_proxy=fixed.proxy,
         )
-    print("imported; a running server applies it at its next start")
+
+    try:
+        if dry_run and not _database_exists(settings):
+            _show(plan_for(Preferences()))  # a dry run never creates the database
+            print("dry run: nothing changed (no database yet)")
+            return 0
+        factory = _factory(settings)
+        with store.WRITES, transaction(factory) as session:
+            plan = plan_for(store.load(session))
+            _show(plan)
+            if dry_run:
+                print("dry run: nothing changed")
+                session.rollback()
+                return 0
+            now = SystemClock().now()
+            store.save(session, plan.preferences, now)
+            if plan.drop_key and store.api_key(session):
+                store.set_api_key(session, None, now)
+            record(
+                session,
+                at=now,
+                actor=ACTOR,
+                action=AuditAction.SETTINGS_CHANGED,
+                outcome=AuditOutcome.SUCCESS,
+                detail=f"configuration imported ({mode}): {plan.summary()}"[:500],
+            )
+    except InvalidDocumentError as exc:
+        for error in exc.errors:
+            print(f"error: {error}", file=sys.stderr)
+        return 2
+    print("imported; a running server applies it at its next start or settings change")
     return 0
 
 
@@ -124,7 +168,7 @@ def main(argv: Sequence[str] | None = None, *, serve: object = None) -> int:
     ex = commands.add_parser("export", help="write the configuration as YAML, without secrets")
     ex.add_argument("-o", "--output", type=Path, help="file to write (default: stdout)")
     im = commands.add_parser("import", help="import a configuration exported before")
-    im.add_argument("file", type=Path)
+    im.add_argument("file", type=Path, help="the file, or - for stdin")
     im.add_argument("--replace", action="store_true", help="remove sources not in the file")
     im.add_argument("--dry-run", action="store_true", help="show the changes only")
     args = parser.parse_args(argv)

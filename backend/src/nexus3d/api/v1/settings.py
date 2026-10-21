@@ -4,6 +4,8 @@ What the operator fixed (environment variables, ``nexus.yaml``) is shown but can
 changed here. The AI provider's API key can be set and removed, never read back.
 """
 
+import asyncio
+
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
@@ -12,7 +14,7 @@ from nexus3d.api.problems import PROBLEM_RESPONSES
 from nexus3d.api.security import UserDep
 from nexus3d.api.v1.changes import Changed, apply_change, first_error, taken_names
 from nexus3d.audit.log import record
-from nexus3d.config import ProbeSourceConfig, SourceConfig
+from nexus3d.config import ManualSourceConfig, NexusConfig, ProbeSourceConfig, SourceConfig
 from nexus3d.db import transaction
 from nexus3d.domain import AuditAction, AuditOutcome
 from nexus3d.preferences import store
@@ -157,6 +159,8 @@ def _view(context: AppContext, request: Request) -> SettingsView:
 def _summary(source: SourceConfig) -> str:
     if isinstance(source, ProbeSourceConfig):
         return f"{source.name} (websites: {len(source.endpoints)})"
+    if isinstance(source, ManualSourceConfig):
+        return f"{source.name} (by hand: {len(source.resources)})"
     return f"{source.name} (docker)"
 
 
@@ -302,12 +306,12 @@ async def set_onboarding(
 def export_settings(context: ContextDep, user: UserDep) -> Response:
     """The console's configuration as YAML, without secrets (ADR 0016)."""
     with transaction(context.session_factory) as session:
-        text = export_text(store.load(session))
+        text = export_text(store.load(session), skip=taken_names(context))
         record(
             session,
             at=context.clock.now(),
             actor=user.username,
-            action=AuditAction.SETTINGS_CHANGED,
+            action=AuditAction.SETTINGS_EXPORTED,
             outcome=AuditOutcome.SUCCESS,
             detail="configuration exported",
         )
@@ -318,12 +322,14 @@ def export_settings(context: ContextDep, user: UserDep) -> Response:
     )
 
 
-def _plan(context: AppContext, current: Preferences, body: ImportRequest) -> ImportPlan:
+def _plan(
+    context: AppContext, current: Preferences, document: NexusConfig, mode: Mode
+) -> ImportPlan:
     pinned = context.pinned
     return plan_import(
         current,
-        read_document(body.content),
-        body.mode,
+        document,
+        mode,
         reserved=taken_names(context),
         pinned_demo=pinned.demo,
         pinned_assistant=pinned.assistant,
@@ -334,10 +340,11 @@ def _plan(context: AppContext, current: Preferences, body: ImportRequest) -> Imp
 @router.post("/import/preview", operation_id="previewImport")
 def preview_import(body: ImportRequest, context: ContextDep) -> ImportPreview:
     """What an import would change. Changes nothing."""
-    with context.session_factory() as session:
-        current = store.load(session)
     try:
-        plan = _plan(context, current, body)
+        document = read_document(body.content)
+        with context.session_factory() as session:
+            current = store.load(session)
+        plan = _plan(context, current, document, body.mode)
     except InvalidDocumentError as exc:
         return ImportPreview(
             valid=False,
@@ -366,10 +373,15 @@ async def import_settings(
     body: ImportRequest, context: ContextDep, user: UserDep, request: Request
 ) -> SettingsView:
     """Apply an exported configuration as a whole, or nothing (422 with the reasons)."""
+    try:
+        # Read before taking the settings lock: other changes need not wait for it.
+        document = await asyncio.to_thread(read_document, body.content)
+    except InvalidDocumentError as exc:
+        raise HTTPException(422, "; ".join(exc.errors)[:2000]) from None
 
     def change(p: Preferences, stored: str | None) -> Changed:
         try:
-            plan = _plan(context, p, body)
+            plan = _plan(context, p, document, body.mode)
         except InvalidDocumentError as exc:
             raise HTTPException(422, "; ".join(exc.errors)[:2000]) from None
         detail = f"configuration imported ({body.mode}): {plan.summary()}"

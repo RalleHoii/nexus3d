@@ -7,6 +7,7 @@ untrusted input: it is parsed with limits (``config.parse_document``), validated
 every other source, previewed as a diff, and applied as a whole or not at all.
 """
 
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -32,7 +33,9 @@ class InvalidDocumentError(ValueError):
         self.errors = errors
 
 
-def export_text(preferences: Preferences) -> str:
+def export_text(preferences: Preferences, *, skip: Collection[str] = ()) -> str:
+    """The export; sources named in ``skip`` (shadowed by ``nexus.yaml``, so not in
+    effect) are left out, or the server would refuse its own backup."""
     settings: dict[str, Any] = {"behind_proxy": preferences.behind_proxy}
     if preferences.demo is not None:
         settings["demo"] = preferences.demo
@@ -43,9 +46,15 @@ def export_text(preferences: Preferences) -> str:
     document = {
         "version": FORMAT_VERSION,
         "settings": settings,
-        "sources": [s.model_dump(mode="json", exclude_defaults=True) for s in preferences.sources],
+        "sources": [
+            s.model_dump(mode="json", exclude_defaults=True)
+            for s in preferences.sources
+            if s.name not in skip
+        ],
     }
-    return HEADER + yaml.safe_dump(document, sort_keys=False, allow_unicode=True)
+    left_out = sorted(s.name for s in preferences.sources if s.name in skip)
+    note = f"# Left out, declared in nexus.yaml: {', '.join(left_out)}\n" if left_out else ""
+    return HEADER + note + yaml.safe_dump(document, sort_keys=False, allow_unicode=True)
 
 
 def _messages(exc: ValidationError, limit: int = 10) -> list[str]:

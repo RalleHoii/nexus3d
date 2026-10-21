@@ -12,7 +12,7 @@ job of the diagnosis workflow, not of this module.
 
 import uuid
 from collections import defaultdict, deque
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -75,6 +75,101 @@ def dependency_closure(graph: DependencyGraph, node: uuid.UUID) -> set[uuid.UUID
     return seen
 
 
+def _components(graph: DependencyGraph) -> list[list[uuid.UUID]]:
+    """Strongly connected components of the dependency graph (resources that depend on
+    each other in a cycle), each listed after all components it depends on. Tarjan's
+    algorithm without recursion, so long chains cannot exhaust the stack."""
+    index: dict[uuid.UUID, int] = {}
+    low: dict[uuid.UUID, int] = {}
+    stack: list[uuid.UUID] = []
+    on_stack: set[uuid.UUID] = set()
+    components: list[list[uuid.UUID]] = []
+
+    def visit(node: uuid.UUID) -> Iterator[uuid.UUID]:
+        index[node] = low[node] = len(index)
+        stack.append(node)
+        on_stack.add(node)
+        return iter(graph.depends_on.get(node, ()))
+
+    for root in graph.depends_on:
+        if root in index:
+            continue
+        work = [(root, visit(root))]
+        while work:
+            node, children = work[-1]
+            for child in children:
+                if child not in index:
+                    work.append((child, visit(child)))
+                    break
+                if child in on_stack:
+                    low[node] = min(low[node], index[child])
+            else:
+                work.pop()
+                if work:
+                    parent = work[-1][0]
+                    low[parent] = min(low[parent], low[node])
+                if low[node] == index[node]:
+                    component: list[uuid.UUID] = []
+                    while True:
+                        member = stack.pop()
+                        on_stack.discard(member)
+                        component.append(member)
+                        if member == node:
+                            break
+                    components.append(component)
+    return components
+
+
+@dataclass(frozen=True, slots=True)
+class FailingReach:
+    """Which failing resources each failing resource transitively depends on, as bit
+    sets over ``order`` (bit ``i`` stands for ``order[i]``)."""
+
+    order: list[uuid.UUID]
+    masks: dict[uuid.UUID, int]
+    component_of: dict[uuid.UUID, int]
+    """Resources in one dependency cycle share a component."""
+
+    def members(self, mask: int) -> set[uuid.UUID]:
+        found = set()
+        while mask:
+            lowest = mask & -mask
+            found.add(self.order[lowest.bit_length() - 1])
+            mask ^= lowest
+        return found
+
+
+def failing_dependencies(graph: DependencyGraph, failing: Iterable[uuid.UUID]) -> FailingReach:
+    """One pass over the components with bit sets, instead of one graph walk per failing
+    resource: thousands of failing resources with many dependencies stay fast."""
+    order = list(dict.fromkeys(failing))
+    bit = {n: 1 << i for i, n in enumerate(order)}
+    component_of: dict[uuid.UUID, int] = {}
+    below: list[int] = []  # failing resources strictly below a component
+    inside: list[int] = []  # failing resources in a component
+    sizes: list[int] = []
+    for ci, component in enumerate(_components(graph)):
+        for n in component:
+            component_of[n] = ci
+        mask = 0
+        for n in component:
+            for d in graph.depends_on.get(n, ()):
+                cd = component_of[d]
+                if cd != ci:
+                    mask |= below[cd] | inside[cd]
+        below.append(mask)
+        inside.append(sum(bit.get(n, 0) for n in component))
+        sizes.append(len(component))
+    masks: dict[uuid.UUID, int] = {}
+    for n in order:
+        if n not in component_of:
+            masks[n] = 0
+            continue
+        c = component_of[n]
+        masks[n] = (below[c] | (inside[c] if sizes[c] > 1 else 0)) & ~bit[n]
+    return FailingReach(order=order, masks=masks, component_of=component_of)
+
+
 def _assign(
     graph: DependencyGraph,
     since: Mapping[uuid.UUID, datetime],
@@ -84,20 +179,42 @@ def _assign(
     """Group failing resources by origin; every resource ends up in exactly one group.
 
     A failing dependency can explain a failure only if it started failing no later.
-    Origins are failing resources with no such dependency. A resource explained by
-    several origins joins the newest one (the most recent change is the likeliest
-    trigger), so incidents never merge through a shared dependent.
+    Origins are failing resources with no such dependency. Resources that depend on
+    each other in a cycle and started failing together form one origin (one incident,
+    not one per member). A resource explained by several origins joins the newest one
+    (the most recent change is the likeliest trigger), so incidents never merge
+    through a shared dependent.
     """
-    failing = set(since)
-    explained_by = {
-        n: {d for d in dependency_closure(graph, n) & failing if since[d] <= since[n]}
-        for n in failing
-    }
-    origins = {n for n, deps in explained_by.items() if not deps}
-    groups: dict[uuid.UUID, set[uuid.UUID]] = {o: {o} for o in origins}
-    for n in sorted(failing - origins, key=lambda r: names.get(r, "")):
-        candidates = explained_by[n] & origins
-        if not candidates:  # only explained through a dependency cycle
+    # Bits in order of failing since: "failing no later than n" is a prefix of bits.
+    by_since = sorted(since, key=lambda n: (since[n], str(n)))
+    reach = failing_dependencies(graph, by_since)
+    no_later: dict[uuid.UUID, int] = {}
+    end = len(by_since)
+    for i in range(len(by_since) - 1, -1, -1):
+        if i + 1 < len(by_since) and since[by_since[i + 1]] != since[by_since[i]]:
+            end = i + 1
+        no_later[by_since[i]] = (1 << end) - 1
+    explained_by = {n: reach.masks[n] & no_later[n] for n in by_since}
+    bit = {n: 1 << i for i, n in enumerate(by_since)}
+
+    together: dict[tuple[object, datetime], list[uuid.UUID]] = defaultdict(list)
+    for n in by_since:
+        together[(reach.component_of.get(n, n), since[n])].append(n)
+    origin_of: dict[uuid.UUID, uuid.UUID] = {}
+    origin_bits = 0
+    groups: dict[uuid.UUID, set[uuid.UUID]] = {}
+    for members in together.values():
+        mask = sum(bit[n] for n in members)
+        if all(explained_by[n] & ~mask == 0 for n in members):
+            origin = min(
+                members, key=lambda o: (-_SEVERITY.get(statuses[o], 0), names.get(o, ""), str(o))
+            )
+            groups[origin] = set(members)
+            origin_of.update(dict.fromkeys(members, origin))
+            origin_bits |= mask
+    for n in sorted(set(since) - origin_of.keys(), key=lambda r: names.get(r, "")):
+        candidates = {origin_of[d] for d in reach.members(explained_by[n] & origin_bits)}
+        if not candidates:  # cannot happen (explanations are transitive); stay safe
             groups[n] = {n}
             continue
         origin = max(

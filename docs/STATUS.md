@@ -188,8 +188,25 @@ image on ghcr.io) → M8b city view.
   themes (neon night default, miniature, holographic, black and white); built in M8b.
 - M7a built: manual sources with the new `device` type, HTTP/TCP checks, declared
   dependencies across sources, export/import (preview, merge/replace, CLI), UI under
-  Settings → By hand / Backup and in the setup assistant (ADR 0016). Under independent
-  review before the report.
+  Settings → By hand / Backup and in the setup assistant (ADR 0016).
+- M7a review (independent subagent) fixed with tests:
+  - must-fix: a hexadecimal integer of thousands of digits made the stored settings
+    unreadable and silently reset them (now bounded, and unreadable settings are kept);
+  - import parser bounded in time and memory (checked on events: depth, values, one
+    document, no tags; only plain decimal numbers; 70 s worst case before, under 1 s now),
+    read outside the settings lock, no more 500 on deep nesting;
+  - dependency cycles: one incident per cycle instead of one per member, and incident
+    grouping in one pass over the condensed graph (20 s → 0.2 s at 1000 failing
+    resources with 50 dependencies each); at most 5000 declared dependencies;
+  - checks cut off by the sync budget go stale instead of unknown and run first next time;
+  - frontend: CSV lines overwrote an open row, editing dropped `expect_status` and value
+    types, an import could apply another mode than its preview;
+  - `nexus.yaml` with anchors works again; nits: names and refs (control characters,
+    stray `/`), credential keys and values, trailing-dot host names, an edge reported by a
+    connector colliding with a declared one, shadowed sources in the export, CLI errors
+    and dry run, export audited as its own action, `version: true`.
+- M7c (Bedienung, `docs/phase-1/03-bedienung.md`) in progress: backend for changing
+  single resources from the views is done.
 
 ## Open (maintainer)
 
@@ -204,8 +221,8 @@ image on ghcr.io) → M8b city view.
 
 ## Known issues and decisions pending
 
-- Relations across sources (e.g. a website served by a container) are not supported yet
-  (ADR 0013); topologies of different sources are separate.
+- Relations across sources are only declared by hand (ADR 0016); connectors do not
+  discover them.
 - In the cloud dev container Docker works only after starting `dockerd` manually, and
   image pulls from Docker Hub are rate-limited (mirror.gcr.io works).
 - `openapi-typescript` declares a peer dependency on TypeScript 5; it works with 6.0.

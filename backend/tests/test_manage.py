@@ -170,3 +170,20 @@ def test_every_change_is_audited(console: TestClient) -> None:
         "changed inventory/router",
         "added inventory/router",
     ]
+
+
+def test_the_explicit_form_of_a_name_is_renamed_and_removed_too(console: TestClient) -> None:
+    _add(console, {"name": "router", "type": "device"})
+    _add(console, {"name": "nas", "type": "host", "depends_on": ["inventory/router"]})
+
+    console.put(
+        "/api/v1/inventory/manual/inventory/router", json={"name": "gateway", "type": "device"}
+    )
+    by_name = {r["name"]: r for s in _sources(console) for r in s["resources"]}
+    assert by_name["nas"]["depends_on"] == ["inventory/gateway"]
+
+    deleted = console.delete("/api/v1/inventory/manual/inventory/gateway").json()
+    assert [d["ref"] for d in deleted["dependents"]] == ["inventory/gateway"]
+    console.post("/api/v1/inventory/manual/restore", json=deleted)
+    by_name = {r["name"]: r for s in _sources(console) for r in s["resources"]}
+    assert by_name["nas"]["depends_on"] == ["inventory/gateway"]

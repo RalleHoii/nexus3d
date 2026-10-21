@@ -1,5 +1,9 @@
+import random
+import time
+import uuid
+from collections import defaultdict
 from collections.abc import Sequence
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 
@@ -13,7 +17,13 @@ from nexus3d.db import SessionFactory, transaction
 from nexus3d.domain import EventKind, IncidentState, MemberRole, RelationType, ResourceType, Status
 from nexus3d.domain.clock import FixedClock
 from nexus3d.incidents import queries
-from nexus3d.incidents.detection import evaluate
+from nexus3d.incidents.detection import (
+    DependencyGraph,
+    _assign,
+    dependency_closure,
+    evaluate,
+    failing_dependencies,
+)
 from nexus3d.incidents.models import EventRow
 from nexus3d.inventory.models import ResourceRow
 from nexus3d.inventory.sync import apply_sync, ensure_source
@@ -205,3 +215,90 @@ def test_old_resolved_incidents_are_pruned(
         queries.prune_incidents(session, keep_resolved=1)
     with session_factory() as session:
         assert len(queries.list_incidents(session)) == 1
+
+
+# --- grouping with dependency cycles (declared by hand, ADR 0016) ---
+
+
+def _graph(edges: Sequence[tuple[uuid.UUID, uuid.UUID]]) -> DependencyGraph:
+    out: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
+    into: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
+    for a, b in edges:
+        out[a].add(b)
+        into[b].add(a)
+    return DependencyGraph(
+        depends_on={k: frozenset(v) for k, v in out.items()},
+        dependents={k: frozenset(v) for k, v in into.items()},
+    )
+
+
+def _ids_for(*names: str) -> dict[str, uuid.UUID]:
+    return {n: uuid.uuid5(uuid.NAMESPACE_DNS, n) for n in names}
+
+
+def test_resources_failing_together_in_a_cycle_are_one_incident() -> None:
+    ids = _ids_for("router", "nas", "photos")
+    graph = _graph(
+        [(ids["router"], ids["nas"]), (ids["nas"], ids["router"]), (ids["photos"], ids["nas"])]
+    )
+    at = datetime(2026, 1, 1, tzinfo=UTC)
+    names = {v: k for k, v in ids.items()}
+
+    groups = _assign(
+        graph, dict.fromkeys(ids.values(), at), dict.fromkeys(ids.values(), Status.DOWN), names
+    )
+
+    assert {names[o]: {names[m] for m in g} for o, g in groups.items()} == {
+        "nas": {"nas", "router", "photos"}
+    }
+
+
+def test_the_first_to_fail_in_a_cycle_is_the_origin() -> None:
+    ids = _ids_for("a", "b", "c")
+    graph = _graph([(ids["a"], ids["b"]), (ids["b"], ids["c"]), (ids["c"], ids["a"])])
+    at = datetime(2026, 1, 1, tzinfo=UTC)
+    since = {ids["a"]: at, ids["b"]: at + timedelta(seconds=5), ids["c"]: at + timedelta(seconds=9)}
+    names = {v: k for k, v in ids.items()}
+
+    groups = _assign(graph, since, dict.fromkeys(ids.values(), Status.DOWN), names)
+
+    assert {names[o]: {names[m] for m in g} for o, g in groups.items()} == {"a": {"a", "b", "c"}}
+
+
+def test_a_long_ring_opens_one_incident() -> None:
+    nodes = [uuid.uuid4() for _ in range(2000)]
+    graph = _graph([(n, nodes[(i + 1) % len(nodes)]) for i, n in enumerate(nodes)])
+    at = datetime(2026, 1, 1, tzinfo=UTC)
+
+    groups = _assign(graph, dict.fromkeys(nodes, at), dict.fromkeys(nodes, Status.DOWN), {})
+
+    assert len(groups) == 1 and len(next(iter(groups.values()))) == 2000
+
+
+def test_failing_dependencies_match_a_walk_of_the_graph() -> None:
+    rng = random.Random(7)  # noqa: S311 - reproducible test data
+    for _ in range(30):
+        nodes = [uuid.uuid4() for _ in range(40)]
+        edges = [(rng.choice(nodes), rng.choice(nodes)) for _ in range(rng.randint(10, 120))]
+        graph = _graph([(a, b) for a, b in edges if a != b])
+        failing = set(rng.sample(nodes, 15))
+
+        reach = failing_dependencies(graph, failing)
+
+        found = {n: reach.members(reach.masks[n]) for n in failing}
+        assert found == {n: dependency_closure(graph, n) & failing for n in failing}
+
+
+def test_grouping_many_failures_with_many_dependencies_is_fast() -> None:
+    rng = random.Random(1)  # noqa: S311 - reproducible test data
+    nodes = [uuid.uuid4() for _ in range(1000)]
+    edges = [(n, rng.choice(nodes)) for n in nodes for _ in range(50)]
+    graph = _graph([(a, b) for a, b in edges if a != b])
+    at = datetime(2026, 1, 1, tzinfo=UTC)
+    since = {n: at + timedelta(seconds=rng.randint(0, 5)) for n in nodes}
+
+    started = time.perf_counter()
+    groups = _assign(graph, since, dict.fromkeys(nodes, Status.DOWN), {})
+
+    assert time.perf_counter() - started < 5  # was about 20 s before the cycles were condensed
+    assert sum(len(g) for g in groups.values()) == 1000

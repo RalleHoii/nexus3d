@@ -119,7 +119,20 @@ def _apply_resources(
     for key, relation in current.items():
         if key not in wanted:
             session.delete(relation)
-    for from_id, to_id, rel_type in wanted - current.keys():
+    added = wanted - current.keys()
+    if added:
+        # A connector now reports an edge that was declared by hand: the reported one
+        # takes its place (the declared one returns if the connector stops reporting it).
+        for declared in session.scalars(
+            select(RelationRow).where(
+                RelationRow.origin == RelationOrigin.DECLARED,
+                RelationRow.from_id.in_({a for a, _, _ in added}),
+            )
+        ):
+            if (declared.from_id, declared.to_id, declared.type) in added:
+                session.delete(declared)
+        session.flush()
+    for from_id, to_id, rel_type in added:
         session.add(
             RelationRow(
                 source_id=source.id,

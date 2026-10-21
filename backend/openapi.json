@@ -262,7 +262,8 @@
           "diagnosis_finished",
           "diagnosis_cancelled",
           "tool_call",
-          "settings_changed"
+          "settings_changed",
+          "settings_exported"
         ],
         "title": "AuditAction",
         "type": "string"
@@ -1393,6 +1394,8 @@
                     "type": "string"
                   },
                   {
+                    "maximum": 9007199254740992.0,
+                    "minimum": -9007199254740992.0,
                     "type": "integer"
                   },
                   {
@@ -1440,7 +1443,6 @@
             "type": "array"
           },
           "name": {
-            "pattern": "^[^/\\s][^/]{0,99}$",
             "title": "Name",
             "type": "string"
           },

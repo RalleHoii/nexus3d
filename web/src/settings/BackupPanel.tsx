@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { api, type ImportMode, type ImportPreview } from "../api/client";
 import { Choice, Panel, type PanelProps, Submit } from "./kit";
@@ -27,21 +27,34 @@ export function BackupPanel({ submitLabel, onSaved, importOnly = false }: PanelP
   const [exportError, setExportError] = useState<string | null>(null);
   const [content, setContent] = useState("");
   const [mode, setMode] = useState<ImportMode>(importOnly ? "replace" : "merge");
-  const [preview, setPreview] = useState<ImportPreview | null>(null);
+  // The preview and what it was made for: Import applies exactly that, and only while
+  // the text and mode are still the same.
+  const [shown, setShown] = useState<{ text: string; how: ImportMode; result: ImportPreview } | null>(null);
   const [checking, setChecking] = useState(false);
+  const latest = useRef(0);
   const save = useSave(({ text, how }: { text: string; how: ImportMode }) => api.importSettings(text, how));
+  const preview = shown && shown.text === content && shown.how === mode ? shown.result : null;
+
+  const forget = () => {
+    latest.current += 1; // answers to earlier previews are ignored
+    setShown(null);
+    setChecking(false);
+  };
 
   const check = (text: string, how: ImportMode) => {
+    const request = (latest.current += 1);
     setChecking(true);
-    setPreview(null);
+    setShown(null);
+    const show = (result: ImportPreview) => {
+      if (request !== latest.current) return;
+      setShown({ text, how, result });
+      setChecking(false);
+    };
     api
       .previewImport(text, how)
-      .then(setPreview)
+      .then(show)
       .catch((e: unknown) => {
-        setPreview({ valid: false, errors: [errorText(e)], added: [], changed: [], removed: [], unchanged: [], settings: [], notes: [] });
-      })
-      .finally(() => {
-        setChecking(false);
+        show({ valid: false, errors: [errorText(e)], added: [], changed: [], removed: [], unchanged: [], settings: [], notes: [] });
       });
   };
 
@@ -76,7 +89,8 @@ export function BackupPanel({ submitLabel, onSaved, importOnly = false }: PanelP
         aria-label="Import"
         onSubmit={(event) => {
           event.preventDefault();
-          save.mutate({ text: content, how: mode }, { onSuccess: () => onSaved?.() });
+          if (!shown || !preview?.valid) return;
+          save.mutate({ text: shown.text, how: shown.how }, { onSuccess: () => onSaved?.() });
         }}
       >
         <label className="block">
@@ -104,14 +118,14 @@ export function BackupPanel({ submitLabel, onSaved, importOnly = false }: PanelP
             value={content}
             onChange={(e) => {
               setContent(e.target.value);
-              setPreview(null);
+              forget();
             }}
             className={`mt-1 font-mono ${inputClass}`}
           />
         </label>
         <div className="mt-3 space-y-2">
-          <Choice name="import-mode" checked={mode === "merge"} onChange={() => { setMode("merge"); setPreview(null); }} label="Merge" hint="Add and update; keep sources the file does not mention." />
-          <Choice name="import-mode" checked={mode === "replace"} onChange={() => { setMode("replace"); setPreview(null); }} label="Replace" hint="Make the configuration exactly what the file says." />
+          <Choice name="import-mode" checked={mode === "merge"} onChange={() => { setMode("merge"); forget(); }} label="Merge" hint="Add and update; keep sources the file does not mention." />
+          <Choice name="import-mode" checked={mode === "replace"} onChange={() => { setMode("replace"); forget(); }} label="Replace" hint="Make the configuration exactly what the file says." />
         </div>
         <button
           type="button"

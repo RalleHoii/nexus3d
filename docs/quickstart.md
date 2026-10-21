@@ -131,8 +131,16 @@ allowlist, on a network only Nexus3d shares.
 
 - **Configuration:** **Settings → Backup** downloads it as YAML (no secrets) and
   imports it with a preview, merging or replacing; the setup assistant can start from
-  such a file. From the command line: `nexus3d export -o config.yaml` and
-  `nexus3d import config.yaml [--replace] [--dry-run]` (a running server applies a
-  command-line import at its next start).
+  such a file. From the command line, through stdin and stdout (the container's file
+  system is read-only):
+
+  ```sh
+  docker compose exec nexus3d nexus3d export > nexus3d-config.yaml
+  docker compose exec -T nexus3d nexus3d import - --dry-run < nexus3d-config.yaml
+  docker compose exec -T nexus3d nexus3d import - < nexus3d-config.yaml
+  ```
+
+  Add `--replace` to remove sources the file does not mention. A running server
+  applies a command-line import at its next start or settings change.
 - **Everything** (accounts, settings, inventory, audit log): stop the container and
   copy the `nexus3d-data` volume (one SQLite database).

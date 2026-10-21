@@ -15,4 +15,6 @@ First version for self-hosters.
 - One container and a `docker compose` setup.
 - Setup assistant and settings in the console (ADR 0015).
 - Inventory by hand with HTTP/TCP checks and dependencies across sources; export and
-  import of the configuration, also from the command line (ADR 0016).
+  import of the configuration, also from the command line through stdin and stdout
+  (ADR 0016). Imported documents read only plain YAML types: `0x1F`, `1:30` and dates
+  stay text.

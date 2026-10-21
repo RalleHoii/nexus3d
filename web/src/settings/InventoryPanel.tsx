@@ -38,13 +38,25 @@ function attributesText(r: ManualResource): string {
     .join("\n");
 }
 
-function parseAttributes(text: string): Record<string, string> {
-  const out: Record<string, string> = {};
+type Attributes = NonNullable<ManualResource["attributes"]>;
+
+/** `key=value` lines; values that were not changed keep their type (number, boolean). */
+function parseAttributes(text: string, before: Attributes = {}): Attributes {
+  const out: Attributes = {};
   for (const line of text.split(/\r?\n/)) {
     const at = line.indexOf("=");
-    if (at > 0) out[line.slice(0, at).trim()] = line.slice(at + 1).trim();
+    if (at <= 0) continue;
+    const key = line.slice(0, at).trim();
+    const value = line.slice(at + 1).trim();
+    const old = before[key];
+    out[key] = old !== undefined && String(old) === value ? old : value;
   }
   return out;
+}
+
+/** References to `name` in its own source: plain, or as `<source>/<name>`. */
+function refersTo(ref: string, source: string, name: string): boolean {
+  return ref === name || ref === `${source}/${name}`;
 }
 
 function ResourceEditor({ value, localNames, external, onDone, onCancel }: {
@@ -79,9 +91,17 @@ function ResourceEditor({ value, localNames, external, onDone, onCancel }: {
           name: name.trim(),
           type,
           zone: zone.trim() || null,
-          attributes: parseAttributes(attrs),
+          attributes: parseAttributes(attrs, value.attributes),
           check:
-            kind === "http" ? { kind: "http", url: url.trim() }
+            kind === "http"
+              ? {
+                  kind: "http",
+                  url: url.trim(),
+                  // not editable here: keep what was set (in nexus.yaml or an import)
+                  ...(value.check?.kind === "http" && value.check.expect_status?.length
+                    ? { expect_status: value.check.expect_status }
+                    : {}),
+                }
             : kind === "tcp" ? { kind: "tcp", host: host.trim(), port: Number(port) }
             : null,
           depends_on: deps,
@@ -235,7 +255,7 @@ export function InventoryPanel({ settings, submitLabel, onSaved }: PanelProps) {
                 aria-label={`Delete ${r.name}`}
                 onClick={() => {
                   setEditing(null);
-                  setRows(rows.filter((_, k) => k !== i).map((x) => ({ ...x, depends_on: (x.depends_on ?? []).filter((d) => d !== r.name) })));
+                  setRows(rows.filter((_, k) => k !== i).map((x) => ({ ...x, depends_on: (x.depends_on ?? []).filter((d) => !refersTo(d, sourceName, r.name)) })));
                 }}
                 className="mono-label text-muted hover:text-down"
               >
@@ -256,9 +276,14 @@ export function InventoryPanel({ settings, submitLabel, onSaved }: PanelProps) {
             onDone={(r) => {
               const before = rows[editing]?.name;
               const next = editing < rows.length ? rows.map((x, k) => (k === editing ? r : x)) : [...rows, r];
-              // keep dependencies on a renamed resource
+              // keep dependencies on a renamed resource, in the form they were written
               setRows(before && before !== r.name
-                ? next.map((x) => ({ ...x, depends_on: (x.depends_on ?? []).map((d) => (d === before ? r.name : d)) }))
+                ? next.map((x) => ({
+                    ...x,
+                    depends_on: (x.depends_on ?? []).map((d) =>
+                      d === before ? r.name : d === `${sourceName}/${before}` ? `${sourceName}/${r.name}` : d,
+                    ),
+                  }))
                 : next);
               setEditing(null);
             }}
@@ -284,7 +309,8 @@ export function InventoryPanel({ settings, submitLabel, onSaved }: PanelProps) {
         <textarea aria-label="CSV" rows={4} value={csv} onChange={(e) => { setCsv(e.target.value); }} className={`mt-2 font-mono ${inputClass}`} />
         <button
           type="button"
-          disabled={!csv.trim()}
+          disabled={!csv.trim() || editing !== null}
+          title={editing !== null ? "Finish the resource first (Done or Cancel)." : undefined}
           onClick={() => {
             const parsed = parseCsv(csv);
             const taken = new Set(rows.map((r) => r.name));

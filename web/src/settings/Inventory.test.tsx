@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { ConsoleSettings, ImportPreview } from "../api/client";
+import type { ConsoleSettings, ImportPreview, ManualResource } from "../api/client";
 import { BackupPanel } from "./BackupPanel";
 import { parseCsv } from "./csv";
 import { InventoryPanel } from "./InventoryPanel";
@@ -70,6 +70,37 @@ describe("CSV lines", () => {
     expect(errors).toEqual([
       'line 4: unknown type "toaster"',
       "line 5: write the check as tcp:host:port or http:URL",
+    ]);
+  });
+});
+
+describe("CSV checks", () => {
+  it("read IPv6, plain URLs and ports, and refuse what would be misread", () => {
+    const { rows, errors } = parseCsv(
+      [
+        "name,type,zone,check",
+        "a,device,,tcp:[2001:db8::1]:443",
+        "b,device,,tcp:2001:db8::2:22",
+        "c,host,,http://192.0.2.1/",
+        "d,host,,https://nas.example/",
+        "name,device,,",
+        "e,device,,tcp:h:443:999",
+        "f,device,,tcp:192.0.2.1:99999",
+        "a,device,,",
+      ].join("\n"),
+    );
+
+    expect(rows.map((r) => [r.name, r.check])).toEqual([
+      ["a", { kind: "tcp", host: "2001:db8::1", port: 443 }],
+      ["b", { kind: "tcp", host: "2001:db8::2", port: 22 }],
+      ["c", { kind: "http", url: "http://192.0.2.1/" }],
+      ["d", { kind: "http", url: "https://nas.example/" }],
+      ["name", undefined], // only the first line can be the header
+    ]);
+    expect(errors).toEqual([
+      "line 7: write the check as tcp:host:port or http:URL",
+      "line 8: write the check as tcp:host:port or http:URL",
+      'line 9: "a" appears twice',
     ]);
   });
 });
@@ -142,6 +173,42 @@ describe("inventory", () => {
   });
 });
 
+describe("inventory editing", () => {
+  it("keeps what the form does not show: expected status codes and value types", async () => {
+    const calls = stub();
+    const settings: ConsoleSettings = {
+      ...base,
+      sources: [{ kind: "manual", name: "homelab", zone: null, resources: [
+        { name: "nas", type: "host", attributes: { port: 22, managed: true, note: "x" }, check: { kind: "http", url: "https://nas.example/", expect_status: [401] } },
+      ] }],
+    };
+    renderPanel(<InventoryPanel settings={settings} submitLabel="Save" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("Zone"), { target: { value: "home" } });
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(calls.some((c) => c.url === "/api/v1/settings/sources")).toBe(true);
+    });
+    const saved = (calls.find((c) => c.url === "/api/v1/settings/sources")?.body as { sources: { resources: ManualResource[] }[] }).sources[0]?.resources[0];
+    expect(saved?.attributes).toEqual({ port: 22, managed: true, note: "x" });
+    expect(saved?.check).toEqual({ kind: "http", url: "https://nas.example/", expect_status: [401] });
+    expect(saved?.zone).toBe("home");
+  });
+
+  it("does not add CSV lines while a resource is open in the editor", () => {
+    stub();
+    renderPanel(<InventoryPanel settings={base} submitLabel="Save" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "+ Add resource" }));
+    fireEvent.change(screen.getByLabelText("CSV"), { target: { value: "csv1,device,," } });
+
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Add lines" }).disabled).toBe(true);
+  });
+});
+
 describe("backup", () => {
   const preview: ImportPreview = { valid: true, errors: [], added: ["homelab"], changed: [], removed: ["old"], unchanged: [], settings: ["demo: on → off"], notes: ["enter the AI provider's API key again (it is never exported)"] };
 
@@ -164,6 +231,42 @@ describe("backup", () => {
     fireEvent.click(screen.getByRole("button", { name: "Import" }));
     await waitFor(() => {
       expect(onSaved).toHaveBeenCalled();
+    });
+    expect(calls.find((c) => c.url === "/api/v1/settings/import")?.body).toEqual({ content: "version: 1\nsources: []", mode: "replace" });
+  });
+
+  it("imports exactly what was previewed, and drops a preview the user moved past", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    const calls: Call[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init?: RequestInit) => {
+        const body: unknown = init?.body ? JSON.parse(init.body as string) : undefined;
+        calls.push({ url, method: init?.method ?? "GET", body });
+        if (url === "/api/v1/settings/import/preview") {
+          const mode = (body as { mode: string }).mode;
+          if (mode === "merge") {
+            return new Promise((resolve) => { answer = resolve; }); // answered late
+          }
+          return Promise.resolve(Response.json({ ...preview, removed: ["old"] }));
+        }
+        return Promise.resolve(Response.json(base));
+      }),
+    );
+    renderPanel(<BackupPanel settings={base} submitLabel="Import" />);
+
+    fireEvent.change(screen.getByLabelText("Configuration"), { target: { value: "version: 1\nsources: []" } });
+    fireEvent.click(screen.getByRole("button", { name: "Preview" })); // merge, still running
+    fireEvent.click(screen.getByLabelText(/Replace/));
+    answer(Response.json({ ...preview, removed: [] })); // the merge answer arrives now
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByRole("button", { name: "Import" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    expect(within(await screen.findByLabelText("Import preview")).getByText("old")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    await waitFor(() => {
+      expect(calls.some((c) => c.url === "/api/v1/settings/import")).toBe(true);
     });
     expect(calls.find((c) => c.url === "/api/v1/settings/import")?.body).toEqual({ content: "version: 1\nsources: []", mode: "replace" });
   });

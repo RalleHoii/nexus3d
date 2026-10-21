@@ -144,16 +144,19 @@ def _rename_refs(
         if not isinstance(s, ManualSourceConfig):
             out.append(s)
             continue
-        target = old if s.name == source else f"{source}/{old}"
-        replacement = None if new is None else (new if s.name == source else f"{source}/{new}")
+        # In its own source, a resource is named plainly or as ``<source>/<name>``.
+        targets = {f"{source}/{old}"} | ({old} if s.name == source else set())
         resources = []
         for r in s.resources:
-            if target in r.depends_on:
-                if replacement is None:
-                    removed.append(Dependent(source=s.name, name=r.name, ref=target))
-                deps = [d for d in r.depends_on if d != target] + (
-                    [replacement] if replacement else []
-                )
+            if hit := [d for d in r.depends_on if d in targets]:
+                if new is None:
+                    removed += [Dependent(source=s.name, name=r.name, ref=d) for d in hit]
+                    deps = [d for d in r.depends_on if d not in targets]
+                else:  # the same form, in the same place
+                    deps = [
+                        (new if d == old else f"{source}/{new}") if d in targets else d
+                        for d in r.depends_on
+                    ]
                 r = r.model_copy(update={"depends_on": deps})
             resources.append(r)
         out.append(s.model_copy(update={"resources": resources}))
@@ -282,17 +285,18 @@ async def restore_manual(
         sources: list[object] = []
         for s in p.sources:
             if isinstance(s, ManualSourceConfig):
-                wanted = {d.name: d.ref for d in body.dependents if d.source == s.name}
-                s = s.model_copy(
-                    update={
-                        "resources": [
-                            r.model_copy(update={"depends_on": [*r.depends_on, wanted[r.name]]})
-                            if r.name in wanted and wanted[r.name] not in r.depends_on
-                            else r
-                            for r in s.resources
-                        ]
-                    }
-                )
+                wanted: dict[str, list[str]] = {}
+                for d in body.dependents:
+                    if d.source == s.name:
+                        wanted.setdefault(d.name, []).append(d.ref)
+                resources = []
+                for r in s.resources:
+                    if missing := [
+                        ref for ref in wanted.get(r.name, []) if ref not in r.depends_on
+                    ]:
+                        r = r.model_copy(update={"depends_on": [*r.depends_on, *missing]})
+                    resources.append(r)
+                s = s.model_copy(update={"resources": resources})
             sources.append(s)
         p = Preferences.model_validate({**p.model_dump(), "sources": sources})
         return Changed(p, f"restored {body.source}/{body.resource.name}")

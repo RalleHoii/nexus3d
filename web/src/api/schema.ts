@@ -793,7 +793,7 @@ export interface components {
          * AuditAction
          * @enum {string}
          */
-        AuditAction: "setup_completed" | "login" | "logout" | "simulation_changed" | "diagnosis_started" | "diagnosis_finished" | "diagnosis_cancelled" | "tool_call" | "settings_changed";
+        AuditAction: "setup_completed" | "login" | "logout" | "simulation_changed" | "diagnosis_started" | "diagnosis_finished" | "diagnosis_cancelled" | "tool_call" | "settings_changed" | "settings_exported";
         /** AuditEventView */
         AuditEventView: {
             action: components["schemas"]["AuditAction"];

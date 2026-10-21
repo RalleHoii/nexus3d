@@ -231,8 +231,11 @@ async def investigate(
     unknown = sorted((rid for rid, s in current.items() if s is Status.UNKNOWN), key=name)
     closure = {rid: dependency_closure(graph, rid) for rid in failing}
 
-    # 4. Candidates: failing resources none of whose dependencies fail.
-    candidates = [c for c in failing if not (closure[c] & failing)] or sorted(failing, key=name)
+    # 4. Candidates: failing resources none of whose dependencies fail, except ones they
+    # are in a dependency cycle with (those fail together).
+    candidates = [
+        c for c in failing if all(c in closure[f] for f in closure[c] & failing)
+    ] or sorted(failing, key=name)
     explains = {c: {f for f in failing if f != c and c in closure[f]} for c in candidates}
 
     def base_rank(c: uuid.UUID) -> tuple[int, int]:

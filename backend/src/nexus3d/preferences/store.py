@@ -18,7 +18,7 @@ from pydantic import (
 )
 from sqlalchemy.orm import Session
 
-from nexus3d.config import RESERVED_SOURCE_NAMES, SourceConfig
+from nexus3d.config import RESERVED_SOURCE_NAMES, SourceConfig, check_declared
 from nexus3d.llm.openai_compatible import validate_base_url
 from nexus3d.preferences.models import SettingRow
 
@@ -26,6 +26,9 @@ log = logging.getLogger(__name__)
 
 PREFERENCES = "preferences"
 ASSISTANT_KEY = "assistant_api_key"
+UNREADABLE = "preferences_unreadable"
+"""The stored settings as they were when they first could not be read in full: kept for
+recovery instead of being overwritten by the first change."""
 
 WRITES = threading.Lock()
 """Held around every read-modify-write of the settings, so changes made at the same
@@ -75,6 +78,7 @@ class Preferences(_Strict):
             raise ValueError("source names must be unique")
         if reserved := RESERVED_SOURCE_NAMES & set(names):
             raise ValueError(f"source names reserved for the demo: {sorted(reserved)}")
+        check_declared(self.sources)
         return self
 
 
@@ -94,9 +98,15 @@ def load(session: Session) -> Preferences:
 _SOURCE = TypeAdapter(SourceConfig)
 
 
+def _number(text: str) -> int | str:
+    # Python refuses to convert integers of more than 4300 digits; such a value only
+    # invalidates its source instead of the whole row.
+    return int(text) if len(text) <= 30 else text
+
+
 def _salvage(raw: str) -> Preferences:
     try:
-        data: Any = json.loads(raw)
+        data: Any = json.loads(raw, parse_int=_number)
     except ValueError:
         return Preferences()
     if not isinstance(data, dict):
@@ -126,6 +136,13 @@ def _salvage(raw: str) -> Preferences:
 
 
 def save(session: Session, preferences: Preferences, now: datetime) -> None:
+    row = session.get(SettingRow, PREFERENCES)
+    if row is not None and session.get(SettingRow, UNREADABLE) is None:
+        try:
+            Preferences.model_validate_json(row.value)
+        except ValidationError:
+            log.warning("keeping the unreadable console settings as %r", UNREADABLE)
+            _put(session, UNREADABLE, row.value, now)
     _put(session, PREFERENCES, preferences.model_dump_json(), now)
 
 
