@@ -1,6 +1,6 @@
 # Phase 2: Modellieren, Rechte, Alarme, KI als Helfer
 
-> Status: **Entwurf** (2026-10-21), Entscheidungen des Maintainers offen (§10).
+> Status: **freigegeben** (2026-10-21, Entscheidungen in §10).
 > Planungsdokument auf Deutsch wie Phase 0 und 1; ADRs, Code und Oberfläche bleiben
 > Englisch.
 
@@ -264,13 +264,14 @@ Vorschlag:
 | M7b | Agent mit Erkennung (Docker, ARP, LLDP, SNMP nur lesend [12]) | „Netzwerk nachbilden“ von selbst |
 | 2e | Szenarien und „Was wäre, wenn“ (§8) | baut auf allem auf |
 
-Offen für den Maintainer:
+Entscheidungen des Maintainers (2026-10-21):
 
-1. Die Reihenfolge, besonders ob Stadt und Themes vorgezogen werden.
-2. Ob KI-Vorschläge immer bestätigt werden müssen (empfohlen) oder direkt mit Rückgängig
-   angewendet werden dürfen.
-3. Rollen mit Bereichen gleich vollständig, oder zuerst nur Admin und Viewer.
-4. Welche Alarm-Kanäle zuerst.
+1. **Reihenfolge wie vorgeschlagen:** zuerst Modellieren (2a), dann 2b, 2c, 2d, M8b, M7b,
+   2e.
+2. **KI-Vorschläge werden immer bestätigt.** Nichts wird ohne Klick angewendet.
+3. **Rollen und Gruppen mit Zonen gleich vollständig**, mit 2FA.
+4. **Alarm-Kanäle zuerst:** E-Mail (SMTP) sowie Discord, Telegram und Slack. Weitere
+   (ntfy, Gotify, Webhook) folgen später.
 
 Bei der Umsetzung entstehen neue ADRs: Rechte-Modell, 2FA, Alarme, KI-Vorschläge,
 Verschlüsselung der Geheimnisse, Simulation am eigenen Inventar (ändert ADR 0009). Jede

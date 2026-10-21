@@ -222,6 +222,15 @@ image on ghcr.io) → M8b city view.
     toasts, the demo choice saved at once in the assistant, wording.
 - Tests: 353 backend, 72 frontend, 22 end-to-end.
 
+## Next: phase 2 (`docs/phase-2/01-plan.md`, approved 2026-10-21)
+
+Order: 2a modelling (relation types by hand, connect in the view, hosts with services,
+zones as objects, networks, templates, inventory table, AI provider presets) → 2b users,
+roles, groups scoped to zones, 2FA, encrypted secrets → 2c alerts (e-mail, Discord,
+Telegram, Slack) → 2d AI proposals from a description (always confirmed) → M8b city and
+themes → M7b agent with discovery → 2e scenarios and "what if". The handover prompt for
+a new session is `docs/phase-2/02-prompt-neuer-chat.md`.
+
 ## Open (maintainer)
 
 
