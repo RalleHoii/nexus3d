@@ -66,7 +66,7 @@ function Authorship({ report, run }: { report: Report; run: RunDetail | undefine
           ? "Rule-based report"
           : `Written by ${report.author.slice(report.author.indexOf(":") + 1)}, citations checked by Nexus3d`}
       </p>
-      {ai && (
+      {ai && ai.turns > 0 && (
         <p>
           AI: {ai.provider} · {ai.turns} turn(s) · {tokens(ai.input_tokens)} in /{" "}
           {tokens(ai.output_tokens)} out tokens
