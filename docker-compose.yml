@@ -1,0 +1,50 @@
+# Nexus3d with the demo scenario:  docker compose up -d
+# With a Docker host to read:      docker compose --profile docker up -d
+#   (then declare the proxy as a docker source in nexus.yaml, see docs/quickstart.md)
+
+services:
+  nexus3d:
+    build: .
+    image: nexus3d:local
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000" # loopback only; put a TLS reverse proxy in front for remote access
+    environment:
+      NEXUS3D_DEMO: ${NEXUS3D_DEMO:-true}
+      NEXUS3D_CONFIG: /etc/nexus3d/nexus.yaml
+    env_file: # optional: NEXUS3D_SETUP_TOKEN, NEXUS3D_LLM_*, ... (see .env.example)
+      - path: .env
+        required: false
+    volumes:
+      - nexus3d-data:/data
+      - ./config:/etc/nexus3d:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [default, docker-proxy]
+
+  # Read-only gateway to the Docker API: only GET/HEAD and only the sections below.
+  # Never give Nexus3d the Docker socket itself (access to it equals root on the host).
+  socket-proxy:
+    profiles: [docker]
+    image: tecnativa/docker-socket-proxy:v0.5.0
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1
+      NETWORKS: 1
+      INFO: 1
+      POST: 0
+      DISABLE_IPV6: 1
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [docker-proxy]
+    # no published ports: only reachable from the internal network
+
+volumes:
+  nexus3d-data:
+
+networks:
+  docker-proxy:
+    internal: true

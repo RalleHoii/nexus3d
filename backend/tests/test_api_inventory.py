@@ -1,4 +1,5 @@
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -171,3 +172,32 @@ def test_unexpected_error_does_not_leak_details(database_url: str, clock: FixedC
         "title": "Internal Server Error",
         "status": 500,
     }
+
+
+def test_responses_carry_security_headers(client: TestClient) -> None:
+    response = client.get("/api/v1/health")
+
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["x-frame-options"] == "DENY"
+    assert "script-src 'self'" in response.headers["content-security-policy"]
+
+
+def test_the_built_console_is_served_next_to_the_api(
+    tmp_path: Path, database_url: str, clock: FixedClock
+) -> None:
+    (tmp_path / "index.html").write_text("<!doctype html><title>Nexus3d</title>")
+    settings = make_settings(database_url, web_dir=tmp_path)
+    with TestClient(create_app(settings, clock)) as client:
+        page = client.get("/")
+        api = client.get("/api/v1/health")
+
+    assert page.status_code == 200 and "Nexus3d" in page.text
+    assert api.json()["status"] == "ok"
+
+
+def test_the_entry_points_exist() -> None:
+    # `nexus3d` (console script) and `uvicorn nexus3d.main:app` (container, E2E).
+    from nexus3d import main
+
+    assert callable(main.run)
+    assert main.app.title == "Nexus3d"

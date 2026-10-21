@@ -21,6 +21,16 @@ incidents with a **strictly read-only**, evidence-based diagnosis workflow.
   Anthropic API, or with a local model through an OpenAI-compatible endpoint
   (Ollama, LM Studio, vLLM).
 
+## Quickstart
+
+```sh
+docker compose up -d --build
+docker compose logs nexus3d | grep "setup token"   # then open http://127.0.0.1:8000
+```
+
+The demo scenario is on by default. To watch your own endpoints and Docker hosts, see
+[docs/quickstart.md](docs/quickstart.md).
+
 ## Development
 
 Requirements: Python 3.13 with [uv](https://docs.astral.sh/uv/), Node.js 22

@@ -103,6 +103,51 @@ jobs:
           path: web/playwright-report/
           retention-days: 7
 
+  docker:
+    # Docker connector against a real daemon through the filtering socket proxy:
+    # writes are refused, environment variables are never read.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.0
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - run: docker pull tecnativa/docker-socket-proxy:v0.5.0
+      - run: uv run pytest tests/test_docker_integration.py -v
+        env:
+          NEXUS3D_DOCKER_IT: "1"
+
+  compose:
+    # Fresh checkout -> docker compose up -> demo usable, within 5 minutes.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start
+        run: |
+          start=$(date +%s)
+          docker compose up -d --build --wait --wait-timeout 240
+          echo "STARTED_IN=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
+      - name: Set up the first account and read the demo topology
+        run: |
+          token=$(docker compose logs nexus3d | grep -o 'setup token: [A-Za-z0-9_-]*' | tail -1 | cut -d' ' -f3)
+          test -n "$token"
+          curl -sf -c jar -H 'Content-Type: application/json' \
+            -d "{\"token\": \"$token\", \"username\": \"admin\", \"password\": \"ci-password-0123456789\"}" \
+            http://127.0.0.1:8000/api/v1/auth/setup > /dev/null
+          count=$(curl -sf -b jar http://127.0.0.1:8000/api/v1/topology | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["resources"]))')
+          echo "resources: $count, started in ${STARTED_IN}s"
+          test "$count" -eq 25
+          test "$STARTED_IN" -lt 300
+          curl -sf http://127.0.0.1:8000/ | grep -q '<div id="root">'
+      - name: Logs
+        if: failure()
+        run: docker compose logs
+
   secrets:
     runs-on: ubuntu-latest
     env:

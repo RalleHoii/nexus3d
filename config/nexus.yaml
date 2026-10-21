@@ -1,0 +1,21 @@
+# Sources Nexus3d reads (docs/quickstart.md). Holds no secrets.
+# The demo scenario stays on until NEXUS3D_DEMO=false.
+sources: []
+
+# Examples (RFC 2606 / RFC 5737 placeholders, replace with your own):
+#
+# sources:
+#   - name: websites
+#     kind: probe
+#     zone: edge
+#     endpoints:
+#       - name: shop.example
+#         url: https://shop.example/health
+#       - name: router
+#         url: http://192.0.2.1/
+#         expect_status: [200, 401]
+#
+#   - name: homeserver            # needs: docker compose --profile docker up -d
+#     kind: docker
+#     url: http://socket-proxy:2375
+#     zone: homeserver

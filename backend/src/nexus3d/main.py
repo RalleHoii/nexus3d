@@ -5,9 +5,12 @@ import contextlib
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import ClassVar
 
 import uvicorn
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from nexus3d import __version__
 from nexus3d.api import v1
@@ -103,7 +106,50 @@ def create_app(
     app = FastAPI(title="Nexus3d", version=__version__, lifespan=lifespan)
     install_problem_handlers(app)
     app.include_router(v1.router)
+    app.add_middleware(SecurityHeaders)
+    if settings.web_dir is not None:
+        # After the API routes: everything else is the single-page console.
+        app.mount("/", StaticFiles(directory=settings.web_dir, html=True), name="web")
     return app
+
+
+# Scripts only from this origin; styles also inline (the 3D label overlay positions
+# labels with style attributes); data URIs for fonts and images.
+CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; "
+    "frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+)
+
+
+class SecurityHeaders:
+    """Pure ASGI middleware (streams such as SSE pass through untouched)."""
+
+    HEADERS: ClassVar[list[tuple[bytes, bytes]]] = [
+        (b"x-content-type-options", b"nosniff"),
+        (b"referrer-policy", b"no-referrer"),
+        (b"x-frame-options", b"DENY"),
+        (b"content-security-policy", CONTENT_SECURITY_POLICY.encode()),
+    ]
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def with_headers(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                present = {k.lower() for k, _ in message.get("headers", [])}
+                message["headers"] = [
+                    *message.get("headers", []),
+                    *((k, v) for k, v in self.HEADERS if k not in present),
+                ]
+            await send(message)
+
+        await self.app(scope, receive, with_headers)
 
 
 def run() -> None:

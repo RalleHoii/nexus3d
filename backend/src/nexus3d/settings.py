@@ -19,6 +19,8 @@ class Settings(BaseSettings):
 
     database_url: str = "sqlite:///data/nexus3d.db"
 
+    web_dir: Path | None = None
+    """Built web console (``web/dist``) to serve at ``/``; the container image sets it."""
     config: Path | None = None
     """Source configuration file (``nexus.yaml``): the probes and Docker hosts to read."""
     demo: bool = True

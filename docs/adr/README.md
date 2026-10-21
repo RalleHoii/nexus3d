@@ -18,3 +18,4 @@ To change a decision, add a new ADR that supersedes the old one.
 | [0010](0010-authentication.md) | Local authentication with session cookies | accepted |
 | [0011](0011-tools-and-diagnosis.md) | Read-only tools, evidence and the deterministic diagnosis | accepted |
 | [0012](0012-ai-assistant.md) | AI assistant in investigations | accepted |
+| [0013](0013-sources-and-connectors.md) | Declared sources, probe and Docker connectors | accepted |
