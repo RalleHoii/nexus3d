@@ -222,18 +222,57 @@ image on ghcr.io) → M8b city view.
     toasts, the demo choice saved at once in the assistant, wording.
 - Tests: 353 backend, 72 frontend, 22 end-to-end.
 
-## Next: phase 2 (`docs/phase-2/01-plan.md`, approved 2026-10-21)
+## Current: phase 2 (`docs/phase-2/01-plan.md`, approved 2026-10-21)
 
-Order: 2a modelling (relation types by hand, connect in the view, hosts with services,
-zones as objects, networks, templates, inventory table, AI provider presets) → 2b users,
-roles, groups scoped to zones, 2FA, encrypted secrets → 2c alerts (e-mail, Discord,
-Telegram, Slack) → 2d AI proposals from a description (always confirmed) → M8b city and
-themes → M7b agent with discovery → 2e scenarios and "what if". The handover prompt for
-a new session is `docs/phase-2/02-prompt-neuer-chat.md`.
+Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted secrets →
+2c alerts (e-mail, Discord, Telegram, Slack) → 2d AI proposals from a description
+(always confirmed) → M8b city and themes → M7b agent with discovery → 2e scenarios and
+"what if". The handover prompt for a new session is `docs/phase-2/02-prompt-neuer-chat.md`.
+
+### 2a Modelling (built and reviewed; ADR 0017 and 0019 proposed, awaiting approval)
+
+- Relations by hand: `runs_on` (one), `connects_to`, `member_of` next to `depends_on`,
+  across sources and to discovered resources; a relation always starts at a resource
+  declared by hand. Format stays `version: 1` (new fields optional, left out when
+  empty). Tags on hand resources and websites (migration 0009); networks with subnet
+  and VLAN (normalised when valid).
+- Connect in the view: "Connect…" in the menus and the detail panel, `C`, the palette
+  ("Connect router to switch"), then click the other end in the list or 3D; drag from
+  one object to another in 3D. Dialog with the fitting type preselected, Enter, Undo;
+  relations declared by hand can be removed in the detail panel.
+- Templates in "+ Add": Docker host with containers, Proxmox with VMs, router with
+  switches and access points; one change, Undo.
+- Zones as objects (`/zones`): colour, description, parent; rename everywhere in the
+  console's sources, delete when empty or into another zone; zone menu in 3D
+  ("Rename or edit zone…", "Add … in <zone>", "New zone inside…"), palette,
+  Settings → Zones; colours in the 3D view.
+- List view is an inventory table: sortable columns, Shift ranges, Ctrl/⌘+A, bulk
+  zone, tag, untag and delete with Undo.
+- AI provider presets (Anthropic, OpenAI, OpenRouter, Gemini, Mistral, Ollama, LM
+  Studio, vLLM, other) with where the data goes; OpenRouter zero data retention
+  (`provider.zdr`, only to openrouter.ai; also `NEXUS3D_LLM_REQUIRE_ZDR`).
+- Independent review (subagent, every finding demonstrated): 15 findings, all fixed
+  with tests that fail without the fix (`test_modelling_review.py`,
+  `ModellingReview.test.tsx`). Must-fix: changes built with `model_copy` were stored
+  unvalidated and the next load dropped the whole source (now every change is
+  validated in full before it is stored); an unchecked zone to move into; free-form
+  `vlan`/`subnet` attributes of older versions were refused. Also: preset no longer
+  exported, preset label only where it fits the address, more than 1000 references to
+  one resource, undo restoring references to skipped items and taking 10 s, 500 on bad
+  query, zone 404/422, zone Undo with moved children, form/table details. A flaky test
+  that predates 2a was traced to new sources being listed only after their first sync;
+  they are now registered when the settings are applied.
+- Tests: 396 backend, 101 frontend, 26 end-to-end (new `e2e/modelling.spec.ts`: host
+  with three containers and router with two switches by mouse and by keyboard, zone
+  rename, table with Undo).
+- Not done in 2a: tags on discovered resources (with the alert rules, 2c); relations
+  starting at a discovered resource; nested zones are shown as a path, not nested in
+  3D (M8b).
 
 ## Open (maintainer)
 
-
+- Approve ADR 0017 (modelling by hand) and ADR 0019 (AI provider presets), both
+  proposed with stage 2a.
 - Measure `/?perf=300` on a real GPU (ADR 0008).
 - Live evaluation of the AI assistant with your key (`make eval-llm`, costs money).
 - GitHub Actions is paused (manual trigger only) until the monthly minutes reset;

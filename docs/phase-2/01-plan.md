@@ -1,6 +1,7 @@
 # Phase 2: Modellieren, Rechte, Alarme, KI als Helfer
 
-> Status: **freigegeben** (2026-10-21, Entscheidungen in §10).
+> Status: **freigegeben** (2026-10-21, Entscheidungen in §10). Stufe 2a ist gebaut und
+> geprüft (ADR 0017, ADR 0019, vorgeschlagen), siehe `docs/STATUS.md`.
 > Planungsdokument auf Deutsch wie Phase 0 und 1; ADRs, Code und Oberfläche bleiben
 > Englisch.
 
