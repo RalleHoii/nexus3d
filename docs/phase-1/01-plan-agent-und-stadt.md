@@ -1,7 +1,7 @@
 # Phase 1: Inventar von Hand und Export (M7a), Agent für entfernte Server (M7b), Stadt-Ansicht (M8)
 
-> Status: **Entwurf zur Freigabe** (2026-10-21). Planungsdokument wie Phase 0 auf Deutsch;
-> ADRs, Code und Oberfläche bleiben Englisch. Nichts davon ist umgesetzt.
+> Status: **freigegeben** (2026-10-21, Entscheidungen in §6). Planungsdokument wie Phase 0
+> auf Deutsch; ADRs, Code und Oberfläche bleiben Englisch.
 
 ## 1. Ausgangslage und Ziel
 
@@ -284,13 +284,11 @@ Danach **M7a**: Es ist ohne neue Infrastruktur sofort nutzbar und legt das Expor
 fest, das der Agent später mitbenutzt. Dann **M7b**, das die Stadt mit echten Kennzahlen
 (CPU, Speicher) speist, und zuletzt **M8b**.
 
-## 6. Entscheidungen, die ich von dir brauche
+## 6. Entscheidungen (2026-10-21)
 
-1. **Agent in Go** (Empfehlung, Stack-Erweiterung) oder in Python (gleicher Stack)?
-2. **Agent-Image auf ghcr.io veröffentlichen**, auch solange das Repo privat ist: Das
-   Paket kann öffentlich sein, der Code bleibt privat. Das ist eine externe Aktion.
-   Multi-Arch-Builds brauchen GitHub-Actions-Minuten (derzeit pausiert) oder werden lokal
-   gebaut.
-3. **Stadt-Metapher und neues Farbsystem** freigeben: Änderung von Master-Prompt §3.3,
-   ADR 0007 und ADR 0008.
-4. **Reihenfolge** wie empfohlen (M8a → M7a → M7b → M8b)?
+1. Agent in **Go**: Stack-Erweiterung freigegeben.
+2. Agent-Image wird **öffentlich auf ghcr.io** veröffentlicht, auch solange das Repo privat
+   ist: freigegeben.
+3. **Stadt-Metapher und neues Farbsystem**: freigegeben. Master-Prompt §3.3 sowie ADR 0007
+   und 0008 werden mit ADR 0018 angepasst.
+4. Reihenfolge **M8a → M7a → M7b → M8b**: freigegeben. Die Dauer ist zweitrangig.

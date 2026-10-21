@@ -178,11 +178,13 @@ _Last updated: 2026-10-21_
 - Tests: 272 backend, 47 frontend, 16 end-to-end (assistant adds a website and sees it
   checked).
 
+## Current: phase 1 (`docs/phase-1/01-plan-agent-und-stadt.md`, approved 2026-10-21)
+
+Order: M8a city design spike → M7a manual inventory and export/import → M7b agent (Go,
+image on ghcr.io) → M8b city view.
+
 ## Open (maintainer)
 
-- Approve the phase 1 plan (`docs/phase-1/01-plan-agent-und-stadt.md`): manual inventory
-  and config export/import (M7a), agent for remote servers (M7b), city view (M8); four
-  decisions listed in its section 6.
 
 - Measure `/?perf=300` on a real GPU (ADR 0008).
 - Live evaluation of the AI assistant with your key (`make eval-llm`, costs money).
