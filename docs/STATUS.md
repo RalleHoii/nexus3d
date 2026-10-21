@@ -120,22 +120,35 @@ _Last updated: 2026-10-20_
   approval; criterion: correct top cause in at least 5 of 6 scenarios), committed
   recordings of a real model.
 
-## Next milestone: M6 First real connectors and v0.1
+### M6 First real connectors and v0.1 (implemented; release pending approval)
 
-See `docs/phase-0/01-analyse-und-plan.md` §7.
+- Source configuration file (`NEXUS3D_CONFIG`, ADR 0013), strictly validated, no secrets.
+- Probe connector: HTTP (GET only), DNS and TLS certificate checks of declared endpoints.
+- Docker connector through docker-socket-proxy v0.5.0 (`POST=0`): containers, networks,
+  host, state and logs; never container inspect, so environment variables are never read.
+  Verified against a real daemon: writes through the proxy get 403.
+- Container image (non-root, read-only root filesystem), `docker-compose.yml` with an
+  optional `docker` profile for the proxy; the backend serves the console with a CSP.
+  Measured locally: image build 30 s, `docker compose up` to healthy 6 s, demo usable
+  right after the first account is created. CI jobs `docker` and `compose` check both.
+- Quickstart (`docs/quickstart.md`), threat model (`docs/security/threat-model.md`),
+  release checklist (`docs/release/checklist.md`).
 
 ## Open (maintainer)
 
-- Create `main` from `dev` (approved, but the cloud session's permission check blocked the
-  push), set it as default branch, set the repository to private until v0.1, then delete the
-  stale `claude/sharp-fermat-pndwxy` branch.
+- `main` exists but points at the Phase 0 commit (`05ce7f3`); fast-forward it to `dev`
+  when approved. Delete the stale `claude/sharp-fermat-pndwxy` branch.
+- Measure `/?perf=300` on a real GPU (ADR 0008).
+- Live evaluation of the AI assistant with your key (`make eval-llm`, costs money).
+- Before v0.1: contact address in `CODE_OF_CONDUCT.md`, enable private vulnerability
+  reporting, approve the release (tag; image publishing to be decided).
 
 ## Known issues and decisions pending
 
-- Relations declared by the user (M6) and discovered by a connector share the unique key
-  `(from, to, type)`; the merge rule must be decided before declared relations exist.
-- No Docker daemon in the cloud dev container: Compose and the Docker connector can only be
-  tested in CI or locally.
+- Relations across sources (e.g. a website served by a container) are not supported yet
+  (ADR 0013); topologies of different sources are separate.
+- In the cloud dev container Docker works only after starting `dockerd` manually, and
+  image pulls from Docker Hub are rate-limited (mirror.gcr.io works).
 - `openapi-typescript` declares a peer dependency on TypeScript 5; it works with 6.0.
 - Performance target (300 resources ≥ 50 fps) still needs a measurement on real GPU
   hardware (`/?perf=300`, ADR 0008).
@@ -152,5 +165,5 @@ See `docs/phase-0/01-analyse-und-plan.md` §7.
 
 - Add a contact address to `CODE_OF_CONDUCT.md`.
 - Enable GitHub private vulnerability reporting (referenced in `SECURITY.md`).
-- Threat model in `docs/security/`.
+- Threat model: done (`docs/security/threat-model.md`); review before each release.
 - Make the repository public (maintainer approval).
