@@ -1,10 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { api, type ConsoleSettings, type ManualSource, type ProbeSource, type ResourceType } from "../api/client";
 import { parseAddress } from "../manage/address";
 import { DockerForm } from "../manage/DockerForm";
 import { RESOURCE_TYPES, TYPE_LABEL } from "../topology/vocabulary";
+import { useAutofocus } from "../ui/useAutofocus";
 import { Panel } from "./kit";
 import { EndpointStatus } from "./panels";
 import { errorText, inputClass } from "./save";
@@ -24,12 +25,14 @@ function Remove({ label, onRemove }: { label: string; onRemove: () => void }) {
  * its own, at once (the same calls as "+ Add" in the console).
  */
 export function WatchStep({ settings, onNext }: { settings: ConsoleSettings; onNext: () => void }) {
+  const root = useRef<HTMLDivElement>(null);
+  useAutofocus(root);
   const client = useQueryClient();
   const [url, setUrl] = useState("");
   const [name, setName] = useState("");
   const [type, setType] = useState<ResourceType>("device");
   const [address, setAddress] = useState("");
-  const [error, setError] = useState<{ where: "website" | "device"; error: unknown } | null>(null);
+  const [error, setError] = useState<{ where: "website" | "device" | "removal"; error: unknown } | null>(null);
   const [busy, setBusy] = useState(false);
   const [docker, setDocker] = useState(false);
 
@@ -54,8 +57,12 @@ export function WatchStep({ settings, onNext }: { settings: ConsoleSettings; onN
       },
     );
   };
-  const removed = () => {
-    void client.invalidateQueries();
+  const remove = (action: () => Promise<unknown>) => {
+    setError(null);
+    action().then(
+      () => { void client.invalidateQueries(); },
+      (e: unknown) => { setError({ where: "removal", error: e }); },
+    );
   };
 
   return (
@@ -63,6 +70,7 @@ export function WatchStep({ settings, onNext }: { settings: ConsoleSettings; onN
       title="What should Nexus3d watch?"
       intro="Add a few things now; everything else later with “+ Add” in the console. Nexus3d only reads: a status line, a port that answers, the containers Docker reports."
     >
+      <div ref={root}>
       <section aria-label="Websites" className="space-y-2">
         <h3 className="text-sm font-medium">Websites</h3>
         <form
@@ -92,7 +100,7 @@ export function WatchStep({ settings, onNext }: { settings: ConsoleSettings; onN
             key={s.name}
             source={s.name}
             names={s.endpoints.map((e) => e.name)}
-            onRemove={(endpoint) => { void api.deleteWebsite(s.name, endpoint).then(removed); }}
+            onRemove={(endpoint) => { remove(() => api.deleteWebsite(s.name, endpoint)); }}
           />
         ))}
       </section>
@@ -145,12 +153,14 @@ export function WatchStep({ settings, onNext }: { settings: ConsoleSettings; onN
                 <span className="truncate">
                   {r.name} <span className="mono-label text-faint">{TYPE_LABEL[r.type]}</span>
                 </span>
-                <Remove label={r.name} onRemove={() => { void api.deleteManual(s.name, r.name).then(removed); }} />
+                <Remove label={r.name} onRemove={() => { remove(() => api.deleteManual(s.name, r.name)); }} />
               </li>
             )),
           )}
         </ul>
       </section>
+
+      {error?.where === "removal" ? <p role="alert" className="mt-3 text-sm text-down">{errorText(error.error)}</p> : null}
 
       <section aria-label="Docker hosts" className="mt-6">
         {hosts.length ? (
@@ -179,6 +189,7 @@ export function WatchStep({ settings, onNext }: { settings: ConsoleSettings; onN
       <button type="button" onClick={onNext} className="mt-6 rounded-md bg-ember px-3 py-2 text-sm font-medium text-bg">
         Continue
       </button>
+      </div>
     </Panel>
   );
 }

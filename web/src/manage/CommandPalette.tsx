@@ -12,6 +12,8 @@ export interface Command {
   /** Right-aligned detail, e.g. type and zone, or a shortcut. */
   hint?: string;
   keywords?: string;
+  /** Why it cannot be done: shown greyed out with this reason, never run. */
+  disabled?: string;
   run: () => void;
 }
 
@@ -45,7 +47,7 @@ export function CommandPalette({ commands, onClose }: { commands: Command[]; onC
 
   const current = Math.min(active, Math.max(0, shown.length - 1));
   const run = (command: Command | undefined) => {
-    if (!command) return;
+    if (!command || command.disabled) return;
     onClose();
     command.run();
   };
@@ -78,36 +80,48 @@ export function CommandPalette({ commands, onClose }: { commands: Command[]; onC
         }}
         className="w-full border-b border-line bg-transparent px-5 py-4 text-base placeholder:text-faint focus:outline-none"
       />
-      <ul id={`${id}-list`} role="listbox" aria-label="Results" className="max-h-[50svh] overflow-y-auto p-2">
-        {shown.length === 0 ? (
-          <li role="presentation" className="px-3 py-6 text-center text-sm text-faint">
-            Nothing found for “{query}”.
-          </li>
-        ) : null}
-        {shown.map((command, i) => {
-          const heading = i === 0 || shown[i - 1]?.group !== command.group;
+      <div id={`${id}-list`} role="listbox" aria-label="Results" className="max-h-[50svh] overflow-y-auto p-2">
+        {/* Groups in the order of the results, so the arrow keys follow what is seen. */}
+        {[...new Set(shown.map((c) => c.group))].map((group) => {
+          const items = shown.map((command, i) => ({ command, i })).filter((x) => x.command.group === group);
           return (
-            <li key={command.id} role="presentation">
-              {heading ? <p className="mono-label px-3 pb-1 pt-3 text-faint">{command.group}</p> : null}
-              <div
-                id={`${id}-${command.id}`}
-                role="option"
-                aria-selected={i === current}
-                onMouseMove={() => {
-                  if (i !== current) setActive(i);
-                }}
-                onClick={() => {
-                  run(command);
-                }}
-                className="flex cursor-pointer items-center gap-3 rounded-md px-3 py-2 text-sm aria-selected:bg-elev"
-              >
-                <span className="min-w-0 flex-1 truncate">{command.label}</span>
-                {command.hint ? <span className="mono-label shrink-0 normal-case text-faint">{command.hint}</span> : null}
-              </div>
-            </li>
+            <div key={group} role="group" aria-labelledby={`${id}-group-${group}`}>
+              <p id={`${id}-group-${group}`} role="presentation" className="mono-label px-3 pb-1 pt-3 text-faint">
+                {group}
+              </p>
+              {items.map(({ command, i }) => (
+                <div
+                  key={command.id}
+                  id={`${id}-${command.id}`}
+                  role="option"
+                  aria-selected={i === current}
+                  aria-disabled={command.disabled ? true : undefined}
+                  onMouseMove={() => {
+                    if (i !== current) setActive(i);
+                  }}
+                  onClick={() => {
+                    run(command);
+                  }}
+                  className="flex cursor-pointer items-center gap-3 rounded-md px-3 py-2 text-sm aria-disabled:cursor-not-allowed aria-disabled:text-faint aria-selected:bg-elev"
+                >
+                  <span className="min-w-0 flex-1 truncate">{command.label}</span>
+                  {command.disabled || command.hint ? (
+                    <span className="mono-label max-w-[55%] shrink-0 truncate normal-case text-faint" title={command.disabled}>
+                      {command.disabled ?? command.hint}
+                    </span>
+                  ) : null}
+                </div>
+              ))}
+            </div>
           );
         })}
-      </ul>
+        {shown.length === 0 ? (
+          <p className="px-3 py-6 text-center text-sm text-faint">Nothing found for “{query}”.</p>
+        ) : null}
+      </div>
+      <p aria-live="polite" className="sr-only">
+        {query.trim() ? `${String(shown.length)} results` : ""}
+      </p>
       <p className="mono-label flex gap-4 border-t border-line px-5 py-2.5 text-faint">
         <span>↑↓ move</span>
         <span>↵ run</span>

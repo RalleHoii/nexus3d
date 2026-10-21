@@ -26,7 +26,7 @@ export interface CommandContext {
 export function buildCommands({ resources, selected, actions, intents, settingsTabs }: CommandContext): Command[] {
   const commands: Command[] = [];
   if (selected) {
-    const { handle } = actions.managed(selected);
+    const { handle, reason } = actions.managed(selected);
     commands.push({
       id: "sel-investigate",
       group: "Selected",
@@ -34,12 +34,12 @@ export function buildCommands({ resources, selected, actions, intents, settingsT
       hint: "I",
       run: () => { intents.investigate(selected); },
     });
-    if (handle) {
-      commands.push(
-        { id: "sel-edit", group: "Selected", label: `Edit ${selected.name}`, hint: "E", run: () => { intents.edit(selected); } },
-        { id: "sel-delete", group: "Selected", label: `Delete ${selected.name}`, hint: "Del", keywords: "remove", run: () => { actions.remove(selected); } },
-      );
-    }
+    // Shown also when it cannot be done, with the reason (as in the menus).
+    const locked = reason ?? undefined;
+    commands.push(
+      { id: "sel-edit", group: "Selected", label: `Edit ${selected.name}`, hint: "E", disabled: locked, run: () => { intents.edit(selected); } },
+      { id: "sel-delete", group: "Selected", label: `Delete ${selected.name}`, hint: "Del", keywords: "remove", disabled: locked, run: () => { actions.remove(selected); } },
+    );
     if (handle?.kind === "manual") {
       commands.push({
         id: "sel-dependency",

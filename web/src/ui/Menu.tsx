@@ -142,7 +142,7 @@ export function Menu({ label, entries, note, at, onClose }: {
         );
       })}
       {note ? (
-        <p id={noteId} className="mt-1 border-t border-line px-2.5 pb-1 pt-2 text-xs text-muted">
+        <p id={noteId} role="none" className="mt-1 border-t border-line px-2.5 pb-1 pt-2 text-xs text-muted">
           {note}
         </p>
       ) : null}

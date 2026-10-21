@@ -61,14 +61,17 @@ const settings: ConsoleSettings = {
   assistant: { provider: "none", model: null, base_url: null, effort: "high", api_key_set: false, pinned: false, active: false },
   proxy: { behind_proxy: false, pinned: false, detected: false },
   onboarding_done: true,
+  revision: "r1",
 };
 
 type Call = { url: string; method: string; body: unknown };
 let calls: Call[] = [];
 let topology: Topology;
+let restoreDrops: string[] = [];
 
 beforeEach(() => {
   calls = [];
+  restoreDrops = [];
   topology = { generated_at: "", resources: [router, nas, postgres, shop], relations: [], truncated: false };
   vi.stubGlobal(
     "fetch",
@@ -84,7 +87,10 @@ beforeEach(() => {
       if (url === "/api/v1/inventory/manual/inventory/router" && method === "DELETE") {
         return json({ source: "inventory", index: 0, resource: { name: "router", type: "device" }, dependents: [{ source: "inventory", name: "nas", ref: "router" }] });
       }
-      if (url === "/api/v1/inventory/manual/restore") return json({ source: "inventory", resource: { name: "router", type: "device" } });
+      if (url === "/api/v1/inventory/manual/restore") return json({ source: "inventory", resource: { name: "router", type: "device" }, dropped: restoreDrops });
+      if (url === "/api/v1/inventory/manual/inventory/nas" && method === "DELETE") {
+        return json({ source: "inventory", index: 1, resource: { name: "nas", type: "host" }, dependents: [] });
+      }
       if (url === "/api/v1/inventory/manual" && method === "POST") return json({ source: "inventory", resource: body && (body as { resource: unknown }).resource }, 201);
       if (url === "/api/v1/inventory/websites" && method === "POST") {
         return json({ source: "websites", endpoint: { name: "status.example", url: (body as { url: string }).url } }, 201);
@@ -272,5 +278,60 @@ describe("keys and palette", () => {
     const form = await screen.findByRole("form", { name: "Edit nas" });
     expect(within(form).getByLabelText<HTMLInputElement>("Name").value).toBe("nas");
     expect(within(form).getByText("router")).toBeDefined(); // its dependency
+  });
+});
+
+describe("review findings", () => {
+  it("sends a name with slashes as one segment, so the browser cannot resolve '..'", async () => {
+    const { api } = await import("../api/client");
+    await api.deleteWebsite("websites", "shop.example/a/../b").catch(() => undefined);
+    expect(calls.at(-1)?.url).toBe("/api/v1/inventory/websites/websites/shop.example%2Fa%2F..%2Fb");
+  });
+
+  it("deletes the focused row with Del, not the selected one", async () => {
+    renderConsole();
+    fireEvent.click(await row("router"));
+    const nas = await row("nas");
+    nas.focus();
+    fireEvent.keyDown(nas, { key: "Delete" });
+
+    await waitFor(() => {
+      expect(calls.some((c) => c.method === "DELETE" && c.url.endsWith("/inventory/nas"))).toBe(true);
+    });
+    expect(calls.some((c) => c.method === "DELETE" && c.url.endsWith("/inventory/router"))).toBe(false);
+  });
+
+  it("opens no palette over another dialog", async () => {
+    renderConsole();
+    await row("router");
+    fireEvent.keyDown(window, { key: "n" });
+    fireEvent.keyDown(document.activeElement ?? window, { key: "k", ctrlKey: true });
+
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  });
+
+  it("says when Undo could not restore a dependency that is gone", async () => {
+    restoreDrops = ["switch"];
+    renderConsole();
+    fireEvent.contextMenu(await row("router"), { clientX: 40, clientY: 200 });
+    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Delete" }));
+    const toast = await screen.findByText(/Deleted router/);
+    fireEvent.click(within(toast.closest("li") as HTMLElement).getByRole("button", { name: /Undo/ }));
+
+    expect(await screen.findByText("Restored router, without its dependency on switch: deleted in the meantime")).toBeDefined();
+  });
+
+  it("shows in the palette what cannot be done, with the reason", async () => {
+    renderConsole();
+    fireEvent.click(await row("postgres"));
+    await screen.findByRole("complementary", { name: "Resource details" });
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "delete" } });
+
+    const option = screen.getByRole("option", { name: /Delete postgres/ });
+    expect(option.getAttribute("aria-disabled")).toBe("true");
+    expect(option.textContent).toMatch(/Part of the demo/);
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
+    expect(screen.getByRole("dialog", { name: "Command palette" })).toBeDefined(); // nothing ran
   });
 });

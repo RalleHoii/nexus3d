@@ -46,7 +46,11 @@ def require_user(request: Request, session: SessionDep, context: ContextDep) -> 
         sent = request.headers.get(CSRF_HEADER, "")
         if not sent or not tokens_match(sent, row.csrf_token):
             raise HTTPException(403, "Missing or invalid CSRF token")
-    return CurrentUser(id=str(user.id), username=user.username)
+    current = CurrentUser(id=str(user.id), username=user.username)
+    # End the read: the connection goes back to the pool instead of being held while
+    # the request waits, e.g. for the settings lock.
+    session.rollback()
+    return current
 
 
 UserDep = Annotated[CurrentUser, Depends(require_user)]

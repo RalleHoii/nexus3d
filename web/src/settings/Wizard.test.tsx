@@ -21,6 +21,7 @@ const fresh: ConsoleSettings = {
   shadowed_sources: [],
   proxy: { behind_proxy: false, pinned: false, detected: true },
   onboarding_done: false,
+  revision: "r1",
 };
 
 type Call = { url: string; method: string; body: unknown };
@@ -80,6 +81,10 @@ describe("setup assistant", () => {
     expect(await screen.findByRole("heading", { name: "Welcome" })).toBeDefined();
     expect(screen.getByRole("list", { name: "Setup steps" }).children).toHaveLength(4);
     fireEvent.click(screen.getByLabelText(/Show the demo/));
+    await waitFor(() => {
+      // saved at once: also when the step is left with "Next"
+      expect(calls.find((c) => c.url === "/api/v1/settings/demo")?.body).toEqual({ enabled: false });
+    });
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByRole("heading", { name: "What should Nexus3d watch?" })).toBeDefined();
     expect(calls.find((c) => c.url === "/api/v1/settings/demo")?.body).toEqual({ enabled: false });

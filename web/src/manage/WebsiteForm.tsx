@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import type { Endpoint } from "../api/client";
 import { errorText, inputClass } from "../settings/save";
+import { useAutofocus } from "../ui/useAutofocus";
 
 const LABEL = "mono-label text-faint";
 
@@ -16,11 +17,14 @@ export function WebsiteForm({ label, value, submitLabel, busy = false, error = n
   onSubmit: (website: { url: string; name: string; zone: string | null }) => void;
   onCancel: () => void;
 }) {
+  const form = useRef<HTMLFormElement>(null);
+  useAutofocus(form);
   const [url, setUrl] = useState(value?.url ?? "");
   const [name, setName] = useState(value?.name ?? "");
   const [zone, setZone] = useState(value?.zone ?? "");
   return (
     <form
+      ref={form}
       aria-label={label}
       className="space-y-4"
       onSubmit={(event) => {
@@ -43,7 +47,7 @@ export function WebsiteForm({ label, value, submitLabel, busy = false, error = n
           className={`mt-1 font-mono ${inputClass}`}
         />
         <span className="mt-1 block text-xs text-faint">
-          Checked with every sync: HTTP status, DNS and the TLS certificate. Only the status line is read.
+          Checked with every sync: the HTTP status, and for a host name its DNS and for https its certificate. The page itself is never read.
         </span>
       </label>
       <div className="grid grid-cols-2 gap-3">

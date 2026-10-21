@@ -1,6 +1,7 @@
 """Load and save console settings. The AI provider's API key is stored on its own row:
 it is written, used by the backend and never read back out through the API (ADR 0015)."""
 
+import hashlib
 import json
 import logging
 import threading
@@ -80,6 +81,12 @@ class Preferences(_Strict):
             raise ValueError(f"source names reserved for the demo: {sorted(reserved)}")
         check_declared(self.sources)
         return self
+
+
+def revision(preferences: Preferences) -> str:
+    """Changes with every change of the settings: a save based on an older state can be
+    refused instead of undoing what changed in between."""
+    return hashlib.sha256(preferences.model_dump_json().encode()).hexdigest()[:16]
 
 
 def load(session: Session) -> Preferences:

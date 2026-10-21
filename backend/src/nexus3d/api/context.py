@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Annotated
@@ -52,6 +53,8 @@ class AppContext:
     cookie_secure: bool
     allowed_origins: frozenset[str]
     diagnosis: DiagnosisService
+    writes: asyncio.Lock = field(default_factory=asyncio.Lock)
+    """Settings changes wait here, not in a worker thread holding a connection."""
 
 
 def get_context(request: Request) -> AppContext:

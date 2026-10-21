@@ -1,8 +1,9 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import type { ManualResource, ResourceType } from "../api/client";
 import { errorText, inputClass } from "../settings/save";
 import { RESOURCE_TYPES, TYPE_LABEL } from "../topology/vocabulary";
+import { useAutofocus } from "../ui/useAutofocus";
 import { addressOf, describeCheck, parseAddress } from "./address";
 import { attributesText, parseAttributes } from "./attributes";
 
@@ -46,6 +47,8 @@ export function ResourceForm({
   onCancel: () => void;
 }) {
   const id = useId();
+  const form = useRef<HTMLFormElement>(null);
+  useAutofocus(form);
   const [name, setName] = useState(value.name);
   const [type, setType] = useState<ResourceType>(value.type);
   const [zone, setZone] = useState(value.zone ?? "");
@@ -66,6 +69,7 @@ export function ResourceForm({
 
   return (
     <form
+      ref={form}
       aria-label={label}
       className="space-y-4"
       onSubmit={(event) => {

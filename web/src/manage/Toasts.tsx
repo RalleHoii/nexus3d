@@ -9,7 +9,18 @@ interface Shown extends ToastInput {
 }
 
 const VISIBLE_MS = { plain: 5000, action: 10000 };
-const MAX_SHOWN = 3;
+const MAX_SHOWN = 4;
+
+/** At most MAX_SHOWN; the oldest without an action makes room first, so an "Undo" is
+ * not dropped by a later message. */
+function fit(list: Shown[]): Shown[] {
+  const out = [...list];
+  while (out.length > MAX_SHOWN) {
+    const plain = out.findIndex((t) => !t.action);
+    out.splice(plain >= 0 ? plain : 0, 1);
+  }
+  return out;
+}
 
 function ToastItem({ toast, onClose, onAction }: {
   toast: Shown;
@@ -30,7 +41,6 @@ function ToastItem({ toast, onClose, onAction }: {
     toast.tone === "error" ? "border-down/60" : toast.tone === "success" ? "border-healthy/50" : "border-line-strong";
   return (
     <li
-      role={toast.tone === "error" ? "alert" : "status"}
       onMouseEnter={() => {
         setPaused(true);
       }}
@@ -87,7 +97,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const show = useCallback((toast: ToastInput) => {
     const id = next.current++;
-    setShown((list) => [...list, { ...toast, id }].slice(-MAX_SHOWN));
+    setShown((list) => fit([...list, { ...toast, id }]));
     return id;
   }, []);
 
@@ -119,12 +129,23 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <section aria-label="Notifications" className="pointer-events-none fixed inset-x-0 bottom-6 z-[70] flex justify-center px-4">
-        <ol className="flex flex-col items-center gap-2">
-          {shown.map((toast) => (
-            <ToastItem key={toast.id} toast={toast} onClose={close} onAction={runAction} />
-          ))}
-        </ol>
+      <section aria-label="Notifications" className="pointer-events-none fixed inset-x-0 bottom-6 z-[70] flex flex-col items-center gap-2 px-4">
+        {/* Live regions exist before their messages, so screen readers announce them;
+            errors interrupt, everything else waits. */}
+        <div role="alert">
+          <ol aria-label="Errors" className="flex flex-col items-center gap-2">
+            {shown.filter((t) => t.tone === "error").map((toast) => (
+              <ToastItem key={toast.id} toast={toast} onClose={close} onAction={runAction} />
+            ))}
+          </ol>
+        </div>
+        <div role="status">
+          <ol aria-label="Messages" className="flex flex-col items-center gap-2">
+            {shown.filter((t) => t.tone !== "error").map((toast) => (
+              <ToastItem key={toast.id} toast={toast} onClose={close} onAction={runAction} />
+            ))}
+          </ol>
+        </div>
       </section>
     </ToastContext.Provider>
   );

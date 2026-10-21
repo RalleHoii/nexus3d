@@ -88,6 +88,14 @@ export function DetailPanel({ resourceId, byId, onSelect, onInvestigation, onClo
     }
   }, [loaded, resourceId]);
 
+  // Back from editing: the keyboard continues at the panel's heading.
+  const editing = Boolean(actions?.editor);
+  const wasEditing = useRef(editing);
+  useEffect(() => {
+    if (wasEditing.current && !editing) heading.current?.focus();
+    wasEditing.current = editing;
+  }, [editing]);
+
   const follow = (id: string) => {
     focusHeading.current = true;
     onSelect(id);

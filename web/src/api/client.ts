@@ -37,6 +37,7 @@ export type ImportMode = Schemas["ImportRequest"]["mode"];
 export type Endpoint = Schemas["EndpointConfig"];
 export type ManualResult = Schemas["ManualResult"];
 export type DeletedManual = Schemas["DeletedManualResource"];
+export type RestoredManual = Schemas["RestoredManual"];
 export type WebsiteResult = Schemas["WebsiteResult"];
 export type DeletedWebsite = Schemas["DeletedWebsite"];
 
@@ -118,9 +119,13 @@ async function getSimulation(signal?: AbortSignal): Promise<Simulation | null> {
   }
 }
 
-/** `/api/v1/inventory/{kind}/{source}/{name}`; names may contain slashes (websites). */
+/**
+ * `/api/v1/inventory/{kind}/{source}/{name}`. The name is one encoded segment even with
+ * slashes in it (websites): split into segments, "." and ".." parts would be resolved
+ * by the browser and reach another resource.
+ */
 const managed = (kind: "manual" | "websites", source: string, name: string) =>
-  `/api/v1/inventory/${kind}/${encodeURIComponent(source)}/${name.split("/").map(encodeURIComponent).join("/")}`;
+  `/api/v1/inventory/${kind}/${encodeURIComponent(source)}/${encodeURIComponent(name)}`;
 
 const fault = (name: string) => `/api/v1/simulation/faults/${encodeURIComponent(name)}`;
 
@@ -167,8 +172,9 @@ export const api = {
   settings: (signal?: AbortSignal) => getJson<ConsoleSettings>("/api/v1/settings", signal),
   setDemo: (enabled: boolean) =>
     request<ConsoleSettings>("PUT", "/api/v1/settings/demo", undefined, { enabled }),
-  setSources: (sources: SourceConfig[]) =>
-    request<ConsoleSettings>("PUT", "/api/v1/settings/sources", undefined, { sources }),
+  /** `revision` of the settings the list is based on: refused (409) if they changed since. */
+  setSources: (sources: SourceConfig[], revision: string) =>
+    request<ConsoleSettings>("PUT", "/api/v1/settings/sources", undefined, { sources, revision }),
   setAssistant: (update: AssistantUpdate) =>
     request<ConsoleSettings>("PUT", "/api/v1/settings/assistant", undefined, update),
   setProxy: (behindProxy: boolean) =>
@@ -198,7 +204,7 @@ export const api = {
   deleteManual: (source: string, name: string) =>
     request<DeletedManual>("DELETE", managed("manual", source, name)),
   restoreManual: (deleted: DeletedManual) =>
-    request<ManualResult>("POST", "/api/v1/inventory/manual/restore", undefined, deleted),
+    request<RestoredManual>("POST", "/api/v1/inventory/manual/restore", undefined, deleted),
   addWebsite: (url: string, name?: string) =>
     request<WebsiteResult>("POST", "/api/v1/inventory/websites", undefined, {
       url,

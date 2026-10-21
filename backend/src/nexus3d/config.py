@@ -138,6 +138,14 @@ class EndpointConfig(_Strict):
     expect_status: list[Annotated[int, Field(ge=100, le=599)]] = Field(default_factory=list)
     """Accepted HTTP status codes; empty means 200 to 399."""
 
+    @field_validator("name")
+    @classmethod
+    def _name(cls, name: str) -> str:
+        # Names appear in URLs of the console's API, where "." and ".." mean something.
+        if any(part in (".", "..") for part in name.split("/")):
+            raise ValueError("a name must not contain the parts '.' or '..'")
+        return name
+
     @field_validator("url")
     @classmethod
     def _url(cls, url: str) -> str:
@@ -249,9 +257,10 @@ class ManualResource(_Strict):
     @field_validator("name")
     @classmethod
     def _name(cls, name: str) -> str:
-        if not RESOURCE_NAME.match(name):
+        if not RESOURCE_NAME.match(name) or name in (".", ".."):
             raise ValueError(
-                "a name has 1 to 100 characters, no '/', and no space at the start or end"
+                "a name has 1 to 100 characters, no '/', is not '.' or '..', and has no "
+                "space at the start or end"
             )
         return name
 

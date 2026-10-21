@@ -19,6 +19,7 @@ import { SettingsDialog } from "../settings/SettingsDialog";
 import { SETTINGS_TABS } from "../settings/tabs";
 import { useSettings } from "../settings/useSettings";
 import { type Filters, isFiltering, matches, NO_FILTERS } from "../topology/filters";
+import { SHARED_ZONE } from "../topology/layout";
 import { supportsWebGL } from "../scene/webgl";
 import { download } from "../ui/download";
 import { Menu } from "../ui/Menu";
@@ -206,6 +207,7 @@ function ConsoleView() {
     () => ({
       investigate: (r: Resource) => {
         setSelection({ kind: "resource", id: r.id });
+        setEditing(null); // the Investigate section is not shown while editing
         setInvestigate(r.id);
       },
       edit: (r: Resource, focus: "name" | "dependency" = "name") => {
@@ -221,17 +223,16 @@ function ConsoleView() {
     [actions, toasts],
   );
 
-  /** Delete, then keep the keyboard where it was: on the next row of the list. */
+  /** Delete, then keep the keyboard in the list: on the next row, from wherever the
+   * delete came (list, details, menu, key). */
   const remove = (r: Resource) => {
     const at = visible.findIndex((x) => x.id === r.id);
     const next = visible[at + 1] ?? visible[at - 1];
-    const fromList = document.activeElement?.closest('[aria-label="Resources"]') !== null;
     actions.remove(r);
-    if (fromList || document.activeElement === document.body) {
-      requestAnimationFrame(() => {
-        focusElement(next ? `[data-resource-id="${CSS.escape(next.id)}"]` : "main");
-      });
-    }
+    requestAnimationFrame(() => {
+      if (document.querySelector('[aria-modal="true"]')) return; // a dialog keeps its focus
+      focusElement(next ? `[data-resource-id="${CSS.escape(next.id)}"]` : "main");
+    });
   };
   const removeAction = { ...actions, remove };
 
@@ -247,24 +248,34 @@ function ConsoleView() {
   const options = editedSource ? dependencyOptions(resources, sourceById, editedSource) : [];
   const zones = useMemo(() => zonesOf(resources), [resources]);
 
+  /** E, Del and I act on the row with the keyboard focus, otherwise on the selection. */
+  const target = (): Resource | undefined => {
+    const row = document.activeElement?.closest('[aria-label="Resources"] li');
+    const id = row?.querySelector("[data-resource-id]")?.getAttribute("data-resource-id");
+    return (id ? byId.get(id) : undefined) ?? selected;
+  };
+
   useShortcuts({
     n: () => {
       setAdding({});
       return true;
     },
     e: () => {
-      if (!selected) return false;
-      intents.edit(selected);
+      const r = target();
+      if (!r) return false;
+      intents.edit(r);
       return true;
     },
     delete: () => {
-      if (!selected || editing) return false;
-      remove(selected);
+      const r = target();
+      if (!r || editing) return false;
+      remove(r);
       return true;
     },
     i: () => {
-      if (!selected) return false;
-      intents.investigate(selected);
+      const r = target();
+      if (!r) return false;
+      intents.investigate(r);
       return true;
     },
     "/": () => {
@@ -377,7 +388,8 @@ function ConsoleView() {
                         setMenu({ kind: "resource", id, at });
                       }}
                       onZoneMenu={(zone, at) => {
-                        setMenu({ kind: "zone", zone, at });
+                        // Resources without a zone are drawn in a pseudo zone: none to fill in.
+                        setMenu({ kind: "zone", zone: zone === SHARED_ZONE ? null : zone, at });
                       }}
                       fitToken={fitToken}
                       focusIds={focusIds}

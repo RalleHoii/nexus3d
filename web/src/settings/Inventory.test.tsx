@@ -15,6 +15,7 @@ const base: ConsoleSettings = {
   assistant: { provider: "none", model: null, base_url: null, effort: "high", api_key_set: false, pinned: false, active: false },
   proxy: { behind_proxy: false, pinned: false, detected: false },
   onboarding_done: true,
+  revision: "r1",
 };
 
 type Call = { url: string; method: string; body: unknown };
@@ -144,6 +145,7 @@ describe("inventory", () => {
           ],
         },
       ],
+      revision: "r1", // refused if the settings changed since they were read
     });
   });
 
@@ -206,6 +208,57 @@ describe("inventory editing", () => {
     fireEvent.change(screen.getByLabelText("CSV"), { target: { value: "csv1,device,," } });
 
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Add lines" }).disabled).toBe(true);
+  });
+});
+
+describe("inventory and other sources", () => {
+  it("renames references from other sources and keeps the order of the sources", async () => {
+    const calls = stub();
+    const settings: ConsoleSettings = {
+      ...base,
+      sources: [
+        { kind: "manual", name: "inventory", zone: null, resources: [{ name: "router", type: "device" }] },
+        { kind: "manual", name: "lab", zone: null, resources: [{ name: "photos", type: "service", depends_on: ["inventory/router"] }] },
+      ],
+    };
+    renderPanel(<InventoryPanel settings={settings} submitLabel="Save" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "gateway" } });
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(calls.some((c) => c.url === "/api/v1/settings/sources")).toBe(true);
+    });
+    const body = calls.find((c) => c.url === "/api/v1/settings/sources")?.body as { sources: { name: string; resources: ManualResource[] }[] };
+    expect(body.sources.map((s) => s.name)).toEqual(["inventory", "lab"]);
+    expect(body.sources[1]?.resources[0]?.depends_on).toEqual(["inventory/gateway"]);
+  });
+
+  it("offers to load the current state when the settings changed meanwhile", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => {
+        if (url === "/api/v1/settings/sources") {
+          return Promise.resolve(
+            new Response(JSON.stringify({ detail: "The settings changed in the meantime." }), {
+              status: 409,
+              headers: { "content-type": "application/problem+json" },
+            }),
+          );
+        }
+        return Promise.resolve(Response.json(url === "/api/v1/sources" ? [] : url === "/api/v1/topology" ? { generated_at: "", resources: [], relations: [], truncated: false } : base));
+      }),
+    );
+    const onReload = vi.fn();
+    renderPanel(<InventoryPanel settings={base} submitLabel="Save" onReload={onReload} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Load the current state" }));
+
+    expect(screen.getByRole("alert").textContent).toContain("changed in the meantime");
+    expect(onReload).toHaveBeenCalled();
   });
 });
 

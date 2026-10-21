@@ -39,14 +39,16 @@ function refersTo(ref: string, source: string, name: string): boolean {
 
 const EMPTY: ManualResource = { name: "", type: "device", zone: null, depends_on: [], attributes: {} };
 
-export function InventoryPanel({ settings, submitLabel, onSaved }: PanelProps) {
+export function InventoryPanel({ settings, submitLabel, onSaved, onReload }: PanelProps) {
   const { current, name: sourceName } = inventorySource(settings);
   const [rows, setRows] = useState<ManualResource[]>(current?.resources ?? []);
   const [editing, setEditing] = useState<number | null>(null);
   const [filter, setFilter] = useState("");
   const [csv, setCsv] = useState("");
   const [csvErrors, setCsvErrors] = useState<string[]>([]);
-  const save = useSave(api.setSources);
+  // Renames and deletions, in order: other sources refer to these rows as <source>/<name>.
+  const [changes, setChanges] = useState<{ from: string; to: string | null }[]>([]);
+  const save = useSave((sources: SourceConfig[]) => api.setSources(sources, settings.revision));
   const topology = useQuery({ queryKey: ["topology"], queryFn: ({ signal }) => api.topology(signal) });
   const sources = useQuery({ queryKey: ["sources"], queryFn: ({ signal }) => api.sources(signal) });
   const external = useMemo(() => {
@@ -59,11 +61,34 @@ export function InventoryPanel({ settings, submitLabel, onSaved }: PanelProps) {
     .map((r, i) => ({ r, i }))
     .filter(({ r }) => `${r.name} ${r.type} ${r.zone ?? ""}`.toLowerCase().includes(filter.toLowerCase()));
 
+  /** Another source's references to this one, after the renames and deletions made here. */
+  const followChanges = (s: ManualSource): ManualSource => ({
+    ...s,
+    resources: (s.resources ?? []).map((r) => {
+      let deps = r.depends_on ?? [];
+      for (const { from, to } of changes) {
+        const ref = `${sourceName}/${from}`;
+        deps = to === null ? deps.filter((d) => d !== ref) : deps.map((d) => (d === ref ? `${sourceName}/${to}` : d));
+      }
+      return deps === r.depends_on ? r : { ...r, depends_on: deps };
+    }),
+  });
+
   const submit = (event: React.SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const others: SourceConfig[] = settings.sources.filter((s) => s !== current);
     const mine: ManualSource = { kind: "manual", name: sourceName, zone: current?.zone ?? null, resources: rows };
-    save.mutate(rows.length ? [...others, mine] : others, { onSuccess: () => onSaved?.() });
+    // In place, so this source stays the first one declared by hand ("+ Add" uses it).
+    const sources: SourceConfig[] = settings.sources.flatMap((s): SourceConfig[] => {
+      if (s === current) return rows.length ? [mine] : [];
+      return s.kind === "manual" ? [followChanges(s)] : [s];
+    });
+    if (!current && rows.length) sources.push(mine);
+    save.mutate(sources, {
+      onSuccess: () => {
+        setChanges([]);
+        onSaved?.();
+      },
+    });
   };
 
   return (
@@ -111,6 +136,7 @@ export function InventoryPanel({ settings, submitLabel, onSaved }: PanelProps) {
                 onClick={() => {
                   setEditing(null);
                   setRows(rows.filter((_, k) => k !== i).map((x) => ({ ...x, depends_on: (x.depends_on ?? []).filter((d) => !refersTo(d, sourceName, r.name)) })));
+                  setChanges([...changes, { from: r.name, to: null }]);
                 }}
                 className="mono-label text-muted hover:text-down"
               >
@@ -144,6 +170,7 @@ export function InventoryPanel({ settings, submitLabel, onSaved }: PanelProps) {
                     ),
                   }))
                 : next);
+              if (before && before !== r.name) setChanges([...changes, { from: before, to: r.name }]);
               setEditing(null);
             }}
           />
@@ -157,6 +184,7 @@ export function InventoryPanel({ settings, submitLabel, onSaved }: PanelProps) {
           saved={save.isSuccess}
           disabled={editing !== null}
           hint="Finish the resource first (Done or Cancel)."
+          onReload={onReload}
         />
       </form>
       <details className="mt-5">

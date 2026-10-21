@@ -374,7 +374,8 @@ describe("Console", () => {
     topology = { ...baseTopology, truncated: true };
     renderConsole();
 
-    expect((await screen.findByRole("alert")).textContent).toContain("display limit");
+    const warning = await screen.findByText(/larger than the display limit/);
+    expect(warning.closest('[role="alert"]')).not.toBeNull();
   });
 
   it("drops the selection when the resource disappears", async () => {

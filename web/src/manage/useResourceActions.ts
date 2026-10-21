@@ -94,14 +94,20 @@ export function useResourceActions(
       }
       // Gone at once, with Undo at once; Undo waits for the deletion if it still runs.
       view.hide(r.id);
-      const deleting: Promise<() => Promise<unknown>> =
+      const counted = (n: number) => {
+        if (n) toasts.update(toast, { message: `Deleted ${r.name} and ${String(n)} ${n === 1 ? "dependency" : "dependencies"} on it` });
+      };
+      // Resolves to the restore, which tells which of its own dependencies are gone since.
+      const deleting: Promise<() => Promise<string[]>> =
         handle.kind === "manual"
           ? api.deleteManual(handle.source, handle.name).then((deleted) => {
-              const n = deleted.dependents?.length ?? 0;
-              if (n) toasts.update(toast, { message: `Deleted ${r.name} and ${String(n)} ${n === 1 ? "dependency" : "dependencies"} on it` });
-              return () => api.restoreManual(deleted);
+              counted(deleted.dependents?.length ?? 0);
+              return () => api.restoreManual(deleted).then((restored) => restored.dropped ?? []);
             })
-          : api.deleteWebsite(handle.source, handle.name).then((deleted) => () => api.restoreWebsite(deleted));
+          : api.deleteWebsite(handle.source, handle.name).then((deleted) => {
+              counted(deleted.dependents?.length ?? 0);
+              return () => api.restoreWebsite(deleted).then(() => []);
+            });
       const toast = toasts.show({
         message: `Deleted ${r.name}`,
         action: {
@@ -109,10 +115,15 @@ export function useResourceActions(
           run: () =>
             deleting.then(
               (restore) =>
-                restore().then(() => {
+                restore().then((dropped) => {
                   view.unhide(r.id);
                   view.select(r.id);
-                  toasts.show({ message: `Restored ${r.name}`, tone: "success" });
+                  toasts.show({
+                    message: dropped.length
+                      ? `Restored ${r.name}, without its dependency on ${dropped.join(", ")}: deleted in the meantime`
+                      : `Restored ${r.name}`,
+                    tone: "success",
+                  });
                   settle();
                 }),
               () => undefined, // the deletion failed: nothing to undo (reported below)
@@ -187,21 +198,24 @@ export function useResourceActions(
       },
       saveManual: async (r, handle, value) => {
         const result = await api.updateManual(handle.source, handle.name, value);
-        if (value.name !== handle.name) {
-          // The name is the resource's id in its source: a rename makes a new one.
+        // The stored name (normalised by the server) is the resource's id in its source:
+        // a rename makes a new resource.
+        const saved = result.resource.name;
+        if (saved !== handle.name) {
           view.hide(r.id);
-          view.reveal({ source: result.source, externalId: value.name });
+          view.reveal({ source: result.source, externalId: saved });
         }
-        toasts.show({ message: `Saved ${value.name}`, tone: "success" });
+        toasts.show({ message: `Saved ${saved}`, tone: "success" });
         settle();
       },
       saveWebsite: async (r, handle, value) => {
         const result = await api.updateWebsite(handle.source, handle.name, value);
-        if (value.name !== handle.name) {
+        const saved = result.endpoint.name;
+        if (saved !== handle.name) {
           view.hide(r.id);
-          view.reveal(siteTarget(result.source, value.name));
+          view.reveal(siteTarget(result.source, saved));
         }
-        toasts.show({ message: `Saved ${value.name}`, tone: "success" });
+        toasts.show({ message: `Saved ${saved}`, tone: "success" });
         settle();
       },
     };

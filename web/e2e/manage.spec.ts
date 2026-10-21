@@ -23,6 +23,10 @@ async function resourceId(page: Page, name: string): Promise<string | undefined>
   return topology.resources.find((r) => r.name === name)?.id;
 }
 
+function toast(page: Page, text: string) {
+  return page.getByRole("region", { name: "Notifications" }).getByRole("listitem").filter({ hasText: text });
+}
+
 function row(page: Page, name: string) {
   return page
     .getByRole("list", { name: "Resources" })
@@ -46,7 +50,7 @@ test("a website and a device are added in three clicks or less, and selected", a
   await shot(page, "add-website");
   await add.getByRole("button", { name: "Add website" }).click();
   await expect(add).toBeHidden();
-  await expect(page.getByRole("status").filter({ hasText: "Added 127.0.0.1:8765/api/v1/health" })).toBeVisible();
+  await expect(toast(page, "Added 127.0.0.1:8765/api/v1/health")).toBeVisible();
   const details = page.getByRole("complementary", { name: "Resource details" });
   await expect(details.getByRole("heading", { name: "127.0.0.1:8765/api/v1/health" })).toBeVisible({ timeout: 20_000 });
 
@@ -76,12 +80,12 @@ test("a device is deleted by right click and comes back with Undo", async ({ pag
   await shot(page, "context-menu");
   await menu.getByRole("menuitem", { name: "Delete" }).click();
   await expect(row(page, "storage-box")).toBeHidden();
-  const toast = page.getByRole("status").filter({ hasText: "Deleted storage-box" });
-  await expect(toast).toBeVisible();
+  const deleted = toast(page, "Deleted storage-box");
+  await expect(deleted).toBeVisible();
   await shot(page, "deleted-undo");
-  await toast.getByRole("button", { name: /Undo/ }).click();
+  await deleted.getByRole("button", { name: /Undo/ }).click();
   await expect(row(page, "storage-box")).toBeVisible();
-  await expect(page.getByRole("status").filter({ hasText: "Restored storage-box" })).toBeVisible();
+  await expect(toast(page, "Restored storage-box")).toBeVisible();
 
   // The keyboard way: select, Delete, Ctrl+Z.
   await row(page, "core-switch").click();

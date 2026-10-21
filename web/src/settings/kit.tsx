@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import type { ConsoleSettings } from "../api/client";
+import { ApiError, type ConsoleSettings } from "../api/client";
 import { errorText, inputClass } from "./save";
 
 export interface PanelProps {
@@ -8,6 +8,8 @@ export interface PanelProps {
   /** Label of the primary button, e.g. "Save" or "Save and continue". */
   submitLabel: string;
   onSaved?: () => void;
+  /** Start over from the stored state, e.g. after it changed elsewhere (409). */
+  onReload?: () => void;
 }
 
 export function Panel({ title, intro, children }: { title: string; intro: ReactNode; children: ReactNode }) {
@@ -28,7 +30,7 @@ export function Pinned({ what }: { what: string }) {
   );
 }
 
-export function Submit({ label, busy, error, saved, disabled = false, hint }: {
+export function Submit({ label, busy, error, saved, disabled = false, hint, onReload }: {
   label: string;
   busy: boolean;
   error: unknown;
@@ -36,7 +38,9 @@ export function Submit({ label, busy, error, saved, disabled = false, hint }: {
   disabled?: boolean;
   /** Shown instead of the result while the button is disabled. */
   hint?: string;
+  onReload?: () => void;
 }) {
+  const stale = error instanceof ApiError && error.status === 409 && onReload;
   return (
     <div className="mt-5 flex items-center gap-3">
       <button
@@ -52,6 +56,11 @@ export function Submit({ label, busy, error, saved, disabled = false, hint }: {
         <p role="alert" className="text-sm text-down">
           {errorText(error)}
         </p>
+      ) : null}
+      {stale ? (
+        <button type="button" onClick={onReload} className="mono-label shrink-0 rounded-md border border-line px-2 py-1 text-muted hover:text-fg">
+          Load the current state
+        </button>
       ) : null}
     </div>
   );

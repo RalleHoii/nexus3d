@@ -296,7 +296,8 @@ export interface paths {
         put?: never;
         /**
          * Restore Manual
-         * @description Undo a deletion: the resource at its place and the dependencies that still apply.
+         * @description Undo a deletion: the resource at its place and the dependencies on it. Its own
+         *     dependencies on resources that are gone since are left out and named.
          */
         post: operations["restoreManualResource"];
         delete?: never;
@@ -371,10 +372,16 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Update Website */
+        /**
+         * Update Website
+         * @description Change a website; renaming keeps the dependencies on it.
+         */
         put: operations["updateWebsite"];
         post?: never;
-        /** Delete Website */
+        /**
+         * Delete Website
+         * @description Delete a website and the dependencies on it; the answer restores it exactly.
+         */
         delete: operations["deleteWebsite"];
         options?: never;
         head?: never;
@@ -880,9 +887,13 @@ export interface components {
             resource: components["schemas"]["ManualResource"];
             /** Source */
             source: string;
+            /** Source Zone */
+            source_zone?: string | null;
         };
         /** DeletedWebsite */
         DeletedWebsite: {
+            /** Dependents */
+            dependents?: components["schemas"]["Dependent"][];
             endpoint: components["schemas"]["EndpointConfig"];
             /** Index */
             index: number;
@@ -907,6 +918,11 @@ export interface components {
         Dependent: {
             /** Name */
             name: string;
+            /**
+             * Position
+             * @default 0
+             */
+            position: number;
             /** Ref */
             ref: string;
             /** Source */
@@ -1483,6 +1499,14 @@ export interface components {
             /** Zone */
             zone: string | null;
         };
+        /** RestoredManual */
+        RestoredManual: {
+            /** Dropped */
+            dropped?: string[];
+            resource: components["schemas"]["ManualResource"];
+            /** Source */
+            source: string;
+        };
         /** RunDetailView */
         RunDetailView: {
             assistant: components["schemas"]["AssistantView"] | null;
@@ -1603,6 +1627,8 @@ export interface components {
             /** Onboarding Done */
             onboarding_done: boolean;
             proxy: components["schemas"]["ProxySetting"];
+            /** Revision */
+            revision: string;
             /** Shadowed Sources */
             shadowed_sources: string[];
             /** Sources */
@@ -1682,6 +1708,8 @@ export interface components {
         };
         /** SourcesUpdate */
         SourcesUpdate: {
+            /** Revision */
+            revision?: string | null;
             /** Sources */
             sources: (components["schemas"]["ProbeSourceConfig"] | components["schemas"]["DockerSourceConfig"] | components["schemas"]["ManualSourceConfig"])[];
         };
@@ -2645,7 +2673,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ManualResult"];
+                    "application/json": components["schemas"]["RestoredManual"];
                 };
             };
             /** @description Not Found */

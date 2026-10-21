@@ -11,7 +11,7 @@ import type { ResourceActions } from "./useResourceActions";
 import { WebsiteForm } from "./WebsiteForm";
 
 const CHOICES: { kind: AddKind; label: string; hint: string }[] = [
-  { kind: "website", label: "Website", hint: "HTTP, DNS and certificate" },
+  { kind: "website", label: "Website", hint: "HTTP status, DNS, certificate" },
   { kind: "device", label: "Device or service", hint: "Router, NAS, anything by hand" },
   { kind: "docker", label: "Docker host", hint: "Containers through a socket proxy" },
   { kind: "import", label: "Import", hint: "A configuration file" },

@@ -60,7 +60,8 @@ async def apply_change(
                 detail=changed.detail,
             )
 
-    await asyncio.to_thread(_save)
+    async with context.writes:
+        await asyncio.to_thread(_save)
     if reconfigure:
         await context.reconfigure()
 

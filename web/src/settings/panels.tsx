@@ -157,11 +157,11 @@ function Shadowed({ settings }: { settings: ConsoleSettings }) {
   );
 }
 
-export function WebsitesPanel({ settings, submitLabel, onSaved }: PanelProps) {
+export function WebsitesPanel({ settings, submitLabel, onSaved, onReload }: PanelProps) {
   const { current, name: sourceName } = websitesSource(settings);
   const [urls, setUrls] = useState<string[]>(() => current?.endpoints.map((e) => e.url) ?? [""]);
   const [checked, setChecked] = useState<string[]>([]);
-  const save = useSave(api.setSources);
+  const save = useSave((sources: SourceConfig[]) => api.setSources(sources, settings.revision));
   const fromFile = settings.file_sources.filter((s) => s.kind === "probe");
 
   const submit = (event: React.SyntheticEvent<HTMLFormElement>) => {
@@ -235,20 +235,20 @@ export function WebsitesPanel({ settings, submitLabel, onSaved }: PanelProps) {
         >
           + Add address
         </button>
-        <Submit label={submitLabel} busy={save.isPending} error={save.error} saved={save.isSuccess} />
+        <Submit label={submitLabel} busy={save.isPending} error={save.error} saved={save.isSuccess} onReload={onReload} />
       </form>
       {checked.length ? <EndpointStatus source={sourceName} names={checked} /> : null}
     </Panel>
   );
 }
 
-export function DockerPanel({ settings, submitLabel, onSaved }: PanelProps) {
+export function DockerPanel({ settings, submitLabel, onSaved, onReload }: PanelProps) {
   const current = settings.sources.filter((s): s is DockerSource => s.kind === "docker");
   const [hosts, setHosts] = useState<{ name: string; url: string }[]>(() =>
     current.map((s) => ({ name: s.name, url: s.url })),
   );
   const [checked, setChecked] = useState<string[]>([]);
-  const save = useSave(api.setSources);
+  const save = useSave((sources: SourceConfig[]) => api.setSources(sources, settings.revision));
 
   const submit = (event: React.SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -324,7 +324,7 @@ export function DockerPanel({ settings, submitLabel, onSaved }: PanelProps) {
         >
           + Add Docker host
         </button>
-        <Submit label={submitLabel} busy={save.isPending} error={save.error} saved={save.isSuccess} />
+        <Submit label={submitLabel} busy={save.isPending} error={save.error} saved={save.isSuccess} onReload={onReload} />
       </form>
       <div className="mt-3 space-y-1">
         {checked.map((name) => (

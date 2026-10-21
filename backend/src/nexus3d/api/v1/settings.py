@@ -74,6 +74,8 @@ class SettingsView(BaseModel):
     assistant: AssistantSetting
     proxy: ProxySetting
     onboarding_done: bool
+    revision: str
+    """Send it back with ``PUT /sources``: a save based on an older state is refused."""
 
 
 class _Update(BaseModel):
@@ -86,6 +88,14 @@ class DemoUpdate(_Update):
 
 class SourcesUpdate(_Update):
     sources: list[SourceConfig] = Field(max_length=50)
+    revision: str | None = Field(default=None, max_length=64)
+    """The ``revision`` the list was based on; 409 if the settings changed since."""
+
+
+STALE = (
+    "The settings changed in the meantime (in the console or another tab). "
+    "Load the current state and try again."
+)
 
 
 class AssistantUpdate(_Update):
@@ -153,6 +163,7 @@ def _view(context: AppContext, request: Request) -> SettingsView:
             detected="x-forwarded-for" in request.headers,
         ),
         onboarding_done=preferences.onboarding_done,
+        revision=store.revision(preferences),
     )
 
 
@@ -195,14 +206,16 @@ async def set_sources(
     if clash := sorted(taken_names(context) & {s.name for s in body.sources}):
         raise HTTPException(422, f"Source names already in use: {', '.join(clash)}")
     detail = "sources: " + (", ".join(_summary(s) for s in body.sources) or "none")
-    await apply_change(
-        context,
-        user,
-        lambda p, _: Changed(
+
+    def change(p: Preferences, _key: str | None) -> Changed:
+        if body.revision is not None and body.revision != store.revision(p):
+            raise HTTPException(409, STALE)
+        return Changed(
             Preferences.model_validate({**p.model_dump(), "sources": body.sources}),
             detail[:500],
-        ),
-    )
+        )
+
+    await apply_change(context, user, change)
     return _view(context, request)
 
 

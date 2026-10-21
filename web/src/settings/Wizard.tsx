@@ -41,7 +41,18 @@ function WelcomeStep({ settings, onNext, onImported }: {
           <Pinned what="NEXUS3D_DEMO" />
         ) : (
           <label className="flex items-start gap-3 text-sm">
-            <input type="checkbox" checked={demo} onChange={(e) => { setDemo(e.target.checked); }} className="mt-0.5 accent-[var(--ember)]" />
+            <input
+              type="checkbox"
+              checked={demo}
+              disabled={save.isPending}
+              onChange={(e) => {
+                // Saved at once, like everything in the assistant (Next skips nothing).
+                const enabled = e.target.checked;
+                setDemo(enabled);
+                save.mutate(enabled, { onError: () => { setDemo(!enabled); } });
+              }}
+              className="mt-0.5 accent-[var(--ember)]"
+            />
             <span>
               Show the demo next to my own infrastructure
               <span className="block text-muted">A fictional self-hoster to try failures and investigations. Can be switched off any time.</span>
@@ -50,15 +61,7 @@ function WelcomeStep({ settings, onNext, onImported }: {
         )}
       </div>
       {save.error ? <p role="alert" className="mt-3 text-sm text-down">{errorText(save.error)}</p> : null}
-      <button
-        type="button"
-        disabled={save.isPending}
-        onClick={() => {
-          if (settings.demo.pinned || demo === settings.demo.enabled) onNext();
-          else save.mutate(demo, { onSuccess: onNext });
-        }}
-        className="mt-6 rounded-md bg-ember px-3 py-2 text-sm font-medium text-bg disabled:opacity-60"
-      >
+      <button type="button" onClick={onNext} className="mt-6 rounded-md bg-ember px-3 py-2 text-sm font-medium text-bg">
         Continue
       </button>
     </Panel>
@@ -144,13 +147,15 @@ export function Wizard({ settings }: { settings: ConsoleSettings }) {
   const [finishing, setFinishing] = useState(false);
   const last = index === STEPS.length - 1;
 
+  const [failed, setFailed] = useState<unknown>(null);
   const finish = () => {
     setFinishing(true);
-    void api
+    setFailed(null);
+    api
       .setOnboarding(true)
       .then((updated) => {
         client.setQueryData(["settings"], updated);
-      })
+      }, setFailed)
       .finally(() => {
         setFinishing(false);
       });
@@ -218,6 +223,7 @@ export function Wizard({ settings }: { settings: ConsoleSettings }) {
             ) : null}
           </div>
         </div>
+        {failed ? <p role="alert" className="mt-4 text-sm text-down">{errorText(failed)}</p> : null}
         <p className="mt-4 text-sm text-faint">Everything here can be changed later in the console or under Settings.</p>
       </div>
     </main>

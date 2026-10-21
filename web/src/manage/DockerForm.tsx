@@ -1,6 +1,8 @@
 import { useState } from "react";
 
-import { api, type ConsoleSettings } from "../api/client";
+import { useQueryClient } from "@tanstack/react-query";
+
+import { api, type ConsoleSettings, type SourceConfig } from "../api/client";
 import { DEFAULT_PROXY_URL } from "../settings/panels";
 import { errorText, inputClass, useSave } from "../settings/save";
 
@@ -17,7 +19,8 @@ export function DockerForm({ settings, onAdded, onCancel }: {
     return free;
   });
   const [url, setUrl] = useState(DEFAULT_PROXY_URL);
-  const save = useSave(api.setSources);
+  const client = useQueryClient();
+  const save = useSave((sources: SourceConfig[]) => api.setSources(sources, settings.revision));
   return (
     <form
       aria-label="New Docker host"
@@ -27,6 +30,10 @@ export function DockerForm({ settings, onAdded, onCancel }: {
         save.mutate([...settings.sources, { kind: "docker", name: name.trim(), url: url.trim(), zone: null }], {
           onSuccess: () => {
             onAdded(name.trim());
+          },
+          // Changed elsewhere in the meantime: fetch the current state for the next try.
+          onError: () => {
+            void client.invalidateQueries({ queryKey: ["settings"] });
           },
         });
       }}

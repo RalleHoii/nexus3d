@@ -4,9 +4,12 @@ Only resources the console manages can be changed here: devices and services dec
 by hand, and websites of the console's probe source. Every change goes through
 ``apply_change`` (serialised, validated like the settings, audited). A deletion
 returns everything ``restore`` needs to undo it exactly, including the dependencies
-that pointed at the resource.
+that pointed at the resource. Sources shadowed by ``nexus.yaml`` are not in effect and
+are left as they are.
 """
 
+import posixpath
+from collections.abc import Callable
 from typing import Annotated
 from urllib.parse import urlsplit
 
@@ -50,15 +53,23 @@ class ManualResult(BaseModel):
     resource: ManualResource
 
 
-class Dependent(BaseModel):
-    source: str
-    name: str
-    ref: str
+class RestoredManual(ManualResult):
+    dropped: list[str] = Field(default_factory=list)
+    """Dependencies of the restored resource on resources that are gone since."""
+
+
+class Dependent(_Body):
+    source: SourceName
+    name: str = Field(min_length=1, max_length=100)
+    ref: str = Field(min_length=1, max_length=200)
     """The reference that was removed from ``name``'s ``depends_on``."""
+    position: int = Field(default=0, ge=0, le=50)
+    """Where it was in ``depends_on``, so that a restore is exact."""
 
 
 class DeletedManualResource(_Body):
     source: SourceName
+    source_zone: str | None = Field(default=None, max_length=100)
     index: int = Field(ge=0)
     resource: ManualResource
     dependents: list[Dependent] = Field(default_factory=list, max_length=1000)
@@ -81,6 +92,7 @@ class DeletedWebsite(_Body):
     source_zone: str | None = Field(default=None, max_length=100)
     index: int = Field(ge=0)
     endpoint: EndpointConfig
+    dependents: list[Dependent] = Field(default_factory=list, max_length=1000)
 
 
 def _console(context: AppContext, p: Preferences) -> list[ManualSourceConfig | ProbeSourceConfig]:
@@ -102,6 +114,10 @@ def _free(base: str, context: AppContext, p: Preferences) -> str:
     raise HTTPException(409, "No free source name")
 
 
+def _with_sources(p: Preferences, sources: list[object]) -> Preferences:
+    return Preferences.model_validate({**p.model_dump(), "sources": sources})
+
+
 def _with_source(
     p: Preferences, source: ManualSourceConfig | ProbeSourceConfig | None, new: object
 ) -> Preferences:
@@ -116,7 +132,7 @@ def _with_source(
             sources.append(s)
     if source is None and new is not None:
         sources.append(new)
-    return Preferences.model_validate({**p.model_dump(), "sources": sources})
+    return _with_sources(p, sources)
 
 
 def _manual(context: AppContext, p: Preferences, name: str) -> ManualSourceConfig:
@@ -133,34 +149,81 @@ def _probe(context: AppContext, p: Preferences, name: str) -> ProbeSourceConfig:
     raise HTTPException(404, f"No website source {name!r} in the console")
 
 
-def _rename_refs(
-    sources: list[object], source: str, old: str, new: str | None
+# --- references to a resource from the sources declared by hand ---
+
+
+def _forms_of_manual(source: str, name: str) -> Callable[[str], set[str]]:
+    """How each source refers to ``source``/``name``: in its own source plainly or as
+    ``<source>/<name>``, from any other only the latter."""
+    return lambda owner: {f"{source}/{name}"} | ({name} if owner == source else set())
+
+
+def _forms_of_site(source: str, name: str) -> Callable[[str], set[str]]:
+    return lambda _owner: {f"{source}/site:{name}"}
+
+
+def _rewrite_refs(
+    sources: list[object],
+    skip: set[str],
+    forms: Callable[[str], set[str]],
+    replace: Callable[[str], str] | None,
 ) -> tuple[list[object], list[Dependent]]:
-    """``sources`` with references to ``source``/``old`` renamed to ``new`` (or removed
-    when ``new`` is None), and the references that were removed."""
+    """``sources`` with the references in ``forms`` replaced (or removed when
+    ``replace`` is None), and the references that were removed. Sources in ``skip``
+    (shadowed by ``nexus.yaml``) are left as they are."""
     removed: list[Dependent] = []
     out: list[object] = []
     for s in sources:
-        if not isinstance(s, ManualSourceConfig):
+        if not isinstance(s, ManualSourceConfig) or s.name in skip:
             out.append(s)
             continue
-        # In its own source, a resource is named plainly or as ``<source>/<name>``.
-        targets = {f"{source}/{old}"} | ({old} if s.name == source else set())
+        targets = forms(s.name)
         resources = []
         for r in s.resources:
-            if hit := [d for d in r.depends_on if d in targets]:
-                if new is None:
-                    removed += [Dependent(source=s.name, name=r.name, ref=d) for d in hit]
+            if any(d in targets for d in r.depends_on):
+                if replace is None:
+                    removed += [
+                        Dependent(source=s.name, name=r.name, ref=d, position=i)
+                        for i, d in enumerate(r.depends_on)
+                        if d in targets
+                    ]
                     deps = [d for d in r.depends_on if d not in targets]
                 else:  # the same form, in the same place
-                    deps = [
-                        (new if d == old else f"{source}/{new}") if d in targets else d
-                        for d in r.depends_on
-                    ]
+                    deps = [replace(d) if d in targets else d for d in r.depends_on]
                 r = r.model_copy(update={"depends_on": deps})
             resources.append(r)
         out.append(s.model_copy(update={"resources": resources}))
     return out, removed
+
+
+def _restore_refs(
+    sources: list[object],
+    skip: set[str],
+    dependents: list[Dependent],
+    forms: Callable[[str], set[str]],
+) -> list[object]:
+    """Put removed references back at their places. Only references to the restored
+    resource itself are accepted: a restore cannot add anything else."""
+    for d in dependents:
+        if d.ref not in forms(d.source):
+            raise HTTPException(422, f"{d.ref!r} does not refer to the restored resource")
+    out: list[object] = []
+    for s in sources:
+        if not isinstance(s, ManualSourceConfig) or s.name in skip:
+            out.append(s)
+            continue
+        wanted = sorted((d for d in dependents if d.source == s.name), key=lambda d: d.position)
+        resources = []
+        for r in s.resources:
+            deps = list(r.depends_on)
+            for d in wanted:
+                if d.name == r.name and d.ref not in deps:
+                    deps.insert(min(d.position, len(deps)), d.ref)
+            resources.append(
+                r if deps == r.depends_on else r.model_copy(update={"depends_on": deps})
+            )
+        out.append(s.model_copy(update={"resources": resources}))
+    return out
 
 
 # --- resources declared by hand ---
@@ -216,10 +279,14 @@ async def update_manual(
             s.model_copy(update={"resources": resources}) if s is current else s for s in p.sources
         ]
         if body.name != name:
-            sources, _ = _rename_refs(sources, source, name, body.name)
-        p = Preferences.model_validate({**p.model_dump(), "sources": sources})
+            sources, _ = _rewrite_refs(
+                sources,
+                taken_names(context),
+                _forms_of_manual(source, name),
+                lambda d: body.name if d == name else f"{source}/{body.name}",
+            )
         detail = f"changed {source}/{name}" + (f" (now {body.name})" if body.name != name else "")
-        return Changed(p, detail)
+        return Changed(_with_sources(p, sources), detail)
 
     await apply_change(context, user, change)
     return ManualResult(source=source, resource=body)
@@ -238,25 +305,23 @@ async def delete_manual(
         if index is None:
             raise HTTPException(404, f"No resource {name!r} in {source!r}")
         resource = current.resources[index]
-        sources, dependents = _rename_refs(list(p.sources), source, name, None)
-        remaining = [
-            s for s in sources if not (isinstance(s, ManualSourceConfig) and s.name == source)
+        sources, dependents = _rewrite_refs(
+            list(p.sources), taken_names(context), _forms_of_manual(source, name), None
+        )
+        sources = [
+            s.model_copy(update={"resources": [r for r in s.resources if r.name != name]})
+            if isinstance(s, ManualSourceConfig) and s.name == source
+            else s
+            for s in sources
         ]
-        stripped = next(
-            s for s in sources if isinstance(s, ManualSourceConfig) and s.name == source
-        )
-        resources = [r for r in stripped.resources if r.name != name]
-        remaining.insert(
-            next(i for i, s in enumerate(p.sources) if s.name == source),
-            stripped.model_copy(update={"resources": resources}),
-        )
         deleted["value"] = DeletedManualResource(
-            source=source, index=index, resource=resource, dependents=dependents
+            source=source,
+            source_zone=current.zone,
+            index=index,
+            resource=resource,
+            dependents=dependents,
         )
-        return Changed(
-            Preferences.model_validate({**p.model_dump(), "sources": remaining}),
-            f"deleted {source}/{name}",
-        )
+        return Changed(_with_sources(p, sources), f"deleted {source}/{name}")
 
     await apply_change(context, user, change)
     return deleted["value"]
@@ -265,44 +330,56 @@ async def delete_manual(
 @router.post("/manual/restore", operation_id="restoreManualResource")
 async def restore_manual(
     body: DeletedManualResource, context: ContextDep, user: UserDep
-) -> ManualResult:
-    """Undo a deletion: the resource at its place and the dependencies that still apply."""
+) -> RestoredManual:
+    """Undo a deletion: the resource at its place and the dependencies on it. Its own
+    dependencies on resources that are gone since are left out and named."""
+    dropped: list[str] = []
 
     def change(p: Preferences, _key: str | None) -> Changed:
+        dropped.clear()
         manual = [s for s in _console(context, p) if isinstance(s, ManualSourceConfig)]
         current = next((s for s in manual if s.name == body.source), None)
         if current is not None and body.resource.name in {r.name for r in current.resources}:
             raise HTTPException(409, f"{body.resource.name!r} exists already in {body.source!r}")
+        if current is None and body.source in {s.name for s in p.sources} | taken_names(context):
+            raise HTTPException(409, f"{body.source!r} is not a source declared by hand")
+        present = {r.name for r in current.resources} if current else set()
+        own = f"{body.source}/"
+        keep = []
+        for ref in body.resource.depends_on:
+            local = ref.removeprefix(own)
+            if "/" not in local and local not in present:
+                dropped.append(ref)
+            else:
+                keep.append(ref)
+        resource = body.resource.model_copy(update={"depends_on": keep})
         if current is None:
-            if body.source in {s.name for s in p.sources} | taken_names(context):
-                raise HTTPException(409, f"{body.source!r} is not a source declared by hand")
-            new = ManualSourceConfig(kind="manual", name=body.source, resources=[body.resource])
+            new = ManualSourceConfig(
+                kind="manual", name=body.source, zone=body.source_zone, resources=[resource]
+            )
         else:
             resources = list(current.resources)
-            resources.insert(min(body.index, len(resources)), body.resource)
+            resources.insert(min(body.index, len(resources)), resource)
             new = current.model_copy(update={"resources": resources})
         p = _with_source(p, current, new)
-        sources: list[object] = []
-        for s in p.sources:
-            if isinstance(s, ManualSourceConfig):
-                wanted: dict[str, list[str]] = {}
-                for d in body.dependents:
-                    if d.source == s.name:
-                        wanted.setdefault(d.name, []).append(d.ref)
-                resources = []
-                for r in s.resources:
-                    if missing := [
-                        ref for ref in wanted.get(r.name, []) if ref not in r.depends_on
-                    ]:
-                        r = r.model_copy(update={"depends_on": [*r.depends_on, *missing]})
-                    resources.append(r)
-                s = s.model_copy(update={"resources": resources})
-            sources.append(s)
-        p = Preferences.model_validate({**p.model_dump(), "sources": sources})
-        return Changed(p, f"restored {body.source}/{body.resource.name}")
+        sources = _restore_refs(
+            list(p.sources),
+            taken_names(context),
+            body.dependents,
+            _forms_of_manual(body.source, body.resource.name),
+        )
+        detail = f"restored {body.source}/{body.resource.name}"
+        if body.dependents:
+            detail += f" and {len(body.dependents)} dependencies on it"
+        return Changed(_with_sources(p, sources), detail)
 
     await apply_change(context, user, change)
-    return ManualResult(source=body.source, resource=body.resource)
+    kept = [d for d in body.resource.depends_on if d not in dropped]
+    return RestoredManual(
+        source=body.source,
+        resource=body.resource.model_copy(update={"depends_on": kept}),
+        dropped=dropped,
+    )
 
 
 # --- websites of the console's probe source ---
@@ -310,7 +387,10 @@ async def restore_manual(
 
 def _site_name(url: str, used: set[str]) -> str:
     parts = urlsplit(url)
-    base = (parts.netloc + parts.path.rstrip("/"))[:190] or "site"
+    # "/a/../b" and "/b" are the same page; names never contain "." or ".." parts.
+    path = posixpath.normpath(parts.path) if parts.path else ""
+    path = "" if path in (".", "/", "//") else path.rstrip("/")
+    base = (parts.netloc + path)[:190] or "site"
     name = base
     for i in range(2, 1000):
         if name not in used:
@@ -357,6 +437,8 @@ async def add_website(body: NewWebsite, context: ContextDep, user: UserDep) -> W
 async def update_website(
     source: str, name: str, body: EndpointConfig, context: ContextDep, user: UserDep
 ) -> WebsiteResult:
+    """Change a website; renaming keeps the dependencies on it."""
+
     def change(p: Preferences, _key: str | None) -> Changed:
         current = _probe(context, p, source)
         names = [e.name for e in current.endpoints]
@@ -365,8 +447,16 @@ async def update_website(
         if body.name != name and body.name in names:
             raise HTTPException(409, f"{body.name!r} exists already")
         endpoints = [body if e.name == name else e for e in current.endpoints]
-        new = current.model_copy(update={"endpoints": endpoints})
-        return Changed(_with_source(p, current, new), f"website changed {source}/{name}")
+        p = _with_source(p, current, current.model_copy(update={"endpoints": endpoints}))
+        sources: list[object] = list(p.sources)
+        if body.name != name:
+            sources, _ = _rewrite_refs(
+                sources,
+                taken_names(context),
+                _forms_of_site(source, name),
+                lambda _d: f"{source}/site:{body.name}",
+            )
+        return Changed(_with_sources(p, sources), f"website changed {source}/{name}")
 
     await apply_change(context, user, change)
     return WebsiteResult(source=source, endpoint=body)
@@ -376,6 +466,7 @@ async def update_website(
 async def delete_website(
     source: str, name: str, context: ContextDep, user: UserDep
 ) -> DeletedWebsite:
+    """Delete a website and the dependencies on it; the answer restores it exactly."""
     deleted: dict[str, DeletedWebsite] = {}
 
     def change(p: Preferences, _key: str | None) -> Changed:
@@ -386,10 +477,18 @@ async def delete_website(
         endpoints = [e for e in current.endpoints if e.name != name]
         # A probe source needs an endpoint: the last one takes the source with it.
         new = current.model_copy(update={"endpoints": endpoints}) if endpoints else None
-        deleted["value"] = DeletedWebsite(
-            source=source, source_zone=current.zone, index=index, endpoint=current.endpoints[index]
+        p = _with_source(p, current, new)
+        sources, dependents = _rewrite_refs(
+            list(p.sources), taken_names(context), _forms_of_site(source, name), None
         )
-        return Changed(_with_source(p, current, new), f"website deleted {source}/{name}")
+        deleted["value"] = DeletedWebsite(
+            source=source,
+            source_zone=current.zone,
+            index=index,
+            endpoint=current.endpoints[index],
+            dependents=dependents,
+        )
+        return Changed(_with_sources(p, sources), f"website deleted {source}/{name}")
 
     await apply_change(context, user, change)
     return deleted["value"]
@@ -414,8 +513,15 @@ async def restore_website(
             endpoints = list(current.endpoints)
             endpoints.insert(min(body.index, len(endpoints)), body.endpoint)
             new = current.model_copy(update={"endpoints": endpoints})
+        p = _with_source(p, current, new)
+        sources = _restore_refs(
+            list(p.sources),
+            taken_names(context),
+            body.dependents,
+            _forms_of_site(body.source, body.endpoint.name),
+        )
         return Changed(
-            _with_source(p, current, new), f"website restored {body.source}/{body.endpoint.name}"
+            _with_sources(p, sources), f"website restored {body.source}/{body.endpoint.name}"
         )
 
     await apply_change(context, user, change)

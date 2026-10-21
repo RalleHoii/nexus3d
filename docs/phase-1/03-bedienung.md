@@ -1,6 +1,6 @@
 # M7c: Bedienung direkt in der Ansicht
 
-> Status: **gebaut** (2026-10-21), unabhängiger Review ausstehend. Wunsch des Maintainers: Ressourcen mit einfachen
+> Status: **gebaut und geprüft** (2026-10-21), Befunde des unabhängigen Reviews behoben. Wunsch des Maintainers: Ressourcen mit einfachen
 > Klicks in der Ansicht hinzufügen und löschen. Die Bedienung insgesamt soll einfacher
 > werden, mit mehreren Wegen, auf hohem Niveau. Vorbilder: Linear, Vercel, Portainer.
 
@@ -77,3 +77,23 @@
   Globales.
 - Investigate aus Menü, Palette oder `I` startet ohne KI sofort; mit KI führt es zum
   Abschnitt, der zeigt, was gesendet würde (ADR 0012).
+
+## Nach dem Review
+
+- Namen gehen als ein kodiertes Segment in die URL; Namen mit den Teilen `.` oder `..`
+  werden abgelehnt (der Browser hätte sie aufgelöst und eine andere Ressource getroffen).
+- Speichern ganzer Listen (Einstellungen, Docker-Host) sendet die `revision` der
+  gelesenen Einstellungen; hat sich inzwischen etwas geändert, antwortet der Server mit
+  409 statt Änderungen still zu überschreiben, und das Panel bietet „Load the current
+  state“.
+- Viele gleichzeitige Änderungen warten in einer Warteschlange, ohne Datenbank-
+  verbindungen zu belegen.
+- Umbenennen und Löschen einer Website nimmt die Abhängigkeiten mit; „Rückgängig“ stellt
+  sie an derselben Stelle wieder her und nimmt nur Verweise auf die Ressource selbst an.
+  Fehlt eine eigene Abhängigkeit inzwischen, sagt die Meldung das.
+- Von `nexus.yaml` überdeckte Quellen bleiben unangetastet.
+- `E`, `Entf`, `I` wirken auf die Zeile mit dem Fokus; `⌫` nur auf dem Mac. Die
+  Befehlspalette öffnet nicht über einem Dialog, zeigt Unmögliches ausgegraut mit Grund.
+- Fokus: Formulare erhalten ihn beim Öffnen, nach dem Löschen geht er zur nächsten Zeile,
+  nach dem Bearbeiten zur Überschrift des Panels. Meldungen in dauerhaften Live-Regionen;
+  eine Meldung mit „Undo“ wird nicht von späteren verdrängt.

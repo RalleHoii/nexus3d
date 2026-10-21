@@ -208,8 +208,19 @@ image on ghcr.io) → M8b city view.
 - M7c built (Bedienung, `docs/phase-1/03-bedienung.md`): add, edit and delete in the
   views with several ways to each action ("+ Add"/N, right click in list and 3D, "⋯",
   detail panel, command palette Ctrl/⌘+K, shortcuts), delete with Undo, four-step
-  setup assistant, settings split into sources and global. Under independent review.
-- Tests: 346 backend, 65 frontend, 22 end-to-end.
+  setup assistant, settings split into sources and global.
+- M7c review (independent subagent) fixed with tests:
+  - must-fix: a website name with `..` parts made Edit or Delete reach another resource
+    (the browser resolved them); a whole-list save from a stale view undid per-resource
+    changes (now a `revision` check, 409 and "Load the current state");
+  - parallel changes no longer exhaust the database pool (16 at once stalled 30 s);
+  - website rename/delete follow dependencies; shadowed sources untouched; restore exact
+    (position, zone) and limited to references to the restored resource; Undo in any
+    order says what it could not restore;
+  - focus after delete and edit, shortcuts on the focused row, Backspace only on Mac,
+    no palette over a dialog, palette shows what cannot be done, live regions for
+    toasts, the demo choice saved at once in the assistant, wording.
+- Tests: 353 backend, 72 frontend, 22 end-to-end.
 
 ## Open (maintainer)
 
