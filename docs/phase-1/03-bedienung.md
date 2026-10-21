@@ -1,6 +1,6 @@
 # M7c: Bedienung direkt in der Ansicht
 
-> Status: **in Arbeit** (2026-10-21). Wunsch des Maintainers: Ressourcen mit einfachen
+> Status: **gebaut** (2026-10-21), unabhängiger Review ausstehend. Wunsch des Maintainers: Ressourcen mit einfachen
 > Klicks in der Ansicht hinzufügen und löschen. Die Bedienung insgesamt soll einfacher
 > werden, mit mehreren Wegen, auf hohem Niveau. Vorbilder: Linear, Vercel, Portainer.
 
@@ -59,3 +59,21 @@
 - Jede Aktion ist mit Maus, Kontextmenü, Befehlspalette und Tastatur erreichbar.
 - Nicht änderbare Ressourcen zeigen den Grund.
 - Tastaturbedienung und Fokusführung sind vollständig (Tests mit Rollen und Fokus).
+
+## Umgesetzt
+
+- „+ Add“ (Taste `N`) mit vier Reitern; Website in zwei, Gerät in drei Klicks (E2E-Test
+  `web/e2e/manage.spec.ts`). Ein einziges Adressfeld wird zur HTTP- oder TCP-Prüfung.
+- Kontextmenü in Liste und 3D (Rechtsklick, „⋯“, Kontextmenü-Taste), Zonen-Menü mit
+  „Add … in <Zone>“; ein Rechts-Ziehen schwenkt die 3D-Ansicht weiterhin und öffnet
+  kein Menü. Nicht änderbare Einträge bleiben sichtbar, ausgegraut, mit Grund.
+- Detailpanel mit „Edit“, „Delete“ und „⋯“; Bearbeiten im Panel. Umbenennen hält die
+  Abhängigkeiten (auch in der Form `<quelle>/<name>`).
+- Löschen ohne Rückfrage, Meldung mit „Undo“ sofort (auch `Strg/⌘+Z`); die Ansicht
+  zeigt die Änderung, bevor die Synchronisation sie bestätigt.
+- Befehlspalette `Strg/⌘+K` (Ressourcen, Aktionen, Ansichten, Einstellungen),
+  Tastenkürzel mit Übersicht (`?`), leerer Zustand mit den ersten Schritten.
+- Assistent in vier Schritten; Einstellungen getrennt in Quellen (Tabellen, CSV) und
+  Globales.
+- Investigate aus Menü, Palette oder `I` startet ohne KI sofort; mit KI führt es zum
+  Abschnitt, der zeigt, was gesendet würde (ADR 0012).

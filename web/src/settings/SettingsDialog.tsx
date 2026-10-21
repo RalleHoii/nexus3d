@@ -63,7 +63,9 @@ export function SettingsDialog({ onClose, initialTab }: { onClose: () => void; i
       <div className="flex max-h-[90svh] w-full max-w-2xl flex-col rounded-xl border border-line-strong bg-raised shadow-[0_40px_80px_-30px_rgb(0_0_0/0.9)]">
         <div className="flex items-center justify-between gap-4 border-b border-line p-4">
           <div role="tablist" aria-label="Settings sections" className="flex rounded-md border border-line p-0.5">
-            {TABS.map((t, i) => (
+            {TABS.map((t, i) => [
+              // Sources first, then what applies to the whole console.
+              t.label === "AI" ? <span key="divider" aria-hidden className="mx-1 my-1 w-px bg-line" /> : null,
               <button
                 key={t.label}
                 type="button"
@@ -75,8 +77,8 @@ export function SettingsDialog({ onClose, initialTab }: { onClose: () => void; i
                 className="mono-label rounded px-2.5 py-1 text-muted aria-selected:bg-elev aria-selected:text-fg"
               >
                 {t.label}
-              </button>
-            ))}
+              </button>,
+            ])}
           </div>
           <button
             ref={close}

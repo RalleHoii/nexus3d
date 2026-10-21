@@ -18,3 +18,6 @@ First version for self-hosters.
   import of the configuration, also from the command line through stdin and stdout
   (ADR 0016). Imported documents read only plain YAML types: `0x1F`, `1:30` and dates
   stay text.
+- Work in the views: "+ Add" (N), context menus in the list and the 3D view, editing
+  in the detail panel, delete with Undo (Ctrl/⌘+Z), a command palette (Ctrl/⌘+K) and
+  keyboard shortcuts (?); a setup assistant in four steps.

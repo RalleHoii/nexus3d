@@ -1,10 +1,9 @@
 import { useState } from "react";
 
-import { api, type ConsoleSettings, type ManualResource } from "../api/client";
+import type { ConsoleSettings, ManualResource } from "../api/client";
 import { BackupPanel } from "../settings/BackupPanel";
-import { DEFAULT_PROXY_URL } from "../settings/panels";
-import { errorText, inputClass, useSave } from "../settings/save";
 import { Dialog } from "../ui/Dialog";
+import { DockerForm } from "./DockerForm";
 import type { AddKind, AddPreset } from "./menus";
 import { type DependencyOption, ResourceForm } from "./ResourceForm";
 import { useToasts } from "./toast";
@@ -39,84 +38,6 @@ function useAttempt() {
   return { busy, error, attempt, reset: () => { setError(null); } };
 }
 
-function DockerForm({ settings, onDone, onCancel }: {
-  settings: ConsoleSettings;
-  onDone: () => void;
-  onCancel: () => void;
-}) {
-  const taken = new Set([...settings.sources, ...settings.file_sources].map((s) => s.name));
-  const [name, setName] = useState(() => {
-    let free = "docker";
-    for (let i = 2; taken.has(free); i += 1) free = `docker-${String(i)}`;
-    return free;
-  });
-  const [url, setUrl] = useState(DEFAULT_PROXY_URL);
-  const toasts = useToasts();
-  const save = useSave(api.setSources);
-  return (
-    <form
-      aria-label="New Docker host"
-      className="space-y-4"
-      onSubmit={(event) => {
-        event.preventDefault();
-        save.mutate([...settings.sources, { kind: "docker", name: name.trim(), url: url.trim(), zone: null }], {
-          onSuccess: () => {
-            toasts.show({ message: `Added ${name.trim()}: containers appear after the first sync`, tone: "success" });
-            onDone();
-          },
-        });
-      }}
-    >
-      <p className="text-sm text-muted">
-        Nexus3d never gets the Docker socket: it reads through a socket proxy next to Docker that
-        allows exactly the reads it needs (see the quickstart, section 3).
-      </p>
-      <div className="grid grid-cols-[10rem_1fr] gap-3">
-        <label className="block">
-          <span className="mono-label text-faint">Name</span>
-          <input
-            aria-label="Name"
-            required
-            pattern="[a-z0-9][a-z0-9\-]{0,62}"
-            title="Lowercase letters, digits and dashes"
-            data-autofocus
-            value={name}
-            onChange={(e) => {
-              setName(e.target.value);
-            }}
-            className={`mt-1 ${inputClass}`}
-          />
-        </label>
-        <label className="block">
-          <span className="mono-label text-faint">Proxy address</span>
-          <input
-            aria-label="Proxy address"
-            required
-            value={url}
-            onChange={(e) => {
-              setUrl(e.target.value);
-            }}
-            className={`mt-1 font-mono ${inputClass}`}
-          />
-        </label>
-      </div>
-      {save.error ? (
-        <p role="alert" className="text-sm text-down">
-          {errorText(save.error)}
-        </p>
-      ) : null}
-      <div className="flex items-center gap-2">
-        <button type="submit" disabled={save.isPending} className="rounded-md bg-ember px-3 py-1.5 text-sm font-medium text-bg disabled:opacity-60">
-          {save.isPending ? "Saving…" : "Add Docker host"}
-        </button>
-        <button type="button" onClick={onCancel} className="mono-label px-3 py-1.5 text-muted hover:text-fg">
-          Cancel
-        </button>
-      </div>
-    </form>
-  );
-}
-
 /**
  * "+ Add": everything Nexus3d can watch, in one place. Opened from the header (N),
  * the context menu of a zone (with the zone filled in) and the command palette.
@@ -131,6 +52,7 @@ export function AddDialog({ preset, settings, actions, options, zones, onClose }
 }) {
   const [kind, setKind] = useState<AddKind>(preset.kind ?? (preset.zone ? "device" : "website"));
   const { busy, error, attempt, reset } = useAttempt();
+  const toasts = useToasts();
   const choose = (next: AddKind) => {
     setKind(next);
     reset();
@@ -209,7 +131,14 @@ export function AddDialog({ preset, settings, actions, options, zones, onClose }
         ) : !settings ? (
           <p className="text-sm text-muted">Loading…</p>
         ) : kind === "docker" ? (
-          <DockerForm settings={settings} onDone={onClose} onCancel={onClose} />
+          <DockerForm
+            settings={settings}
+            onAdded={(name) => {
+              toasts.show({ message: `Added ${name}: containers appear after the first sync`, tone: "success" });
+              onClose();
+            }}
+            onCancel={onClose}
+          />
         ) : (
           <BackupPanel settings={settings} importOnly defaultMode="merge" submitLabel="Import" onSaved={onClose} />
         )}

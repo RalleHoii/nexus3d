@@ -35,6 +35,14 @@ function stub(settings: ConsoleSettings) {
       const body: unknown = init?.body ? JSON.parse(init.body as string) : undefined;
       calls.push({ url, method, body });
       if (url === "/api/v1/settings/onboarding") current = { ...current, onboarding_done: true };
+      if (url === "/api/v1/inventory/websites") {
+        const site = { name: "shop.example/health", url: (body as { url: string }).url };
+        current = { ...current, sources: [...current.sources, { kind: "probe", name: "websites", zone: "websites", endpoints: [site] }] };
+        return Promise.resolve(Response.json({ source: "websites", endpoint: site }, { status: 201 }));
+      }
+      if (url === "/api/v1/inventory/manual") {
+        return Promise.resolve(Response.json({ source: "inventory", resource: (body as { resource: unknown }).resource }, { status: 201 }));
+      }
       if (url.startsWith("/api/v1/settings")) return Promise.resolve(Response.json(current));
       if (url === "/api/v1/sources") return Promise.resolve(Response.json([]));
       if (url === "/api/v1/topology") {
@@ -65,51 +73,54 @@ afterEach(() => {
 });
 
 describe("setup assistant", () => {
-  it("walks through the steps and saves each one", async () => {
+  it("takes four steps and saves as things are entered", async () => {
     const calls = stub(fresh);
     renderOnboarding();
 
     expect(await screen.findByRole("heading", { name: "Welcome" })).toBeDefined();
+    expect(screen.getByRole("list", { name: "Setup steps" }).children).toHaveLength(4);
+    fireEvent.click(screen.getByLabelText(/Show the demo/));
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    expect(await screen.findByRole("heading", { name: "Demo" })).toBeDefined();
-    fireEvent.click(screen.getByLabelText("Only my own infrastructure"));
-    fireEvent.click(screen.getByRole("button", { name: "Save and continue" }));
-    expect(await screen.findByRole("heading", { name: "Websites and services" })).toBeDefined();
+    expect(await screen.findByRole("heading", { name: "What should Nexus3d watch?" })).toBeDefined();
     expect(calls.find((c) => c.url === "/api/v1/settings/demo")?.body).toEqual({ enabled: false });
 
-    fireEvent.change(screen.getByLabelText("Address 1"), {
-      target: { value: "https://shop.example/health" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save and check" }));
+    fireEvent.change(screen.getByLabelText("Website address"), { target: { value: "https://shop.example/health" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add website" }));
     await waitFor(() => {
-      expect(calls.some((c) => c.url === "/api/v1/settings/sources")).toBe(true);
-    });
-    expect(calls.find((c) => c.url === "/api/v1/settings/sources")?.body).toEqual({
-      sources: [
-        {
-          kind: "probe",
-          name: "websites",
-          zone: "websites",
-          endpoints: [
-            { name: "shop.example/health", url: "https://shop.example/health", expect_status: [] },
-          ],
-        },
-      ],
+      expect(calls.find((c) => c.url === "/api/v1/inventory/websites")?.body).toEqual({ url: "https://shop.example/health" });
     });
     expect(await screen.findByRole("list", { name: "Check results" })).toBeDefined();
+
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "router" } });
+    fireEvent.change(screen.getByLabelText("Address"), { target: { value: "192.0.2.1:443" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await waitFor(() => {
+      expect(calls.find((c) => c.url === "/api/v1/inventory/manual")?.body).toEqual({
+        resource: { name: "router", type: "device", check: { kind: "tcp", host: "192.0.2.1", port: 443 }, depends_on: [], attributes: {} },
+      });
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByRole("heading", { name: "AI assistant (optional)" })).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Skip AI" }));
+    expect(await screen.findByRole("heading", { name: "Ready" })).toBeDefined();
+    expect(screen.getByText(/watches 1 website/)).toBeDefined();
   });
 
-  it("preselects the proxy when the request came through one", async () => {
-    stub(fresh);
+  it("asks at the end to trust the proxy the request came through", async () => {
+    const calls = stub(fresh);
     renderOnboarding();
 
     fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
-    await screen.findByRole("heading", { name: "Demo" });
-    for (let i = 0; i < 5; i += 1) fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    await screen.findByRole("heading", { name: "What should Nexus3d watch?" });
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Skip AI" }));
 
-    expect(await screen.findByText("This page reached Nexus3d through a proxy.")).toBeDefined();
-    const trusted = screen.getByLabelText(/only through a reverse proxy/);
-    expect((trusted as HTMLInputElement).checked).toBe(true);
+    expect(await screen.findByText("This page reached Nexus3d through a reverse proxy.")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Trust the proxy" }));
+    await waitFor(() => {
+      expect(calls.find((c) => c.url === "/api/v1/settings/proxy")?.body).toEqual({ behind_proxy: true });
+    });
   });
 
   it("never sends an empty API key and shows settings fixed by the server", async () => {
@@ -120,10 +131,11 @@ describe("setup assistant", () => {
     });
     renderOnboarding();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
     expect(await screen.findByText(/Fixed by the server's configuration \(NEXUS3D_DEMO\)/)).toBeDefined();
-    for (let i = 0; i < 4; i += 1) fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(screen.getByPlaceholderText("Stored. Enter a new key to replace it.")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(calls.some((c) => c.url === "/api/v1/settings/demo")).toBe(false);
+    fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+    expect(await screen.findByPlaceholderText("Stored. Enter a new key to replace it.")).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Save and continue" }));
 
     await waitFor(() => {

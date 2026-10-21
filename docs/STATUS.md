@@ -205,8 +205,11 @@ image on ghcr.io) → M8b city view.
     stray `/`), credential keys and values, trailing-dot host names, an edge reported by a
     connector colliding with a declared one, shadowed sources in the export, CLI errors
     and dry run, export audited as its own action, `version: true`.
-- M7c (Bedienung, `docs/phase-1/03-bedienung.md`) in progress: backend for changing
-  single resources from the views is done.
+- M7c built (Bedienung, `docs/phase-1/03-bedienung.md`): add, edit and delete in the
+  views with several ways to each action ("+ Add"/N, right click in list and 3D, "⋯",
+  detail panel, command palette Ctrl/⌘+K, shortcuts), delete with Undo, four-step
+  setup assistant, settings split into sources and global. Under independent review.
+- Tests: 346 backend, 65 frontend, 22 end-to-end.
 
 ## Open (maintainer)
 

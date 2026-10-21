@@ -86,7 +86,11 @@ function SourceCheck({ name }: { name: string }) {
   );
 }
 
-function EndpointStatus({ source, names }: { source: string; names: string[] }) {
+export function EndpointStatus({ source, names, onRemove }: {
+  source: string;
+  names: string[];
+  onRemove?: (name: string) => void;
+}) {
   const topology = useQuery({
     queryKey: ["topology"],
     queryFn: ({ signal }) => api.topology(signal),
@@ -111,9 +115,21 @@ function EndpointStatus({ source, names }: { source: string; names: string[] }) 
         const tone =
           status === "healthy" ? "text-healthy" : status === "degraded" ? "text-degraded" : status === "down" ? "text-down" : "text-faint";
         return (
-          <li key={name} className="flex justify-between gap-4 text-sm">
-            <span className="truncate">{name}</span>
+          <li key={name} className="flex items-center gap-4 text-sm">
+            <span className="min-w-0 flex-1 truncate">{name}</span>
             <span className={`mono-label ${tone}`}>{status ?? "checking…"}</span>
+            {onRemove ? (
+              <button
+                type="button"
+                aria-label={`Remove ${name}`}
+                onClick={() => {
+                  onRemove(name);
+                }}
+                className="text-faint hover:text-down"
+              >
+                ✕
+              </button>
+            ) : null}
           </li>
         );
       })}

@@ -10,9 +10,29 @@ docker compose up -d --build
 ```
 
 Open <http://127.0.0.1:8000> within 15 minutes and create the first account. A setup
-assistant follows: demo on or off, the websites to check, Docker hosts, the AI
-assistant and whether a reverse proxy is in front. Each step can be skipped and
-changed later under **Settings** (ADR 0015).
+assistant in four steps follows: start fresh or import a configuration (with the demo
+on or off), what to watch (websites, devices, Docker hosts on one page), the AI
+assistant, and a summary that confirms a reverse proxy if one was seen. Each step can
+be skipped and changed later (ADR 0015).
+
+## Working in the console
+
+Everything you watch is added, changed and deleted where you see it:
+
+| To… | Use |
+|---|---|
+| Add a website, device, Docker host or configuration | **+ Add** in the header, or `N` |
+| Act on a resource (investigate, edit, add a dependency, duplicate, delete) | Right click it in the list or the 3D view, or its **⋯** |
+| Add something in a zone | Right click the zone in the 3D view |
+| Edit the selected resource | **Edit** in its details, or `E` |
+| Delete the selected resource | **Delete**, or `Del`; then **Undo** or `Ctrl/⌘+Z` |
+| Find anything or run any action | `Ctrl/⌘+K` |
+| See all shortcuts | `?` |
+
+What the console cannot change (the demo, `nexus.yaml`, what Docker discovers) stays
+visible in the menus, greyed out, with the reason. **Settings** holds the sources as
+tables (also for many at once, e.g. CSV) and what applies to the whole console: AI,
+demo, proxy and backups.
 
 Later than 15 minutes, setup needs the one-time token from the log
 (`docker compose logs nexus3d | grep "setup token"`). If Nexus3d is reachable by
@@ -28,7 +48,8 @@ proxy with TLS in front (and, if it rewrites the `Host` header, set
 
 ## 2. Watch your own endpoints
 
-Add them in the setup assistant or under **Settings → Websites**. Operators who
+Add them with **+ Add → Website**, in the setup assistant or under
+**Settings → Websites**. Operators who
 prefer a file use `config/nexus.yaml` (mounted read-only into the container); its
 sources are shown in the console but can only be changed in the file:
 
@@ -50,9 +71,10 @@ Probes only send `GET`, never follow redirects and never read response bodies.
 
 ## 2b. Devices and services by hand
 
-Routers, switches, a NAS or services without an API go under **Settings → By hand**
-(or a `kind: manual` source in `nexus.yaml`). Each can get an HTTP or TCP check;
-without one its status shows as unknown. Dependencies may point to resources of other
+Routers, switches, a NAS or services without an API: **+ Add → Device or service**,
+**Settings → By hand** for many at once, or a `kind: manual` source in `nexus.yaml`.
+One address field sets the check: a URL is checked by HTTP, `host:port` by connecting
+to the port; without one the status shows as unknown. Dependencies may point to resources of other
 sources, e.g. `websites/site:shop.example`:
 
 ```yaml
