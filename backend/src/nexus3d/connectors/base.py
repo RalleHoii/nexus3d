@@ -79,6 +79,11 @@ class Connector(ABC):
     async def get_status(self) -> Sequence[StatusObservation]:
         raise CapabilityNotSupportedError(self.kind, Capability.GET_STATUS)
 
+    async def get_status_of(self, external_id: str) -> Sequence[StatusObservation]:
+        """Current observations of one resource (live checks of a single resource).
+        Connectors that can check one resource cheaply override this."""
+        return [o for o in await self.get_status() if o.external_id == external_id]
+
     async def query_logs(self, external_id: str, since: datetime, limit: int) -> Sequence[LogEntry]:
         """Newest last, at most ``limit`` entries not older than ``since``."""
         raise CapabilityNotSupportedError(self.kind, Capability.QUERY_LOGS)

@@ -10,8 +10,11 @@ from datetime import datetime
 
 from sqlalchemy import select
 
+from nexus3d.config import ProbeSourceConfig, SourceConfig, load_config
 from nexus3d.connectors.base import CapabilityNotSupportedError, Connector
+from nexus3d.connectors.docker import DockerConnector
 from nexus3d.connectors.mock import MockConnector, load_scenario
+from nexus3d.connectors.probe import ProbeConnector, ProbeEndpoint
 from nexus3d.db import SessionFactory, transaction
 from nexus3d.domain import Capability, EventKind, SyncErrorCode
 from nexus3d.domain.clock import Clock
@@ -55,7 +58,27 @@ def build_sources(settings: Settings, clock: Clock) -> list[ConfiguredSource]:
     if settings.demo:
         scenario = load_scenario(settings.demo_scenario)
         sources.append(ConfiguredSource(name="demo", connector=MockConnector(scenario, clock)))
+    if settings.config is not None:
+        # Fresh observations every sync; a few missed syncs count as stale.
+        ttl = max(60, settings.sync_interval_seconds * 4)
+        for source in load_config(settings.config).sources:
+            sources.append(ConfiguredSource(source.name, _connector(source, clock, ttl)))
     return sources
+
+
+def _connector(source: SourceConfig, clock: Clock, ttl: int) -> Connector:
+    if isinstance(source, ProbeSourceConfig):
+        endpoints = [
+            ProbeEndpoint(
+                name=e.name,
+                url=e.url,
+                zone=e.zone or source.zone,
+                expect_status=tuple(e.expect_status),
+            )
+            for e in source.endpoints
+        ]
+        return ProbeConnector(endpoints, clock, ttl_seconds=ttl)
+    return DockerConnector(source.url, clock, zone=source.zone, ttl_seconds=ttl)
 
 
 def classify_error(exc: BaseException) -> SyncErrorCode:
@@ -297,7 +320,7 @@ class ConnectorGateway:
 
     async def live_status(self, source_name: str, external_id: str) -> list[LiveSignal]:
         connector = self._connectors[source_name]
-        observations = await connector.get_status()
+        observations = await connector.get_status_of(external_id)
         return [
             LiveSignal(
                 signal=o.signal,

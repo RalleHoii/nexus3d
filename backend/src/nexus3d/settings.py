@@ -1,6 +1,7 @@
 """Runtime configuration, read from environment variables prefixed with ``NEXUS3D_``."""
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal, Self
 
 from pydantic import Field, SecretStr, model_validator
@@ -18,6 +19,8 @@ class Settings(BaseSettings):
 
     database_url: str = "sqlite:///data/nexus3d.db"
 
+    config: Path | None = None
+    """Source configuration file (``nexus.yaml``): the probes and Docker hosts to read."""
     demo: bool = True
     """Load the fictional demo scenario through the mock connector."""
     demo_scenario: str = "demo"

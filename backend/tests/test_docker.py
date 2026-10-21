@@ -1,0 +1,161 @@
+"""Docker connector against a mock Docker API (request shape, secrets, parsing)."""
+
+import asyncio
+import json
+import struct
+from datetime import UTC, datetime
+from typing import Any
+
+import httpx2
+import pytest
+
+from nexus3d.connectors.docker import (
+    DockerConnector,
+    container_status,
+    demultiplex,
+    parse_log_lines,
+)
+from nexus3d.domain import RelationType, ResourceType, Status
+from nexus3d.domain.clock import FixedClock
+
+NOW = datetime(2026, 1, 15, 12, 0, tzinfo=UTC)
+CID = "a" * 64
+SECRET = "hunter2-database-password"
+
+CONTAINERS = [
+    {
+        "Id": CID,
+        "Names": ["/shop-api"],
+        "Image": "shop-api:1.8.2",
+        "Command": f"/app --db-password={SECRET}",
+        "State": "running",
+        "Status": "Up 3 hours (healthy)",
+        "Labels": {
+            "com.docker.compose.project": "shop",
+            "com.docker.compose.service": "api",
+            "traefik.http.middlewares.auth.basicauth.users": f"admin:{SECRET}",
+        },
+        "Ports": [{"PrivatePort": 8080, "PublicPort": 8080, "Type": "tcp"}],
+        "NetworkSettings": {"Networks": {"shop_default": {}, "bridge": {}}},
+        "Mounts": [{"Source": "/srv/secrets"}],
+    },
+    {"Id": "b" * 64, "Names": ["/worker"], "State": "exited", "Status": "Exited (1) 2 minutes ago"},
+]
+
+
+def _frame(stream: int, text: str) -> bytes:
+    payload = text.encode()
+    return bytes([stream, 0, 0, 0]) + struct.pack(">I", len(payload)) + payload
+
+
+class FakeDocker:
+    def __init__(self) -> None:
+        self.requests: list[httpx2.Request] = []
+
+    def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        self.requests.append(request)
+        path = request.url.path
+        if path == "/v1.41/_ping":
+            return httpx2.Response(200, text="OK")
+        if path == "/v1.41/info":
+            return httpx2.Response(
+                200,
+                json={
+                    "Name": "homeserver",
+                    "ServerVersion": "29.0.0",
+                    "OperatingSystem": "Debian GNU/Linux 13",
+                },
+            )
+        if path == "/v1.41/containers/json":
+            return httpx2.Response(200, json=CONTAINERS)
+        if path == "/v1.41/networks":
+            return httpx2.Response(
+                200, json=[{"Name": "bridge"}, {"Name": "shop_default", "Driver": "bridge"}]
+            )
+        if path == f"/v1.41/containers/{CID}/logs":
+            body = _frame(1, "2026-01-15T11:58:00.123456789Z listening on :8080\n") + _frame(
+                2, "2026-01-15T11:59:00.000000001Z ERROR database connection refused\n"
+            )
+            return httpx2.Response(200, content=body)
+        return httpx2.Response(404, json={"message": "not found"})
+
+
+def _connector(fake: FakeDocker) -> DockerConnector:
+    client = httpx2.AsyncClient(transport=httpx2.MockTransport(fake))
+    return DockerConnector(
+        "http://socket-proxy:2375", FixedClock(NOW), zone="home", http_client=client
+    )
+
+
+def _run(coro: Any) -> Any:
+    return asyncio.run(coro)
+
+
+def test_inventory_and_status_without_secrets() -> None:
+    fake = FakeDocker()
+    connector = _connector(fake)
+
+    snapshot = _run(connector.sync_resources())
+    status = {o.external_id: o for o in _run(connector.get_status())}
+
+    by_id = {r.external_id: r for r in snapshot.resources}
+    assert by_id["host"].type is ResourceType.HOST
+    assert by_id["host"].name == "homeserver"
+    api = by_id["container:shop-api"]
+    assert api.type is ResourceType.CONTAINER
+    assert dict(api.attributes) == {
+        "image": "shop-api:1.8.2",
+        "project": "shop",
+        "service": "api",
+        "ports": "8080/tcp",
+    }
+    assert "network:bridge" not in by_id
+    assert ("container:shop-api", "network:shop_default", RelationType.MEMBER_OF) in {
+        (r.from_external_id, r.to_external_id, r.type) for r in snapshot.relations
+    }
+    stored = [(r.external_id, r.name, r.zone, dict(r.attributes)) for r in snapshot.resources]
+    assert SECRET not in json.dumps(stored)
+
+    assert status["container:shop-api"].status is Status.HEALTHY
+    assert status["container:worker"].status is Status.DOWN
+    assert status["host"].status is Status.HEALTHY
+
+    # Read-only and never the inspect endpoint (environment variables).
+    assert {r.method for r in fake.requests} == {"GET"}
+    assert not any(r.url.path.endswith(f"{CID}/json") for r in fake.requests)
+
+
+def test_logs_are_read_and_demultiplexed() -> None:
+    fake = FakeDocker()
+    connector = _connector(fake)
+
+    entries = _run(connector.query_logs("container:shop-api", NOW.replace(hour=11), 50))
+
+    assert [(e.level, e.message) for e in entries] == [
+        ("info", "listening on :8080"),
+        ("error", "ERROR database connection refused"),
+    ]
+    params = fake.requests[-1].url.params
+    assert params["tail"] == "50" and params["timestamps"] == "1"
+    assert _run(connector.query_logs("container:unknown", NOW, 10)) == []
+
+
+@pytest.mark.parametrize(
+    ("state", "text", "status"),
+    [
+        ("running", "Up 2 hours", Status.HEALTHY),
+        ("running", "Up 2 hours (unhealthy)", Status.DEGRADED),
+        ("restarting", "Restarting (1) 5 seconds ago", Status.DEGRADED),
+        ("exited", "Exited (0) 1 hour ago", Status.DOWN),
+        ("created", "Created", Status.UNKNOWN),
+    ],
+)
+def test_container_status(state: str, text: str, status: Status) -> None:
+    assert container_status({"State": state, "Status": text}) is status
+
+
+def test_raw_stream_from_a_tty_container() -> None:
+    raw = b"2026-01-15T11:00:00Z hello from a tty\n"
+
+    assert demultiplex(raw) == [(1, raw)]
+    assert [e.message for e in parse_log_lines(raw, 10)] == ["hello from a tty"]
