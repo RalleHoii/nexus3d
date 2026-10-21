@@ -25,6 +25,7 @@ from nexus3d.sources import (
     Runtime,
     build_connector,
     build_simulation,
+    declared_relations,
     demo_source,
     file_sources,
     retire_unconfigured,
@@ -117,6 +118,12 @@ class Wiring:
             self._built = built
 
             self._runtime.replace_sources(sources)
+            self._runtime.declared = declared_relations(
+                [
+                    *self.pinned.file_sources,
+                    *(c for c in preferences.sources if c.name not in taken),
+                ]
+            )
             self._live.capabilities = {s.name: s.connector.capabilities for s in sources}
             self._live.simulation = build_simulation(self._settings, self._runtime)
             self._live.demo = demo

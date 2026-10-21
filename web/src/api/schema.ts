@@ -846,6 +846,18 @@ export interface components {
             /** Version */
             version: string;
         };
+        /** HttpCheck */
+        HttpCheck: {
+            /** Expect Status */
+            expect_status?: number[];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "http";
+            /** Url */
+            url: string;
+        };
         /** IncidentDetailView */
         IncidentDetailView: {
             /** Events */
@@ -949,6 +961,36 @@ export interface components {
             password: string;
             /** Username */
             username: string;
+        };
+        /** ManualResource */
+        ManualResource: {
+            /** Attributes */
+            attributes?: {
+                [key: string]: string | number | boolean;
+            };
+            /** Check */
+            check?: (components["schemas"]["HttpCheck"] | components["schemas"]["TcpCheck"]) | null;
+            /** Depends On */
+            depends_on?: string[];
+            /** Name */
+            name: string;
+            type: components["schemas"]["ResourceType"];
+            /** Zone */
+            zone?: string | null;
+        };
+        /** ManualSourceConfig */
+        ManualSourceConfig: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "manual";
+            /** Name */
+            name: string;
+            /** Resources */
+            resources?: components["schemas"]["ManualResource"][];
+            /** Zone */
+            zone?: string | null;
         };
         /**
          * MemberRole
@@ -1146,7 +1188,7 @@ export interface components {
          * ResourceType
          * @enum {string}
          */
-        ResourceType: "host" | "vm" | "container" | "service" | "website" | "database" | "proxy" | "network" | "dns_record" | "certificate";
+        ResourceType: "host" | "vm" | "container" | "service" | "website" | "database" | "proxy" | "network" | "dns_record" | "certificate" | "device";
         /** ResourceView */
         ResourceView: {
             /** Attributes */
@@ -1304,14 +1346,14 @@ export interface components {
             assistant: components["schemas"]["AssistantSetting"];
             demo: components["schemas"]["DemoSetting"];
             /** File Sources */
-            file_sources: (components["schemas"]["ProbeSourceConfig"] | components["schemas"]["DockerSourceConfig"])[];
+            file_sources: (components["schemas"]["ProbeSourceConfig"] | components["schemas"]["DockerSourceConfig"] | components["schemas"]["ManualSourceConfig"])[];
             /** Onboarding Done */
             onboarding_done: boolean;
             proxy: components["schemas"]["ProxySetting"];
             /** Shadowed Sources */
             shadowed_sources: string[];
             /** Sources */
-            sources: (components["schemas"]["ProbeSourceConfig"] | components["schemas"]["DockerSourceConfig"])[];
+            sources: (components["schemas"]["ProbeSourceConfig"] | components["schemas"]["DockerSourceConfig"] | components["schemas"]["ManualSourceConfig"])[];
         };
         /** SetupRequest */
         SetupRequest: {
@@ -1382,7 +1424,7 @@ export interface components {
         /** SourcesUpdate */
         SourcesUpdate: {
             /** Sources */
-            sources: (components["schemas"]["ProbeSourceConfig"] | components["schemas"]["DockerSourceConfig"])[];
+            sources: (components["schemas"]["ProbeSourceConfig"] | components["schemas"]["DockerSourceConfig"] | components["schemas"]["ManualSourceConfig"])[];
         };
         /** StartRequest */
         StartRequest: {
@@ -1415,6 +1457,21 @@ export interface components {
          * @enum {string}
          */
         TargetKind: "resource" | "incident";
+        /**
+         * TcpCheck
+         * @description Connects and closes at once: the port answers, nothing is sent.
+         */
+        TcpCheck: {
+            /** Host */
+            host: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "tcp";
+            /** Port */
+            port: number;
+        };
         /** ToolCallView */
         ToolCallView: {
             /** Arguments */

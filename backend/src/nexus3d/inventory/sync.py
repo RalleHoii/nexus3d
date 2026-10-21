@@ -218,3 +218,56 @@ def retire_unconfigured_sources(
             )
         ):
             row.removed_at = now
+
+
+@dataclass(frozen=True, slots=True)
+class DeclaredRelation:
+    """A dependency declared by hand (ADR 0016), possibly into another source."""
+
+    source: str
+    """The declaring source."""
+    from_external_id: str
+    to_source: str
+    to_external_id: str
+    type: RelationType = RelationType.DEPENDS_ON
+
+
+def apply_declared_relations(session: Session, declared: Collection[DeclaredRelation]) -> int:
+    """Keep the declared relations in line with the current inventory: references to
+    resources that are not (or no longer) present are left out until they appear.
+    Returns the number of relations in effect."""
+    sources = {row.name: row.id for row in session.scalars(select(SourceRow))}
+    present = {
+        (row.source_id, row.external_id): row.id
+        for row in session.scalars(select(ResourceRow).where(ResourceRow.removed_at.is_(None)))
+    }
+    wanted: dict[tuple[uuid.UUID, uuid.UUID, RelationType], uuid.UUID] = {}
+    for d in declared:
+        owner, target = sources.get(d.source), sources.get(d.to_source)
+        if owner is None or target is None:
+            continue
+        a = present.get((owner, d.from_external_id))
+        b = present.get((target, d.to_external_id))
+        if a is not None and b is not None and a != b:
+            wanted.setdefault((a, b, d.type), owner)
+    rows = list(session.scalars(select(RelationRow)))
+    taken = {(r.from_id, r.to_id, r.type) for r in rows if r.origin != RelationOrigin.DECLARED}
+    current = {(r.from_id, r.to_id, r.type): r for r in rows if r.origin == RelationOrigin.DECLARED}
+    for key, row in current.items():
+        if key not in wanted:
+            session.delete(row)
+    for key, owner in wanted.items():
+        if key in current or key in taken:  # a connector already reports this edge
+            continue
+        from_id, to_id, rel_type = key
+        session.add(
+            RelationRow(
+                source_id=owner,
+                from_id=from_id,
+                to_id=to_id,
+                type=rel_type,
+                origin=RelationOrigin.DECLARED,
+            )
+        )
+    session.flush()
+    return len(wanted)

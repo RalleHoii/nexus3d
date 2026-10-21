@@ -4,16 +4,17 @@ and keeps the inventory in sync with them."""
 import asyncio
 import logging
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
 import httpx2
 from sqlalchemy import select
 
-from nexus3d.config import ProbeSourceConfig, SourceConfig, load_config
+from nexus3d.config import ManualSourceConfig, ProbeSourceConfig, SourceConfig, load_config
 from nexus3d.connectors.base import CapabilityNotSupportedError, Connector
 from nexus3d.connectors.docker import DockerConnector
+from nexus3d.connectors.manual import ManualCheck, ManualConnector, ManualEntry
 from nexus3d.connectors.mock import MockConnector, load_scenario
 from nexus3d.connectors.probe import ProbeConnector, ProbeEndpoint
 from nexus3d.db import SessionFactory, transaction
@@ -25,7 +26,9 @@ from nexus3d.incidents.models import EventRow
 from nexus3d.incidents.queries import event_views, prune_events, prune_incidents
 from nexus3d.incidents.views import EventView
 from nexus3d.inventory.sync import (
+    DeclaredRelation,
     InvalidConnectorDataError,
+    apply_declared_relations,
     apply_sync,
     ensure_source,
     record_sync_failure,
@@ -90,7 +93,41 @@ def build_connector(source: SourceConfig, clock: Clock, ttl: int) -> Connector:
             for e in source.endpoints
         ]
         return ProbeConnector(endpoints, clock, ttl_seconds=ttl)
+    if isinstance(source, ManualSourceConfig):
+        entries = [
+            ManualEntry(
+                name=r.name,
+                type=r.type,
+                zone=r.zone or source.zone,
+                attributes=dict(r.attributes),
+                check=None
+                if r.check is None
+                else ManualCheck(
+                    kind=r.check.kind,
+                    url=getattr(r.check, "url", ""),
+                    expect_status=tuple(getattr(r.check, "expect_status", ())),
+                    host=getattr(r.check, "host", ""),
+                    port=getattr(r.check, "port", 0),
+                ),
+            )
+            for r in source.resources
+        ]
+        return ManualConnector(entries, clock, ttl_seconds=ttl)
     return DockerConnector(source.url, clock, zone=source.zone, ttl_seconds=ttl)
+
+
+def declared_relations(sources: Sequence[SourceConfig]) -> list[DeclaredRelation]:
+    """Dependencies declared by hand: ``name`` in the same source, or
+    ``<source>/<external id>`` in another one."""
+    declared: list[DeclaredRelation] = []
+    for source in sources:
+        if not isinstance(source, ManualSourceConfig):
+            continue
+        for r in source.resources:
+            for ref in r.depends_on:
+                to_source, _, to_id = ref.partition("/") if "/" in ref else (source.name, "", ref)
+                declared.append(DeclaredRelation(source.name, r.name, to_source, to_id))
+    return declared
 
 
 def classify_error(exc: BaseException) -> SyncErrorCode:
@@ -214,6 +251,8 @@ class Runtime:
         self.broadcaster = broadcaster
         self.event_retention = event_retention
         self.resolved_incident_retention = resolved_incident_retention
+        self.declared: list[DeclaredRelation] = []
+        """Relations declared by hand; applied after every sync."""
         self._lock = asyncio.Lock()
 
     async def refresh(
@@ -248,6 +287,7 @@ class Runtime:
             now = self.clock.now()
             # Sources removed while this refresh synced them must not come back.
             retire_unconfigured_sources(session, [s.name for s in self.sources], now)
+            apply_declared_relations(session, self.declared)
             created = []
             if note is not None:
                 event = EventRow(at=now, kind=note.kind, detail=note.detail, simulated=True)

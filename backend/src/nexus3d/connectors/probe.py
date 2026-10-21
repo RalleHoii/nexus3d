@@ -1,4 +1,5 @@
-"""Probe connector: checks endpoints the operator declared (HTTP, DNS, TLS).
+"""Probe connector: checks endpoints the operator declared (HTTP, DNS, TLS). The
+HTTP and TCP checks are also used for resources declared by hand (``manual.py``).
 
 Read-only by construction: it sends ``GET`` requests and opens TLS handshakes, and
 nothing else. It never follows redirects, never reads response bodies beyond the
@@ -108,11 +109,7 @@ class ProbeConnector(Connector):
         self._endpoints = list(endpoints)
         self._clock = clock
         self._ttl = ttl_seconds
-        self._client = http_client or httpx2.AsyncClient(
-            timeout=TIMEOUT_SECONDS,
-            follow_redirects=False,
-            headers={"User-Agent": USER_AGENT},
-        )
+        self._client = http_client or probe_client()
         self._slots = asyncio.Semaphore(MAX_PARALLEL)
         self._ssl_context = ssl_context
 
@@ -207,24 +204,7 @@ class ProbeConnector(Connector):
         return await self._tls(check.endpoint.host, check.endpoint.port)
 
     async def _http(self, e: ProbeEndpoint) -> tuple[Status, str]:
-        started = time.monotonic()
-        try:
-            async with self._client.stream("GET", e.url) as response:
-                code = response.status_code
-        except httpx2.TimeoutException:
-            return Status.DOWN, "no response in time"
-        except httpx2.ConnectError as exc:
-            return Status.DOWN, _connect_reason(exc)
-        except httpx2.HTTPError as exc:
-            return Status.DOWN, f"request failed ({type(exc).__name__})"
-        elapsed = time.monotonic() - started
-        expected = code in e.expect_status if e.expect_status else 200 <= code < 400
-        text = f"HTTP {code} in {elapsed * 1000:.0f} ms"
-        if not expected:
-            return (Status.DOWN if code >= 500 else Status.DEGRADED), f"{text} (unexpected)"
-        if elapsed > SLOW_SECONDS:
-            return Status.DEGRADED, f"{text} (slow)"
-        return Status.HEALTHY, text
+        return await http_check(self._client, e.url, e.expect_status)
 
     async def _dns(self, host: str) -> tuple[Status, str]:
         loop = asyncio.get_running_loop()
@@ -252,6 +232,55 @@ class ProbeConnector(Connector):
 
     async def close(self) -> None:
         await self._client.aclose()
+
+
+def probe_client() -> httpx2.AsyncClient:
+    """The client every probe uses: no redirects, bounded time, identifiable."""
+    return httpx2.AsyncClient(
+        timeout=TIMEOUT_SECONDS, follow_redirects=False, headers={"User-Agent": USER_AGENT}
+    )
+
+
+async def http_check(
+    client: httpx2.AsyncClient, url: str, expect_status: Sequence[int] = ()
+) -> tuple[Status, str]:
+    """``GET`` and read the status line only; ``expect_status`` empty means 200 to 399."""
+    started = time.monotonic()
+    try:
+        async with client.stream("GET", url) as response:
+            code = response.status_code
+    except httpx2.TimeoutException:
+        return Status.DOWN, "no response in time"
+    except httpx2.ConnectError as exc:
+        return Status.DOWN, _connect_reason(exc)
+    except httpx2.HTTPError as exc:
+        return Status.DOWN, f"request failed ({type(exc).__name__})"
+    elapsed = time.monotonic() - started
+    expected = code in expect_status if expect_status else 200 <= code < 400
+    text = f"HTTP {code} in {elapsed * 1000:.0f} ms"
+    if not expected:
+        return (Status.DOWN if code >= 500 else Status.DEGRADED), f"{text} (unexpected)"
+    if elapsed > SLOW_SECONDS:
+        return Status.DEGRADED, f"{text} (slow)"
+    return Status.HEALTHY, text
+
+
+async def tcp_check(host: str, port: int) -> tuple[Status, str]:
+    """Open a TCP connection and close it at once; nothing is sent."""
+    started = time.monotonic()
+    try:
+        _, writer = await asyncio.open_connection(host, port)
+    except socket.gaierror:
+        return Status.DOWN, "does not resolve"
+    except ConnectionRefusedError:
+        return Status.DOWN, f"port {port} refused the connection"
+    except OSError as exc:
+        return Status.DOWN, f"connection failed ({type(exc).__name__})"
+    elapsed = time.monotonic() - started
+    writer.close()
+    await asyncio.gather(writer.wait_closed(), return_exceptions=True)
+    text = f"port {port} open in {elapsed * 1000:.0f} ms"
+    return (Status.DEGRADED, f"{text} (slow)") if elapsed > SLOW_SECONDS else (Status.HEALTHY, text)
 
 
 def _connect_reason(exc: BaseException) -> str:

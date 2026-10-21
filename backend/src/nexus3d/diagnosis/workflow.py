@@ -186,6 +186,10 @@ _NEXT_STEPS: dict[ResourceType, list[str]] = {
     ResourceType.DNS_RECORD: [
         "Check the value and propagation of {name} with an external resolver.",
     ],
+    ResourceType.DEVICE: [
+        "Check {name}'s power, cabling and link lights, and its own status page or log.",
+        "Check whether {name} received a firmware update or configuration change recently.",
+    ],
 }
 _DEFAULT_STEPS = [
     "Check {name}'s state, restart count and recent deploys.",

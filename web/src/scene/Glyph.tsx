@@ -39,6 +39,8 @@ function createGeometry(type: ResourceType): BufferGeometry {
       return new IcosahedronGeometry(0.38, 0);
     case "certificate":
       return new BoxGeometry(0.85, 0.1, 0.62);
+    case "device":
+      return new BoxGeometry(1.0, 0.22, 0.6); // flat like a router or switch
   }
 }
 

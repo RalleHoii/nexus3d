@@ -924,6 +924,36 @@
         "title": "Health",
         "type": "object"
       },
+      "HttpCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "expect_status": {
+            "items": {
+              "maximum": 599.0,
+              "minimum": 100.0,
+              "type": "integer"
+            },
+            "title": "Expect Status",
+            "type": "array"
+          },
+          "kind": {
+            "const": "http",
+            "title": "Kind",
+            "type": "string"
+          },
+          "url": {
+            "maxLength": 2000,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "url"
+        ],
+        "title": "HttpCheck",
+        "type": "object"
+      },
       "IncidentDetailView": {
         "properties": {
           "events": {
@@ -1162,6 +1192,134 @@
           "password"
         ],
         "title": "LoginRequest",
+        "type": "object"
+      },
+      "ManualResource": {
+        "additionalProperties": false,
+        "properties": {
+          "attributes": {
+            "maxProperties": 20,
+            "patternProperties": {
+              "^[a-z][a-z0-9_.-]{0,39}$": {
+                "anyOf": [
+                  {
+                    "maxLength": 200,
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ]
+              }
+            },
+            "title": "Attributes",
+            "type": "object"
+          },
+          "check": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "http": "#/components/schemas/HttpCheck",
+                    "tcp": "#/components/schemas/TcpCheck"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/HttpCheck"
+                  },
+                  {
+                    "$ref": "#/components/schemas/TcpCheck"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check"
+          },
+          "depends_on": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Depends On",
+            "type": "array"
+          },
+          "name": {
+            "pattern": "^[^/\\s][^/]{0,99}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/ResourceType"
+          },
+          "zone": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zone"
+          }
+        },
+        "required": [
+          "name",
+          "type"
+        ],
+        "title": "ManualResource",
+        "type": "object"
+      },
+      "ManualSourceConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "manual",
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "resources": {
+            "items": {
+              "$ref": "#/components/schemas/ManualResource"
+            },
+            "maxItems": 1000,
+            "title": "Resources",
+            "type": "array"
+          },
+          "zone": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zone"
+          }
+        },
+        "required": [
+          "kind",
+          "name"
+        ],
+        "title": "ManualSourceConfig",
         "type": "object"
       },
       "MemberRole": {
@@ -1648,7 +1806,8 @@
           "proxy",
           "network",
           "dns_record",
-          "certificate"
+          "certificate",
+          "device"
         ],
         "title": "ResourceType",
         "type": "string"
@@ -2076,6 +2235,7 @@
               "discriminator": {
                 "mapping": {
                   "docker": "#/components/schemas/DockerSourceConfig",
+                  "manual": "#/components/schemas/ManualSourceConfig",
                   "probe": "#/components/schemas/ProbeSourceConfig"
                 },
                 "propertyName": "kind"
@@ -2086,6 +2246,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/DockerSourceConfig"
+                },
+                {
+                  "$ref": "#/components/schemas/ManualSourceConfig"
                 }
               ]
             },
@@ -2111,6 +2274,7 @@
               "discriminator": {
                 "mapping": {
                   "docker": "#/components/schemas/DockerSourceConfig",
+                  "manual": "#/components/schemas/ManualSourceConfig",
                   "probe": "#/components/schemas/ProbeSourceConfig"
                 },
                 "propertyName": "kind"
@@ -2121,6 +2285,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/DockerSourceConfig"
+                },
+                {
+                  "$ref": "#/components/schemas/ManualSourceConfig"
                 }
               ]
             },
@@ -2323,6 +2490,7 @@
               "discriminator": {
                 "mapping": {
                   "docker": "#/components/schemas/DockerSourceConfig",
+                  "manual": "#/components/schemas/ManualSourceConfig",
                   "probe": "#/components/schemas/ProbeSourceConfig"
                 },
                 "propertyName": "kind"
@@ -2333,6 +2501,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/DockerSourceConfig"
+                },
+                {
+                  "$ref": "#/components/schemas/ManualSourceConfig"
                 }
               ]
             },
@@ -2400,6 +2571,35 @@
         ],
         "title": "TargetKind",
         "type": "string"
+      },
+      "TcpCheck": {
+        "additionalProperties": false,
+        "description": "Connects and closes at once: the port answers, nothing is sent.",
+        "properties": {
+          "host": {
+            "maxLength": 253,
+            "title": "Host",
+            "type": "string"
+          },
+          "kind": {
+            "const": "tcp",
+            "title": "Kind",
+            "type": "string"
+          },
+          "port": {
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Port",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "host",
+          "port"
+        ],
+        "title": "TcpCheck",
+        "type": "object"
       },
       "ToolCallView": {
         "properties": {

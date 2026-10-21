@@ -28,7 +28,9 @@ export type AssistantInfo = Schemas["AssistantInfo"];
 export type ConsoleSettings = Schemas["SettingsView"];
 export type ProbeSource = Schemas["ProbeSourceConfig"];
 export type DockerSource = Schemas["DockerSourceConfig"];
-export type SourceConfig = ProbeSource | DockerSource;
+export type ManualSource = Schemas["ManualSourceConfig"];
+export type ManualResource = Schemas["ManualResource"];
+export type SourceConfig = ProbeSource | DockerSource | ManualSource;
 export type AssistantUpdate = Schemas["AssistantUpdate"];
 
 export class ApiError extends Error {

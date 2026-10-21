@@ -15,6 +15,7 @@ export const LAYER_OF: Record<ResourceType, Layer> = {
   database: "data",
   host: "infra",
   network: "infra",
+  device: "infra",
 };
 
 export const RESOURCE_TYPES = Object.keys(LAYER_OF) as ResourceType[];
@@ -30,6 +31,7 @@ export const TYPE_LABEL: Record<ResourceType, string> = {
   database: "Database",
   host: "Host",
   network: "Network",
+  device: "Device",
 };
 
 export const STATUSES: Status[] = ["down", "degraded", "unknown", "healthy"];

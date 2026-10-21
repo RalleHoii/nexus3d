@@ -21,6 +21,8 @@ class ResourceType(StrEnum):
     NETWORK = "network"
     DNS_RECORD = "dns_record"
     CERTIFICATE = "certificate"
+    DEVICE = "device"
+    """Router, switch, NAS, access point, printer: declared by hand (ADR 0016)."""
 
 
 class Status(StrEnum):
