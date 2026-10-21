@@ -9,7 +9,7 @@ nur die Gestaltung. Simuliert ist die Störung „postgres down · 6 affected“
 stammen aus einem Prototyp (`design/spike/`) und sind kein Produktcode. Gerendert wurde
 mit Software-WebGL; auf einer echten GPU sieht es gleich aus, nur flüssiger.
 
-## Was in allen drei Richtungen gleich ist (die Kodierung)
+## Was in allen Themes gleich ist (die Kodierung)
 
 | Stadt | Bedeutet |
 |---|---|
