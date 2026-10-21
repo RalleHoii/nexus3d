@@ -108,6 +108,13 @@ def _views(context: AppContext, p: Preferences) -> list[ZoneView]:
     ]
 
 
+def _with_parent(zones: list[ZoneConfig], zone: ZoneConfig) -> list[ZoneConfig]:
+    """A zone named only by resources becomes an object when it gets a child zone."""
+    if zone.parent is None or zone.parent in {z.name for z in zones}:
+        return zones
+    return [*zones, ZoneConfig(name=zone.parent)]
+
+
 @router.get("", operation_id="listZones")
 def list_zones(session: SessionDep, context: ContextDep) -> list[ZoneView]:
     """Declared zones and zones named by resources, by name."""
@@ -119,7 +126,7 @@ async def add_zone(body: ZoneConfig, context: ContextDep, user: UserDep) -> Zone
     def change(p: Preferences, _key: str | None) -> Changed:
         if body.name in {z.name for z in p.zones}:
             raise HTTPException(409, f"Zone {body.name!r} exists already")
-        zones = [*p.zones, body]
+        zones = [*_with_parent(list(p.zones), body), body]
         return Changed(
             Preferences.model_validate({**p.model_dump(), "zones": zones}),
             f"zone added {body.name}",
@@ -142,6 +149,9 @@ async def update_zone(body: ZoneUpdate, context: ContextDep, user: UserDep) -> Z
             new in {z.name for z in p.zones} or new in zone_names(p, taken_names(context))
         ):
             raise HTTPException(409, f"Zone {new!r} exists already")
+        if body.zone.parent == body.name:
+            raise HTTPException(422, "A zone cannot be part of itself")
+        p = p.model_copy(update={"zones": _with_parent(list(p.zones), body.zone)})
         updated, moved = rename_zone(p, body.name, body.zone, taken_names(context))
         result["moved"] = moved
         detail = f"zone changed {body.name}" + (

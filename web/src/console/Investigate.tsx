@@ -50,7 +50,7 @@ function AssistantChoice({ info, use, onUse }: {
       </label>
       <p className="mt-2 text-muted">
         Sends to <span className="font-mono text-fg">{info.endpoint}</span> ({info.provider} ·{" "}
-        {info.model}):
+        {info.model}){info.zero_retention ? ", routed only to providers without data retention" : ""}:
       </p>
       <ul className="mt-1 list-disc space-y-0.5 pl-4 text-faint">
         {info.sends.map((item) => (

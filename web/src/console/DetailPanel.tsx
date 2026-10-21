@@ -11,11 +11,13 @@ import { InvestigateSection } from "./Investigate";
 import { Section } from "./Section";
 import { SimBadge } from "./SimBadge";
 
-function RelationList({ relations, direction, byId, onSelect }: {
+function RelationList({ relations, direction, byId, onSelect, onRemove }: {
   relations: readonly Relation[];
   direction: "out" | "in";
   byId: ReadonlyMap<string, Resource>;
   onSelect: (id: string) => void;
+  /** Relations declared by hand from this resource can be removed. */
+  onRemove?: (relation: Relation) => void;
 }) {
   return (
     <ul className="space-y-1">
@@ -39,6 +41,18 @@ function RelationList({ relations, direction, byId, onSelect }: {
             ) : (
               <span className="text-faint">unknown resource</span>
             )}
+            {onRemove && other && rel.origin === "declared" ? (
+              <button
+                type="button"
+                aria-label={`Remove: ${RELATION_VERB[rel.type].out} ${other.name}`}
+                onClick={() => {
+                  onRemove(rel);
+                }}
+                className="ml-auto text-faint hover:text-down"
+              >
+                ✕
+              </button>
+            ) : null}
           </li>
         );
       })}
@@ -52,6 +66,10 @@ export interface DetailActions {
   locked: string | null;
   edit: () => void;
   remove: () => void;
+  /** Only for resources declared by hand: start a connection from it. */
+  connect: (() => void) | null;
+  /** Remove a relation declared by hand from it. */
+  disconnect: ((relation: Relation) => void) | null;
   openMenu: (at: { x: number; y: number }) => void;
   /** The edit form while editing, shown instead of the details. */
   editor: ReactNode;
@@ -128,6 +146,15 @@ export function DetailPanel({ resourceId, byId, onSelect, onInvestigation, onClo
                 </span>
               )}
             </p>
+            {data.tags?.length ? (
+              <ul aria-label="Tags" className="mt-2 flex flex-wrap gap-1">
+                {data.tags.map((t) => (
+                  <li key={t} className="mono-label rounded border border-line px-1.5 text-muted">
+                    {t}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
             {actions && !actions.editor ? (
               <div role="toolbar" aria-label="Resource actions" className="mt-3 flex flex-wrap items-center gap-1.5">
                 {actions.locked ? null : (
@@ -135,6 +162,11 @@ export function DetailPanel({ resourceId, byId, onSelect, onInvestigation, onClo
                     <button type="button" onClick={actions.edit} className={TOOL}>
                       Edit
                     </button>
+                    {actions.connect ? (
+                      <button type="button" onClick={actions.connect} className={TOOL}>
+                        Connect
+                      </button>
+                    ) : null}
                     <button type="button" onClick={actions.remove} className={`${TOOL} hover:text-down`}>
                       Delete
                     </button>
@@ -219,6 +251,7 @@ export function DetailPanel({ resourceId, byId, onSelect, onInvestigation, onClo
                   direction="out"
                   byId={byId}
                   onSelect={follow}
+                  onRemove={actions?.disconnect ?? undefined}
                 />
                 <RelationList
                   relations={data.relations_in}

@@ -114,7 +114,8 @@ test("the list view works without the 3D canvas", async ({ page }) => {
   await page.getByRole("group", { name: "View" }).getByRole("button", { name: "List" }).click();
 
   await expect(page.locator("canvas")).toHaveCount(0);
-  await row(page, "redis").click();
+  // The list view is the inventory table.
+  await page.getByRole("table", { name: "Resources" }).getByRole("button", { name: "redis", exact: true }).click();
   await expect(details(page).getByRole("heading", { name: "redis" })).toBeVisible();
 });
 

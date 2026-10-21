@@ -18,7 +18,7 @@ import { Console } from "./Console";
 
 /** A resource's row in the list (not its "⋯" button). */
 async function row(name: string): Promise<HTMLElement> {
-  const list = await screen.findByRole("list", { name: "Resources" });
+  const list = await screen.findByRole("table", { name: "Resources" });
   return within(list).getByRole("button", { name: new RegExp(`^(?!Actions for).*${name}`) });
 }
 
@@ -318,8 +318,9 @@ describe("Console", () => {
   it("lists resources with the most urgent first", async () => {
     renderConsole();
 
-    const list = await screen.findByRole("list", { name: "Resources" });
-    const names = rows(list).map((b) => b.textContent);
+    const list = await screen.findByRole("table", { name: "Resources" });
+    // The whole row: name, status and the stale mark are in separate cells.
+    const names = rows(list).map((b) => b.closest("tr")?.textContent);
     expect(names[0]).toContain("postgres");
     expect(names[1]).toContain("grafana");
     expect(names[1]).toContain("stale");
@@ -327,7 +328,7 @@ describe("Console", () => {
 
   it("filters by status", async () => {
     renderConsole();
-    await screen.findByRole("list", { name: "Resources" });
+    await screen.findByRole("table", { name: "Resources" });
 
     fireEvent.click(
       within(screen.getByRole("group", { name: "Filter by status" })).getByRole("button", {
@@ -335,7 +336,7 @@ describe("Console", () => {
       }),
     );
 
-    const list = screen.getByRole("list", { name: "Resources" });
+    const list = screen.getByRole("table", { name: "Resources" });
     expect(rows(list)).toHaveLength(1);
     expect(screen.getByText("1 of 3 resources")).toBeDefined();
   });
@@ -436,7 +437,7 @@ describe("Console", () => {
 
   it("hides the simulation controls when the backend has simulation off", async () => {
     renderConsole();
-    await screen.findByRole("list", { name: "Resources" });
+    await screen.findByRole("table", { name: "Resources" });
 
     expect(screen.queryByRole("button", { name: /Simulate/ })).toBeNull();
   });

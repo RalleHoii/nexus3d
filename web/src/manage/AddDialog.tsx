@@ -1,18 +1,24 @@
 import { useState } from "react";
 
-import type { ConsoleSettings, ManualResource } from "../api/client";
+import type { ConsoleSettings, ManualResource, ManualSource, Zone } from "../api/client";
 import { BackupPanel } from "../settings/BackupPanel";
 import { Dialog } from "../ui/Dialog";
 import { DockerForm } from "./DockerForm";
 import type { AddKind, AddPreset } from "./menus";
+import { defaultManualSource } from "./options";
 import { type DependencyOption, ResourceForm } from "./ResourceForm";
+import { TemplateForm } from "./TemplateForm";
 import { useToasts } from "./toast";
 import type { ResourceActions } from "./useResourceActions";
+import type { ZoneActions } from "./useZoneActions";
 import { WebsiteForm } from "./WebsiteForm";
+import { ZoneForm } from "./ZoneForm";
 
 const CHOICES: { kind: AddKind; label: string; hint: string }[] = [
   { kind: "website", label: "Website", hint: "HTTP status, DNS, certificate" },
   { kind: "device", label: "Device or service", hint: "Router, NAS, anything by hand" },
+  { kind: "template", label: "From a template", hint: "A host with containers, a network…" },
+  { kind: "zone", label: "Zone", hint: "A place: site, room, rack" },
   { kind: "docker", label: "Docker host", hint: "Containers through a socket proxy" },
   { kind: "import", label: "Import", hint: "A configuration file" },
 ];
@@ -42,12 +48,14 @@ function useAttempt() {
  * "+ Add": everything Nexus3d can watch, in one place. Opened from the header (N),
  * the context menu of a zone (with the zone filled in) and the command palette.
  */
-export function AddDialog({ preset, settings, actions, options, zones, onClose }: {
+export function AddDialog({ preset, settings, actions, zoneActions, options, zones, zoneList, onClose }: {
   preset: AddPreset;
   settings: ConsoleSettings | undefined;
   actions: ResourceActions;
+  zoneActions: ZoneActions;
   options: DependencyOption[];
   zones: string[];
+  zoneList: readonly Zone[];
   onClose: () => void;
 }) {
   const [kind, setKind] = useState<AddKind>(preset.kind ?? (preset.zone ? "device" : "website"));
@@ -58,6 +66,12 @@ export function AddDialog({ preset, settings, actions, options, zones, onClose }
     reset();
   };
   const empty: ManualResource = { name: "", type: "device", zone: preset.zone ?? null, depends_on: [], attributes: {} };
+  const inventory = defaultManualSource(settings);
+  const taken = new Set(
+    settings?.sources
+      .find((s): s is ManualSource => s.kind === "manual" && s.name === inventory)
+      ?.resources?.map((r) => r.name),
+  );
 
   return (
     <Dialog label="Add" onClose={onClose} className="max-w-2xl">
@@ -70,7 +84,7 @@ export function AddDialog({ preset, settings, actions, options, zones, onClose }
       <div
         role="tablist"
         aria-label="What to add"
-        className="grid grid-cols-4 gap-2 border-b border-line p-3"
+        className="grid grid-cols-3 gap-2 border-b border-line p-3"
         onKeyDown={(event) => {
           if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
           event.preventDefault();
@@ -126,6 +140,33 @@ export function AddDialog({ preset, settings, actions, options, zones, onClose }
             onCancel={onClose}
             onSubmit={(resource) => {
               attempt(() => actions.addManual(resource), onClose);
+            }}
+          />
+        ) : kind === "template" ? (
+          <TemplateForm
+            key="template"
+            initial={preset.template}
+            zone={preset.zone ?? null}
+            zones={zones}
+            taken={taken}
+            busy={busy}
+            error={error}
+            onCancel={onClose}
+            onSubmit={(resources) => {
+              attempt(() => actions.addMany(resources), onClose);
+            }}
+          />
+        ) : kind === "zone" ? (
+          <ZoneForm
+            key="zone"
+            value={{ name: "", parent: preset.zone ?? null }}
+            zones={zoneList}
+            submitLabel="Create zone"
+            busy={busy}
+            error={error}
+            onCancel={onClose}
+            onSubmit={(zone) => {
+              attempt(() => zoneActions.add(zone), onClose);
             }}
           />
         ) : !settings ? (

@@ -69,6 +69,8 @@ export function Glyph({
   onSelect,
   onHover,
   onMenu,
+  onPress,
+  onRelease,
 }: {
   id: string;
   type: ResourceType;
@@ -83,6 +85,10 @@ export function Glyph({
   onHover: (id: string | null) => void;
   /** Right click (or a long press): the resource's actions at that point. */
   onMenu?: (id: string, at: { x: number; y: number }) => void;
+  /** Left button down on it: may start dragging a connection. */
+  onPress?: (id: string, at: { x: number; y: number }) => void;
+  /** A button released over it: may end a connection. */
+  onRelease?: (id: string) => void;
 }) {
   const mesh = useRef<Mesh>(null);
 
@@ -113,6 +119,15 @@ export function Glyph({
         onPointerOver={(e) => {
           e.stopPropagation();
           onHover(id);
+        }}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          e.stopPropagation();
+          onPress?.(id, { x: e.nativeEvent.clientX, y: e.nativeEvent.clientY });
+        }}
+        onPointerUp={(e) => {
+          e.stopPropagation();
+          onRelease?.(id);
         }}
         onPointerOut={() => {
           onHover(null);

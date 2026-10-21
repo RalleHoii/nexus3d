@@ -3,7 +3,6 @@ import { useState } from "react";
 
 import {
   api,
-  type AssistantUpdate,
   type ConsoleSettings,
   type DockerSource,
   type ProbeSource,
@@ -11,6 +10,7 @@ import {
 } from "../api/client";
 import { timeAgo } from "../ui/time";
 import { Choice, Panel, type PanelProps, Pinned, Submit, TextField } from "./kit";
+import { PRESETS, presetOf, type ProviderPreset } from "./providers";
 import { inputClass, useSave } from "./save";
 
 export type { PanelProps } from "./kit";
@@ -337,20 +337,31 @@ export function DockerPanel({ settings, submitLabel, onSaved, onReload }: PanelP
 
 // --- AI assistant ---
 
-type Provider = AssistantUpdate["provider"];
-
 export function AssistantPanel({ settings, submitLabel, onSaved }: PanelProps) {
   const a = settings.assistant;
-  const [provider, setProvider] = useState<Provider>(a.provider);
+  const [preset, setPreset] = useState<ProviderPreset>(() => presetOf(a.provider, a.base_url, a.preset));
   const [model, setModel] = useState(a.model ?? "");
-  const [baseUrl, setBaseUrl] = useState(a.base_url ?? "");
+  const [baseUrl, setBaseUrl] = useState(a.base_url ?? preset.baseUrl ?? "");
+  const [zdr, setZdr] = useState(a.require_zdr);
   const [key, setKey] = useState("");
   const [removeKey, setRemoveKey] = useState(false);
   const [saved, setSaved] = useState(false);
   const save = useSave(api.setAssistant);
+  const provider = preset.provider;
   // A stored key is only used for the provider and address it was entered for.
   const target = provider === "openai-compatible" ? baseUrl.trim().replace(/\/$/, "") || null : null;
   const keyKept = a.api_key_set && provider === a.provider && target === (a.base_url ?? null);
+
+  const choose = (next: ProviderPreset) => {
+    // The address follows the preset unless it was typed by hand for a custom server.
+    const typed = baseUrl.trim() && !PRESETS.some((p) => p.baseUrl === baseUrl.trim());
+    if (next.baseUrl) setBaseUrl(next.baseUrl);
+    else if (!typed) setBaseUrl("");
+    if (next.provider !== preset.provider || next.id !== preset.id) setModel(next.id === presetOf(a.provider, a.base_url, a.preset).id ? (a.model ?? "") : "");
+    if (!next.zdr) setZdr(false);
+    setPreset(next);
+    setSaved(false);
+  };
 
   const submit = (event: React.SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -360,8 +371,8 @@ export function AssistantPanel({ settings, submitLabel, onSaved }: PanelProps) {
         model: model.trim() || null,
         base_url: provider === "openai-compatible" ? baseUrl.trim() || null : null,
         effort: a.effort,
-        preset: a.preset,
-        require_zdr: false,
+        preset: preset.id,
+        require_zdr: Boolean(preset.zdr) && zdr,
         api_key: key.trim() || null,
         remove_api_key: removeKey && keyKept && !key.trim(),
       },
@@ -386,23 +397,74 @@ export function AssistantPanel({ settings, submitLabel, onSaved }: PanelProps) {
         <Pinned what="NEXUS3D_LLM_*" />
       ) : (
         <form onSubmit={submit} className="space-y-4">
-          <div className="space-y-2">
-            <Choice name="provider" checked={provider === "none"} onChange={() => { setProvider("none"); }} label="No AI" hint="Rule-based reports only." />
-            <Choice name="provider" checked={provider === "anthropic"} onChange={() => { setProvider("anthropic"); }} label="Anthropic (Claude)" hint="Needs an API key from console.anthropic.com." />
-            <Choice name="provider" checked={provider === "openai-compatible"} onChange={() => { setProvider("openai-compatible"); }} label="Local model (OpenAI-compatible)" hint="Ollama, LM Studio, vLLM… on your own hardware." />
+          <div role="radiogroup" aria-label="Provider" className="grid grid-cols-2 gap-2">
+            {PRESETS.map((p) => (
+              <label
+                key={p.id}
+                className="flex cursor-pointer items-start gap-2 rounded-md border border-line p-2.5 hover:border-line-strong has-[:checked]:border-ember has-[:checked]:bg-ember/5"
+              >
+                <input
+                  type="radio"
+                  name="provider"
+                  checked={preset.id === p.id}
+                  onChange={() => {
+                    choose(p);
+                  }}
+                  className="mt-1 accent-[var(--ember)]"
+                />
+                <span>
+                  <span className="block text-sm text-fg">{p.label}</span>
+                  <span className="mono-label block text-faint">{p.local ? "on your hardware" : p.provider === "none" ? "rules only" : "hosted"}</span>
+                </span>
+              </label>
+            ))}
           </div>
+          <p className={`rounded-md border p-3 text-sm ${preset.local || provider === "none" ? "border-line text-muted" : "border-degraded/40 text-muted"}`}>
+            <span className="mono-label block text-faint">Where the data goes</span>
+            {preset.destination}
+          </p>
           {provider === "openai-compatible" ? (
-            <TextField label="Server address" placeholder="http://192.168.1.10:11434/v1" value={baseUrl} onChange={(e) => { setBaseUrl(e.target.value); }} />
+            <TextField
+              label="Server address"
+              placeholder={preset.baseUrl ?? "http://192.0.2.10:11434/v1"}
+              value={baseUrl}
+              onChange={(e) => {
+                setBaseUrl(e.target.value);
+                setSaved(false);
+              }}
+            />
+          ) : null}
+          {preset.local ? (
+            <p className="text-xs text-faint">
+              Running in a container, 127.0.0.1 is the container itself: enter the address of the machine that runs the model.
+            </p>
           ) : null}
           {provider !== "none" ? (
             <>
               <TextField
                 label={provider === "anthropic" ? "Model (empty: recommended default)" : "Model"}
+                placeholder={preset.model}
                 value={model}
                 onChange={(e) => { setModel(e.target.value); }}
               />
+              {preset.zdr ? (
+                <label className="flex items-start gap-2 text-sm text-muted">
+                  <input
+                    type="checkbox"
+                    checked={zdr}
+                    onChange={(e) => { setZdr(e.target.checked); }}
+                    className="mt-1"
+                  />
+                  <span>
+                    Only providers without data retention (ZDR)
+                    <span className="block text-xs text-faint">
+                      OpenRouter then routes every request only to endpoints that keep no data. Fewer models are available.
+                    </span>
+                  </span>
+                </label>
+              ) : null}
               <TextField
-                label={provider === "anthropic" ? "API key" : "API key (if the server needs one)"}
+                label={preset.key === "required" ? "API key" : "API key (if the server needs one)"}
                 type="password"
                 autoComplete="off"
                 placeholder={keyKept ? "Stored. Enter a new key to replace it." : ""}

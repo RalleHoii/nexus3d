@@ -3,7 +3,7 @@ import { useId, useMemo, useState } from "react";
 import { Dialog } from "../ui/Dialog";
 import { score } from "./score";
 
-export type CommandGroup = "Selected" | "Actions" | "Resources" | "Views" | "Settings";
+export type CommandGroup = "Selected" | "Connect" | "Actions" | "Resources" | "Zones" | "Views" | "Settings";
 
 export interface Command {
   id: string;
@@ -17,7 +17,7 @@ export interface Command {
   run: () => void;
 }
 
-const ORDER: CommandGroup[] = ["Selected", "Actions", "Resources", "Views", "Settings"];
+const ORDER: CommandGroup[] = ["Selected", "Connect", "Actions", "Resources", "Zones", "Views", "Settings"];
 const LIMIT = 60;
 const RESOURCES_WITHOUT_QUERY = 6;
 
@@ -37,7 +37,14 @@ export function CommandPalette({ commands, onClose }: { commands: Command[]; onC
     }
     const groups = ORDER.map((group) => {
       const items = scored.filter((x) => x.c.group === group).sort((a, b) => b.s - a.s);
-      const capped = !query.trim() && group === "Resources" ? items.slice(0, RESOURCES_WITHOUT_QUERY) : items;
+      // Long groups wait for a query: one entry per resource or per pair to connect.
+      const capped = query.trim()
+        ? items
+        : group === "Connect"
+          ? []
+          : group === "Resources" || group === "Zones"
+            ? items.slice(0, RESOURCES_WITHOUT_QUERY)
+            : items;
       return { group, items: capped, best: capped[0]?.s ?? -Infinity };
     });
     // Without a query in the fixed order; with one, the group with the best match first.

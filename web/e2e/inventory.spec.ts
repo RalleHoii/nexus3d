@@ -21,9 +21,9 @@ test("a device added by hand is checked, linked and survives export and import",
     await editor.getByLabel("Name").fill("gateway");
     // The e2e backend's own port: open, so the check is healthy.
     await editor.getByLabel("Address").fill("127.0.0.1:8765");
-    await editor.getByRole("button", { name: /Dependencies and attributes/ }).click();
+    await editor.getByRole("button", { name: /dependencies and attributes/i }).click();
     await editor.getByLabel("Add dependency").fill("demo/postgres");
-    await editor.getByRole("button", { name: "Add" }).click();
+    await editor.getByLabel("Add dependency").locator("..").getByRole("button", { name: "Add" }).click();
     await editor.getByRole("button", { name: "Done" }).click();
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(dialog.getByText("Saved")).toBeVisible();

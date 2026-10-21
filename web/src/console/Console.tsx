@@ -1,11 +1,12 @@
-import { lazy, Suspense, useCallback, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 
-import { api, type Resource, type Status, type Topology } from "../api/client";
-import { useDiagnosis, useIncident, useSources, useTopology } from "../api/queries";
+import { api, type Resource, type Status, type Topology, type Zone } from "../api/client";
+import { useDiagnosis, useIncident, useSources, useTopology, useZones } from "../api/queries";
 import { useEventStream } from "../api/stream";
 import { AddDialog } from "../manage/AddDialog";
 import { buildCommands } from "../manage/commands";
 import { CommandPalette } from "../manage/CommandPalette";
+import { ConnectDialog } from "../manage/ConnectDialog";
 import { EditResource } from "../manage/EditResource";
 import { type AddPreset, resourceMenu, zoneMenu } from "../manage/menus";
 import { defaultManualSource, dependencyOptions, zonesOf } from "../manage/options";
@@ -14,6 +15,9 @@ import { useShortcuts } from "../manage/shortcuts";
 import { useToasts } from "../manage/toast";
 import { ToastProvider } from "../manage/Toasts";
 import { findTarget, type Target, useResourceActions, type ViewChanges } from "../manage/useResourceActions";
+import { isHandRelation } from "../manage/relations";
+import { useZoneActions } from "../manage/useZoneActions";
+import { ZoneDialog } from "../manage/ZoneDialog";
 import { errorText } from "../settings/save";
 import { SettingsDialog } from "../settings/SettingsDialog";
 import { SETTINGS_TABS } from "../settings/tabs";
@@ -30,6 +34,7 @@ import { FilterBar } from "./FilterBar";
 import { Header, type View } from "./Header";
 import { IncidentList } from "./IncidentList";
 import { IncidentPanel } from "./IncidentPanel";
+import { InventoryTable } from "./InventoryTable";
 import { ResourceList } from "./ResourceList";
 import { SimulationBanner } from "./Simulation";
 import { Timeline } from "./Timeline";
@@ -86,6 +91,23 @@ function EmptyInventory({ onAdd }: { onAdd: (preset: AddPreset) => void }) {
   );
 }
 
+/** While connecting: what to do next, and how to stop. */
+function ConnectBanner({ from, onCancel }: { from: Resource; onCancel: () => void }) {
+  return (
+    <div role="status" className="flex items-center gap-3 border-b border-ember/40 bg-ember/10 px-4 py-2 text-sm">
+      <span>
+        Connect <strong className="font-medium">{from.name}</strong> to…: click the other resource in the list or
+        the 3D view.
+      </span>
+      <button type="button" onClick={onCancel} className="mono-label ml-auto text-muted hover:text-fg">
+        Cancel (Esc)
+      </button>
+    </div>
+  );
+}
+
+const NO_ZONES: Zone[] = [];
+
 export function Console() {
   return (
     <ToastProvider>
@@ -114,6 +136,13 @@ function ConsoleView() {
   const [settingsTab, setSettingsTab] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id: string; focus: "name" | "dependency" } | null>(null);
   const [investigate, setInvestigate] = useState<string | null>(null);
+  /** Connecting: the start is chosen, the other end is picked next. */
+  const [connecting, setConnecting] = useState<Resource | null>(null);
+  const [linking, setLinking] = useState<{ from: Resource; to: Resource } | null>(null);
+  /** The zone being edited; "" for a new one. */
+  const [zoneEdit, setZoneEdit] = useState<string | null>(null);
+  const zoneList = useZones().data ?? NO_ZONES;
+  const zoneActions = useZoneActions();
 
   const raw = query.data;
   const topology = useMemo(() => (raw ? withoutHidden(raw, hidden) : undefined), [raw, hidden]);
@@ -176,7 +205,23 @@ function ConsoleView() {
 
   const selectResource = useCallback((id: string) => {
     setSelection({ kind: "resource", id });
+    setPending(null); // what the user picks wins over what was waiting to be shown
   }, []);
+  /** A click on a resource: the other end while connecting, otherwise the selection. */
+  const pick = (id: string) => {
+    if (!connecting) {
+      selectResource(id);
+      return;
+    }
+    const to = byId.get(id);
+    if (!to) return;
+    if (to.id === connecting.id) {
+      toasts.show({ message: "Pick another resource to connect to.", tone: "error" });
+      return;
+    }
+    setLinking({ from: connecting, to });
+    setConnecting(null);
+  };
   const selectIncident = (id: string) => {
     setSelection({ kind: "incident", id });
   };
@@ -219,9 +264,34 @@ function ConsoleView() {
         setSelection({ kind: "resource", id: r.id });
         setEditing({ id: r.id, focus });
       },
+      connect: (r: Resource) => {
+        const { handle, reason } = actions.managed(r);
+        if (handle?.kind !== "manual") {
+          toasts.show({
+            message: reason ?? "Connections start at a device or service declared by hand. Connect from it to the website.",
+            tone: "error",
+          });
+          return;
+        }
+        setMenu(null);
+        setConnecting(r);
+      },
     }),
     [actions, toasts],
   );
+  // Escape stops connecting before it closes anything else.
+  useEffect(() => {
+    if (!connecting) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      setConnecting(null);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [connecting]);
 
   /** Delete, then keep the keyboard in the list: on the next row, from wherever the
    * delete came (list, details, menu, key). */
@@ -246,11 +316,18 @@ function ConsoleView() {
   }, []);
   const editedSource = editing && selected ? actions.managed(selected).handle?.source : undefined;
   const options = editedSource ? dependencyOptions(resources, sourceById, editedSource) : [];
-  const zones = useMemo(() => zonesOf(resources), [resources]);
+  const zones = useMemo(
+    () => [...new Set([...zonesOf(resources), ...zoneList.map((z) => z.name)])].sort(),
+    [resources, zoneList],
+  );
+  const zoneColors = useMemo(
+    () => new Map(zoneList.filter((z) => z.color).map((z) => [z.name, z.color ?? ""])),
+    [zoneList],
+  );
 
   /** E, Del and I act on the row with the keyboard focus, otherwise on the selection. */
   const target = (): Resource | undefined => {
-    const row = document.activeElement?.closest('[aria-label="Resources"] li');
+    const row = document.activeElement?.closest('[aria-label="Resources"] li, [aria-label="Resources"] tr');
     const id = row?.querySelector("[data-resource-id]")?.getAttribute("data-resource-id");
     return (id ? byId.get(id) : undefined) ?? selected;
   };
@@ -276,6 +353,12 @@ function ConsoleView() {
       const r = target();
       if (!r) return false;
       intents.investigate(r);
+      return true;
+    },
+    c: () => {
+      const r = target();
+      if (!r) return false;
+      intents.connect(r);
       return true;
     },
     "/": () => {
@@ -320,6 +403,14 @@ function ConsoleView() {
         }}
       />
       <SimulationBanner />
+      {connecting ? (
+        <ConnectBanner
+          from={connecting}
+          onCancel={() => {
+            setConnecting(null);
+          }}
+        />
+      ) : null}
       {!canRender3d && (
         <p role="status" className="border-b border-line bg-raised px-4 py-2 text-sm text-muted">
           3D topology unavailable: this browser has no WebGL. The list view shows the same data.
@@ -339,7 +430,7 @@ function ConsoleView() {
         <main tabIndex={-1} className="flex min-h-0 flex-1 focus:outline-none">
           <section
             aria-label="Inventory"
-            className={`flex shrink-0 flex-col border-r border-line ${show3d ? "w-[320px]" : "w-full max-w-xl"}`}
+            className={`flex flex-col border-r border-line ${show3d ? "w-[320px] shrink-0" : "min-w-0 flex-1"}`}
           >
             <IncidentList selectedId={selectedIncident} onSelect={selectIncident} />
             <FilterBar
@@ -353,16 +444,28 @@ function ConsoleView() {
                 ? `${String(visible.length)} of ${String(resources.length)} resources`
                 : `${String(resources.length)} resources`}
             </p>
-            <div className="min-h-0 flex-1 overflow-y-auto">
-              {topology ? (
-                <ResourceList
+            <div className={`min-h-0 flex-1 ${show3d ? "overflow-y-auto" : "flex flex-col"}`}>
+              {topology && !show3d ? (
+                <InventoryTable
                   resources={visible}
+                  sourceById={sourceById}
                   selectedId={selectedResource}
-                  onSelect={selectResource}
+                  onSelect={pick}
                   onMenu={(id, at) => {
                     setMenu({ kind: "resource", id, at });
                   }}
-                  wide={!show3d}
+                  actions={actions}
+                  zones={zones}
+                  empty={resources.length === 0 && !filtering ? <EmptyInventory onAdd={setAdding} /> : undefined}
+                />
+              ) : topology ? (
+                <ResourceList
+                  resources={visible}
+                  selectedId={selectedResource}
+                  onSelect={pick}
+                  onMenu={(id, at) => {
+                    setMenu({ kind: "resource", id, at });
+                  }}
                   empty={resources.length === 0 && !filtering ? <EmptyInventory onAdd={setAdding} /> : undefined}
                 />
               ) : (
@@ -372,7 +475,7 @@ function ConsoleView() {
               )}
             </div>
           </section>
-          <div className="flex min-w-0 flex-1 flex-col">
+          <div className={`flex flex-col ${show3d ? "min-w-0 flex-1" : "w-[360px] shrink-0"}`}>
             {show3d && (
               <section className="relative min-h-0 flex-1" aria-label="Topology">
                 {topology && (
@@ -382,8 +485,20 @@ function ConsoleView() {
                       visibleIds={visibleIds}
                       selectedId={selectedResource}
                       onSelect={(id) => {
-                        setSelection(id === null ? null : { kind: "resource", id });
+                        if (id !== null) pick(id);
+                        else if (connecting) setConnecting(null);
+                        else setSelection(null);
                       }}
+                      canConnectFrom={(id) => {
+                        const r = byId.get(id);
+                        return r ? actions.managed(r).handle?.kind === "manual" : false;
+                      }}
+                      onConnectDrag={(fromId, toId) => {
+                        const from = byId.get(fromId);
+                        const to = byId.get(toId);
+                        if (from && to && from.id !== to.id) setLinking({ from, to });
+                      }}
+                      zoneColors={zoneColors}
                       onResourceMenu={(id, at) => {
                         setMenu({ kind: "resource", id, at });
                       }}
@@ -440,6 +555,19 @@ function ConsoleView() {
                   remove: () => {
                     remove(selected);
                   },
+                  connect:
+                    handle?.kind === "manual"
+                      ? () => {
+                          intents.connect(selected);
+                        }
+                      : null,
+                  disconnect:
+                    handle?.kind === "manual"
+                      ? (rel) => {
+                          const to = byId.get(rel.to_id);
+                          if (to && isHandRelation(rel.type)) actions.disconnect(selected, to, rel.type);
+                        }
+                      : null,
                   openMenu: (at) => {
                     setMenu({ kind: "resource", id: selected.id, at });
                   },
@@ -498,7 +626,13 @@ function ConsoleView() {
       {menu?.kind === "zone" ? (
         <Menu
           label={menu.zone ? `Zone ${menu.zone}` : "Topology"}
-          entries={zoneMenu(menu.zone, { add: setAdding, fit })}
+          entries={zoneMenu(menu.zone, {
+            add: setAdding,
+            fit,
+            editZone: (zone) => {
+              setZoneEdit(zone);
+            },
+          })}
           at={menu.at}
           onClose={closeMenu}
         />
@@ -508,8 +642,10 @@ function ConsoleView() {
           preset={adding}
           settings={settings}
           actions={actions}
+          zoneActions={zoneActions}
           options={dependencyOptions(resources, sourceById, defaultManualSource(settings))}
           zones={zones}
+          zoneList={zoneList}
           onClose={() => {
             setAdding(null);
           }}
@@ -519,6 +655,7 @@ function ConsoleView() {
         <CommandPalette
           commands={buildCommands({
             resources,
+            zones: zoneList,
             selected,
             actions: removeAction,
             intents: {
@@ -543,11 +680,37 @@ function ConsoleView() {
               help: () => {
                 setHelp(true);
               },
+              connectTo: (from, to) => {
+                setLinking({ from, to });
+              },
+              editZone: (zone) => {
+                setZoneEdit(zone);
+              },
             },
             settingsTabs: [...SETTINGS_TABS],
           })}
           onClose={() => {
             setPalette(false);
+          }}
+        />
+      ) : null}
+      {linking ? (
+        <ConnectDialog
+          from={linking.from}
+          to={linking.to}
+          onConnect={(type) => actions.connect(linking.from, linking.to, type)}
+          onClose={() => {
+            setLinking(null);
+          }}
+        />
+      ) : null}
+      {zoneEdit !== null ? (
+        <ZoneDialog
+          zone={zoneEdit ? (zoneList.find((z) => z.name === zoneEdit) ?? { name: zoneEdit, color: null, description: null, parent: null, declared: false, resources: 0, fixed: [] }) : null}
+          zones={zoneList}
+          actions={zoneActions}
+          onClose={() => {
+            setZoneEdit(null);
           }}
         />
       ) : null}

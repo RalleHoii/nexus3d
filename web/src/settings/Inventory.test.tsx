@@ -116,9 +116,11 @@ describe("inventory", () => {
     fireEvent.change(within(editor).getByLabelText("Name"), { target: { value: "router" } });
     fireEvent.change(within(editor).getByLabelText("Address"), { target: { value: "192.0.2.1:443" } });
     expect(within(editor).getByText(/connecting to port 443/)).toBeDefined();
-    fireEvent.click(within(editor).getByRole("button", { name: /Dependencies and attributes/ }));
+    fireEvent.click(within(editor).getByRole("button", { name: /dependencies and attributes/i }));
     fireEvent.change(within(editor).getByLabelText("Add dependency"), { target: { value: "demo/postgres" } });
-    fireEvent.click(within(editor).getByRole("button", { name: "Add" }));
+    const dependency = within(editor).getByLabelText("Add dependency").parentElement;
+    if (!dependency) throw new Error("no dependency field");
+    fireEvent.click(within(dependency).getByRole("button", { name: "Add" }));
     fireEvent.change(within(editor).getByLabelText("Attributes"), { target: { value: "ip=192.0.2.1\nrole = gateway" } });
     fireEvent.click(within(editor).getByRole("button", { name: "Done" }));
 

@@ -21,6 +21,14 @@ export function useSources() {
   });
 }
 
+export function useZones() {
+  return useQuery({
+    queryKey: ["zones"],
+    queryFn: ({ signal }) => api.zones(signal),
+    refetchInterval: REFRESH_MS,
+  });
+}
+
 export function useResource(id: string | null) {
   return useQuery({
     queryKey: ["resource", id],

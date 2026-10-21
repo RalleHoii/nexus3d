@@ -1,13 +1,15 @@
 import { Edges as Outline, OrbitControls } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
-import { type PerspectiveCamera, Vector3 } from "three";
+import { type PerspectiveCamera, Plane, Raycaster, Vector2, Vector3 } from "three";
 
 import type { Relation, Resource, Topology } from "../api/client";
 import { computeLayout, type Layout, type Point } from "../topology/layout";
 import { StatusIcon } from "../ui/StatusIcon";
 import { Glyph, NODE_Y } from "./Glyph";
 import { type Palette, readPalette } from "./palette";
+
+const NO_COLORS: ReadonlyMap<string, string> = new Map();
 
 /** Show every label for small inventories; otherwise only hovered/selected ones. */
 const ALL_LABELS_UP_TO = 40;
@@ -16,9 +18,11 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-function Zones({ layout, palette, onMenu }: {
+function Zones({ layout, palette, colors, onMenu }: {
   layout: Layout;
   palette: Palette;
+  /** Colours of zones declared with one (ADR 0017). */
+  colors: ReadonlyMap<string, string>;
   onMenu?: (zone: string, at: { x: number; y: number }) => void;
 }) {
   return (
@@ -39,7 +43,7 @@ function Zones({ layout, palette, onMenu }: {
             >
               <boxGeometry args={[width, 0.1, depth]} />
               <meshStandardMaterial color={palette.raised} roughness={0.9} />
-              <Outline color={palette.faint} />
+              <Outline color={colors.get(zone.name) ?? palette.faint} />
             </mesh>
           </group>
         );
@@ -276,6 +280,45 @@ function Animator({ active }: { active: boolean }) {
   return null;
 }
 
+/** A connection being dragged from a resource: a line to the point under the pointer. */
+interface Drag {
+  fromId: string;
+  start: Point2;
+  moved: boolean;
+}
+
+/** Follows the pointer on the floor while a connection is dragged. */
+function DragLine({ drag, layout, color }: { drag: Drag; layout: Layout; color: string }) {
+  const camera = useThree((s) => s.camera);
+  const canvas = useThree((s) => s.gl.domElement);
+  const invalidate = useThree((s) => s.invalidate);
+  const [end, setEnd] = useState<Point | null>(null);
+  useEffect(() => {
+    const ray = new Raycaster();
+    const floor = new Plane(new Vector3(0, 1, 0), -NODE_Y);
+    const hit = new Vector3();
+    const onMove = (event: PointerEvent) => {
+      const rect = canvas.getBoundingClientRect();
+      const ndc = new Vector2(
+        ((event.clientX - rect.left) / rect.width) * 2 - 1,
+        -((event.clientY - rect.top) / rect.height) * 2 + 1,
+      );
+      ray.setFromCamera(ndc, camera);
+      if (ray.ray.intersectPlane(floor, hit)) {
+        setEnd({ x: hit.x, z: hit.z, slot: 0 });
+        invalidate();
+      }
+    };
+    window.addEventListener("pointermove", onMove);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+    };
+  }, [camera, canvas, invalidate]);
+  const start = layout.positions.get(drag.fromId);
+  if (!drag.moved || !start || !end) return null;
+  return <Lines segments={[[start, end]]} color={color} opacity={0.9} />;
+}
+
 /** Dev-only hook for end-to-end tests: screen coordinates of a resource. */
 function TestProbe({ layout }: { layout: Layout }) {
   const camera = useThree((s) => s.camera);
@@ -357,6 +400,9 @@ export default function TopologyScene({
   fitToken = 0,
   frameloop = "demand",
   focusIds = null,
+  canConnectFrom,
+  onConnectDrag,
+  zoneColors = NO_COLORS,
 }: {
   topology: Topology;
   visibleIds: ReadonlySet<string>;
@@ -370,6 +416,11 @@ export default function TopologyScene({
   focusIds?: ReadonlySet<string> | null;
   /** "always" renders continuously (performance harness only). */
   frameloop?: "demand" | "always";
+  /** Whether a connection can be dragged from this resource (declared by hand). */
+  canConnectFrom?: (id: string) => boolean;
+  /** A connection was dragged from one resource onto another. */
+  onConnectDrag?: (fromId: string, toId: string) => void;
+  zoneColors?: ReadonlyMap<string, string>;
 }) {
   const palette = useMemo(() => readPalette(), []);
   const animate = useMemo(() => !prefersReducedMotion(), []);
@@ -377,6 +428,48 @@ export default function TopologyScene({
   const layout = useMemo(() => computeLayout(topology.resources), [topology.resources]);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const rightClick = useRightClick();
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const dragRef = useRef<Drag | null>(null);
+  const controlsRef = useRef<{ enabled: boolean } | null>(null);
+  // Pressing on a resource declared by hand starts a connection; the camera holds
+  // still until the button comes up anywhere.
+  const press = onConnectDrag && canConnectFrom
+    ? (id: string, at: Point2) => {
+        if (!canConnectFrom(id)) return;
+        const next = { fromId: id, start: at, moved: false };
+        dragRef.current = next;
+        setDrag(next);
+        if (controlsRef.current) controlsRef.current.enabled = false;
+      }
+    : undefined;
+  useEffect(() => {
+    if (!drag) return;
+    const onMove = (event: PointerEvent) => {
+      const d = dragRef.current;
+      if (d && !d.moved && Math.hypot(event.clientX - d.start.x, event.clientY - d.start.y) > CLICK_SLOP) {
+        dragRef.current = { ...d, moved: true };
+        setDrag(dragRef.current);
+      }
+    };
+    const onUp = () => {
+      // After the glyph's own pointerup (which may end the drag on it).
+      setTimeout(() => {
+        dragRef.current = null;
+        setDrag(null);
+        if (controlsRef.current) controlsRef.current.enabled = true;
+      }, 0);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+  }, [drag]);
+  const release = (id: string) => {
+    const d = dragRef.current;
+    if (d?.moved && d.fromId !== id) onConnectDrag?.(d.fromId, id);
+  };
   const resourceMenu = onResourceMenu
     ? (id: string, at: Point2) => {
         rightClick.open(() => {
@@ -412,7 +505,14 @@ export default function TopologyScene({
       z: zone.maxZ - 0.2,
       centered: false,
       dimmed: false,
-      content: <span className="mono-label block pt-1 text-faint">{zone.name}</span>,
+      content: (
+        <span className="mono-label flex items-center gap-1.5 pt-1 text-faint">
+          {zoneColors.get(zone.name) ? (
+            <span aria-hidden className="h-2 w-2 rounded-full" style={{ background: zoneColors.get(zone.name) }} />
+          ) : null}
+          {zone.name}
+        </span>
+      ),
     }));
     const labelled = showAllLabels ? topology.resources : focus ? [focus] : [];
     for (const r of labelled) {
@@ -429,7 +529,7 @@ export default function TopologyScene({
       });
     }
     return result;
-  }, [layout, topology.resources, showAllLabels, focus, shownIds]);
+  }, [layout, topology.resources, showAllLabels, focus, shownIds, zoneColors]);
 
   return (
     <div className="relative h-full w-full" {...rightClick.handlers}>
@@ -447,7 +547,8 @@ export default function TopologyScene({
         <ambientLight intensity={0.55} />
         <directionalLight position={[8, 14, 10]} intensity={1.1} />
         <directionalLight position={[-10, 6, -6]} intensity={0.3} color={palette.steel} />
-        <Zones layout={layout} palette={palette} onMenu={zoneMenu} />
+        <Zones layout={layout} palette={palette} colors={zoneColors} onMenu={zoneMenu} />
+        {drag ? <DragLine key={drag.fromId} drag={drag} layout={layout} color={palette.ember} /> : null}
         <Edges
           relations={topology.relations}
           layout={layout}
@@ -471,13 +572,19 @@ export default function TopologyScene({
               hovered={r.id === hoveredId}
               palette={palette}
               animate={animate}
-              onSelect={onSelect}
+              onSelect={(id) => {
+                // The click that ends a drag is not a selection.
+                if (!dragRef.current?.moved) onSelect(id);
+              }}
               onHover={setHoveredId}
               onMenu={resourceMenu}
+              onPress={press}
+              onRelease={release}
             />
           );
         })}
         <OrbitControls
+          ref={controlsRef as never}
           makeDefault
           enableDamping
           maxPolarAngle={Math.PI / 2.3}

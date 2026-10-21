@@ -1,13 +1,16 @@
-import type { Resource } from "../api/client";
+import type { Resource, Zone } from "../api/client";
 import type { View } from "../console/Header";
 import { SHARED_ZONE } from "../topology/layout";
 import { TYPE_LABEL } from "../topology/vocabulary";
 import type { Command } from "./CommandPalette";
 import type { AddPreset, ResourceIntents } from "./menus";
+import { suggestRelation, RELATION_LABEL } from "./relations";
+import { TEMPLATES } from "./templates";
 import type { ResourceActions } from "./useResourceActions";
 
 export interface CommandContext {
   resources: readonly Resource[];
+  zones?: readonly Zone[];
   selected: Resource | undefined;
   actions: ResourceActions;
   intents: ResourceIntents & {
@@ -18,12 +21,15 @@ export interface CommandContext {
     settings: (tab?: string) => void;
     exportConfiguration: () => void;
     help: () => void;
+    /** Open the connect dialog for a chosen pair. */
+    connectTo: (from: Resource, to: Resource) => void;
+    editZone: (zone: string) => void;
   };
   settingsTabs: string[];
 }
 
 /** Everything the command palette offers, built from the same actions as the menus. */
-export function buildCommands({ resources, selected, actions, intents, settingsTabs }: CommandContext): Command[] {
+export function buildCommands({ resources, zones = [], selected, actions, intents, settingsTabs }: CommandContext): Command[] {
   const commands: Command[] = [];
   if (selected) {
     const { handle, reason } = actions.managed(selected);
@@ -41,11 +47,41 @@ export function buildCommands({ resources, selected, actions, intents, settingsT
       { id: "sel-delete", group: "Selected", label: `Delete ${selected.name}`, hint: "Del", keywords: "remove", disabled: locked, run: () => { actions.remove(selected); } },
     );
     if (handle?.kind === "manual") {
+      commands.push(
+        {
+          id: "sel-connect",
+          group: "Selected",
+          label: `Connect ${selected.name} to…`,
+          hint: "C",
+          keywords: "link relation runs on member",
+          run: () => { intents.connect(selected); },
+        },
+        {
+          id: "sel-dependency",
+          group: "Selected",
+          label: `Add a dependency to ${selected.name}`,
+          run: () => { intents.edit(selected, "dependency"); },
+        },
+      );
+      // "Connect router to switch": one entry per other resource, shown while typing.
+      for (const r of resources) {
+        if (r.id === selected.id) continue;
+        commands.push({
+          id: `connect-${r.id}`,
+          group: "Connect",
+          label: `Connect ${selected.name} to ${r.name}`,
+          hint: RELATION_LABEL[suggestRelation(selected.type, r.type)].label,
+          keywords: `link ${r.zone ?? ""} ${TYPE_LABEL[r.type]}`,
+          run: () => { intents.connectTo(selected, r); },
+        });
+      }
+    } else {
       commands.push({
-        id: "sel-dependency",
+        id: "sel-connect",
         group: "Selected",
-        label: `Add a dependency to ${selected.name}`,
-        run: () => { intents.edit(selected, "dependency"); },
+        label: `Connect ${selected.name} to…`,
+        disabled: reason ?? "Connections start at a device or service declared by hand.",
+        run: () => undefined,
       });
     }
     commands.push({ id: "sel-copy", group: "Selected", label: `Copy the name ${selected.name}`, run: () => { actions.copyName(selected); } });
@@ -53,6 +89,14 @@ export function buildCommands({ resources, selected, actions, intents, settingsT
   commands.push(
     { id: "add-website", group: "Actions", label: "Add website", hint: "N", keywords: "new url http probe", run: () => { intents.add({ kind: "website" }); } },
     { id: "add-device", group: "Actions", label: "Add device or service", keywords: "new router nas switch by hand manual", run: () => { intents.add({ kind: "device" }); } },
+    ...TEMPLATES.map((t) => ({
+      id: `template-${t.id}`,
+      group: "Actions" as const,
+      label: `Add from a template: ${t.title}`,
+      keywords: "new several template vorlage",
+      run: () => { intents.add({ kind: "template", template: t.id }); },
+    })),
+    { id: "add-zone", group: "Actions", label: "New zone", keywords: "add site room rack place", run: () => { intents.add({ kind: "zone" }); } },
     { id: "add-docker", group: "Actions", label: "Add Docker host", keywords: "new containers socket proxy", run: () => { intents.add({ kind: "docker" }); } },
     { id: "import", group: "Actions", label: "Import configuration", keywords: "restore backup yaml", run: () => { intents.add({ kind: "import" }); } },
     { id: "export", group: "Actions", label: "Export configuration", keywords: "download backup yaml", run: intents.exportConfiguration },
@@ -67,6 +111,16 @@ export function buildCommands({ resources, selected, actions, intents, settingsT
   }
   for (const tab of settingsTabs) {
     commands.push({ id: `settings-${tab}`, group: "Settings", label: `Settings: ${tab}`, keywords: "preferences configure", run: () => { intents.settings(tab); } });
+  }
+  for (const z of zones) {
+    commands.push({
+      id: `zone-${z.name}`,
+      group: "Zones",
+      label: `Zone ${z.name}: rename or edit`,
+      hint: `${String(z.resources)} resources`,
+      keywords: "rename colour color delete move",
+      run: () => { intents.editZone(z.name); },
+    });
   }
   for (const r of resources) {
     commands.push({

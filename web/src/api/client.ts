@@ -40,6 +40,17 @@ export type DeletedManual = Schemas["DeletedManualResource"];
 export type RestoredManual = Schemas["RestoredManual"];
 export type WebsiteResult = Schemas["WebsiteResult"];
 export type DeletedWebsite = Schemas["DeletedWebsite"];
+export type ManualResults = Schemas["ManualResults"];
+export type RelationChange = Schemas["RelationChange"];
+export type RelationResult = Schemas["RelationResult"];
+export type BatchItem = Schemas["Item"];
+export type BatchRequest = Schemas["BatchRequest"];
+export type BatchResult = Schemas["BatchResult"];
+export type BatchUndo = Schemas["BatchUndo"];
+export type Zone = Schemas["ZoneView"];
+export type ZoneConfig = Schemas["ZoneConfig"];
+export type ZoneChange = Schemas["ZoneChange"];
+export type DeletedZone = Schemas["DeletedZone"];
 
 export class ApiError extends Error {
   constructor(
@@ -216,6 +227,29 @@ export const api = {
     request<DeletedWebsite>("DELETE", managed("websites", source, name)),
   restoreWebsite: (deleted: DeletedWebsite) =>
     request<WebsiteResult>("POST", "/api/v1/inventory/websites/restore", undefined, deleted),
+  /** Several resources as one change (templates): all of them or none. */
+  addManualMany: (resources: ManualResource[], source?: string) =>
+    request<ManualResults>("POST", "/api/v1/inventory/manual/many", undefined, {
+      resources,
+      ...(source ? { source } : {}),
+    }),
+  addRelation: (change: RelationChange) =>
+    request<RelationResult>("POST", "/api/v1/inventory/relations", undefined, change),
+  removeRelation: (change: Omit<RelationChange, "position">) =>
+    request<RelationResult>("DELETE", `/api/v1/inventory/relations?${new URLSearchParams(change).toString()}`),
+  batch: (body: BatchRequest) => request<BatchResult>("POST", "/api/v1/inventory/batch", undefined, body),
+  undoBatch: (undo: BatchUndo) =>
+    request<BatchResult>("POST", "/api/v1/inventory/batch/undo", undefined, undo),
+  zones: (signal?: AbortSignal) => getJson<Zone[]>("/api/v1/zones", signal),
+  addZone: (zone: ZoneConfig) => request<ZoneConfig>("POST", "/api/v1/zones", undefined, zone),
+  /** Zone names travel in the body and the query, never in the path. */
+  updateZone: (name: string, zone: ZoneConfig) =>
+    request<ZoneChange>("PUT", "/api/v1/zones", undefined, { name, zone }),
+  deleteZone: (name: string, moveTo?: string) =>
+    request<DeletedZone>(
+      "DELETE",
+      `/api/v1/zones?${new URLSearchParams({ name, ...(moveTo ? { move_to: moveTo } : {}) }).toString()}`,
+    ),
   audit: (cursor: string | null, signal?: AbortSignal) =>
     getJson<AuditPage>(
       `/api/v1/audit?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,

@@ -14,6 +14,7 @@ import {
 } from "./panels";
 import { SETTINGS_TABS, type SettingsTab } from "./tabs";
 import { useSettings } from "./useSettings";
+import { ZonesPanel } from "./ZonesPanel";
 
 interface Tab {
   label: SettingsTab;
@@ -24,6 +25,7 @@ const PANELS: Record<SettingsTab, ComponentType<PanelProps>> = {
   Websites: WebsitesPanel,
   Docker: DockerPanel,
   "By hand": InventoryPanel,
+  Zones: ZonesPanel,
   AI: AssistantPanel,
   Demo: DemoPanel,
   Proxy: ProxyPanel,

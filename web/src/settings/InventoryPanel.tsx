@@ -8,6 +8,7 @@ import {
   type ManualSource,
   type SourceConfig,
 } from "../api/client";
+import { mapRefs } from "../manage/relations";
 import { ResourceForm } from "../manage/ResourceForm";
 import { TYPE_LABEL } from "../topology/vocabulary";
 import { parseCsv } from "./csv";
@@ -65,12 +66,12 @@ export function InventoryPanel({ settings, submitLabel, onSaved, onReload }: Pan
   const followChanges = (s: ManualSource): ManualSource => ({
     ...s,
     resources: (s.resources ?? []).map((r) => {
-      let deps = r.depends_on ?? [];
+      let next = r;
       for (const { from, to } of changes) {
         const ref = `${sourceName}/${from}`;
-        deps = to === null ? deps.filter((d) => d !== ref) : deps.map((d) => (d === ref ? `${sourceName}/${to}` : d));
+        next = mapRefs(next, (d) => (d !== ref ? d : to === null ? null : `${sourceName}/${to}`));
       }
-      return deps === r.depends_on ? r : { ...r, depends_on: deps };
+      return next;
     }),
   });
 
@@ -135,7 +136,7 @@ export function InventoryPanel({ settings, submitLabel, onSaved, onReload }: Pan
                 aria-label={`Delete ${r.name}`}
                 onClick={() => {
                   setEditing(null);
-                  setRows(rows.filter((_, k) => k !== i).map((x) => ({ ...x, depends_on: (x.depends_on ?? []).filter((d) => !refersTo(d, sourceName, r.name)) })));
+                  setRows(rows.filter((_, k) => k !== i).map((x) => mapRefs(x, (d) => (refersTo(d, sourceName, r.name) ? null : d))));
                   setChanges([...changes, { from: r.name, to: null }]);
                 }}
                 className="mono-label text-muted hover:text-down"
@@ -163,12 +164,11 @@ export function InventoryPanel({ settings, submitLabel, onSaved, onReload }: Pan
               const next = editing < rows.length ? rows.map((x, k) => (k === editing ? r : x)) : [...rows, r];
               // keep dependencies on a renamed resource, in the form they were written
               setRows(before && before !== r.name
-                ? next.map((x) => ({
-                    ...x,
-                    depends_on: (x.depends_on ?? []).map((d) =>
+                ? next.map((x) =>
+                    mapRefs(x, (d) =>
                       d === before ? r.name : d === `${sourceName}/${before}` ? `${sourceName}/${r.name}` : d,
                     ),
-                  }))
+                  )
                 : next);
               if (before && before !== r.name) setChanges([...changes, { from: before, to: r.name }]);
               setEditing(null);

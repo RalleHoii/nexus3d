@@ -24,7 +24,7 @@ export function dependencyOptions(
     const source = sourceById.get(r.source_id);
     if (!source) continue;
     const ref = source.name === local && source.kind === "manual" ? r.external_id : `${source.name}/${r.external_id}`;
-    options.push({ ref, label: source.name === local ? r.name : `${r.name} (${source.name})` });
+    options.push({ ref, label: source.name === local ? r.name : `${r.name} (${source.name})`, type: r.type });
   }
   return options.sort((a, b) => a.label.localeCompare(b.label));
 }

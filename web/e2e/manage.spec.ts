@@ -171,5 +171,6 @@ test("a device is edited in the detail panel and keeps its dependencies when ren
   await expect(details.getByRole("heading", { name: "gateway" })).toBeVisible({ timeout: 20_000 });
 
   await row(page, "media-box").click();
-  await expect(details.getByRole("button", { name: /gateway/ })).toBeVisible({ timeout: 20_000 });
+  // The link to the renamed dependency (not the button that removes it).
+  await expect(details.getByRole("button", { name: /^(?!Remove).*gateway/ })).toBeVisible({ timeout: 20_000 });
 });

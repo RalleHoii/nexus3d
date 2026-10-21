@@ -3,6 +3,7 @@ import { useCallback, useMemo } from "react";
 
 import {
   api,
+  type BatchItem,
   type ConsoleSettings,
   type Endpoint,
   type ManualResource,
@@ -13,6 +14,7 @@ import {
 } from "../api/client";
 import { errorText } from "../settings/save";
 import { type Handle, type Managed, managedOf } from "./managed";
+import { type HandRelation, RELATION_LABEL, targetOf } from "./relations";
 import { useToasts } from "./toast";
 
 /** A resource by source and external id: what is known before it has an id. */
@@ -33,7 +35,19 @@ export interface ResourceActions {
   remove: (resource: Resource) => void;
   duplicate: (resource: Resource) => void;
   copyName: (resource: Resource) => void;
+  /** Store a relation with `from` (declared by hand) to any resource. */
+  connect: (from: Resource, to: Resource, type: HandRelation) => Promise<void>;
+  disconnect: (from: Resource, to: Resource, type: HandRelation) => void;
+  /** Several new resources as one change (templates). */
+  addMany: (resources: ManualResource[]) => Promise<void>;
+  /** One change on many resources, with Undo. Resolves when it is done. */
+  bulk: (resources: readonly Resource[], change: BulkChange) => Promise<void>;
 }
+
+export type BulkChange =
+  | { action: "zone"; zone: string | null }
+  | { action: "tag" | "untag"; tag: string }
+  | { action: "delete" };
 
 /** What the actions change in the views right away, before the next sync shows it. */
 export interface ViewChanges {
@@ -63,7 +77,7 @@ export function useResourceActions(
 
   const settle = useCallback(() => {
     const refresh = () => {
-      for (const key of ["settings", "sources", "topology", "resource"]) {
+      for (const key of ["settings", "sources", "topology", "resource", "zones"]) {
         void client.invalidateQueries({ queryKey: [key] });
       }
     };
@@ -162,9 +176,135 @@ export function useResourceActions(
       );
     };
 
+    const relationText = (from: Resource, to: Resource, type: HandRelation) =>
+      `${from.name} ${RELATION_LABEL[type].label.toLowerCase()} ${to.name}`;
+
+    const connect = async (from: Resource, to: Resource, type: HandRelation) => {
+      const { handle, reason } = managed(from);
+      if (handle?.kind !== "manual") {
+        throw new Error(reason ?? "Only resources declared by hand can start a connection.");
+      }
+      const target = targetOf(to, sourceById);
+      if (!target) throw new Error("The other resource's source is not known yet.");
+      const change = { source: handle.source, name: handle.name, type, ...target };
+      const result = await api.addRelation(change);
+      const undo = async () => {
+        await api.removeRelation(change);
+        // runs_on replaced what it ran on before: put that back too.
+        if (result.replaced) {
+          const [src, id] = result.replaced.includes("/")
+            ? [result.replaced.slice(0, result.replaced.indexOf("/")), result.replaced.slice(result.replaced.indexOf("/") + 1)]
+            : [handle.source, result.replaced];
+          await api.addRelation({ source: handle.source, name: handle.name, type, to_source: src, to_id: id });
+        }
+        settle();
+      };
+      toasts.show({
+        message: `Connected: ${relationText(from, to, type)}${result.replaced ? ` (instead of ${result.replaced})` : ""}`,
+        tone: "success",
+        action: { label: "Undo", run: undo },
+      });
+      settle();
+    };
+
+    const disconnect = (from: Resource, to: Resource, type: HandRelation) => {
+      const { handle } = managed(from);
+      const target = targetOf(to, sourceById);
+      if (handle?.kind !== "manual" || !target) {
+        toasts.show({ message: "Only relations declared by hand can be removed here.", tone: "error" });
+        return;
+      }
+      const change = { source: handle.source, name: handle.name, type, ...target };
+      api.removeRelation(change).then(
+        (removed) => {
+          toasts.show({
+            message: `Removed: ${relationText(from, to, type)}`,
+            action: {
+              label: "Undo",
+              run: () => api.addRelation({ ...change, position: removed.position }).then(settle),
+            },
+          });
+          settle();
+        },
+        failed,
+      );
+    };
+
+    const bulk = async (rs: readonly Resource[], change: BulkChange) => {
+      const items: BatchItem[] = [];
+      const ids: string[] = [];
+      for (const r of rs) {
+        const { handle } = managed(r);
+        if (!handle) continue;
+        items.push({ kind: handle.kind, source: handle.source, name: handle.name });
+        ids.push(r.id);
+      }
+      const locked = rs.length - items.length;
+      if (!items.length) {
+        toasts.show({ message: "None of these can be changed in the console.", tone: "error" });
+        return;
+      }
+      if (change.action === "delete") for (const id of ids) view.hide(id);
+      let result;
+      try {
+        result = await api.batch({ items, ...change });
+      } catch (error) {
+        if (change.action === "delete") for (const id of ids) view.unhide(id);
+        throw error;
+      }
+      const done = {
+        zone: change.action === "zone" ? `Moved ${String(result.changed)} to ${change.zone ?? "their source's zone"}` : "",
+        tag: change.action === "tag" ? `Tagged ${String(result.changed)} “${change.tag}”` : "",
+        untag: change.action === "untag" ? `Removed the tag “${change.tag}” from ${String(result.changed)}` : "",
+        delete: `Deleted ${String(result.changed)}`,
+      }[change.action];
+      const undo = result.undo;
+      toasts.show({
+        message: locked ? `${done}; ${String(locked)} not changeable here, left as they are` : done,
+        tone: "success",
+        action: {
+          label: "Undo",
+          run: () =>
+            api.undoBatch(undo).then((back) => {
+              if (change.action === "delete") for (const id of ids) view.unhide(id);
+              toasts.show({
+                message: back.skipped.length
+                  ? `Undone, except ${back.skipped.join(", ")}: changed in the meantime`
+                  : "Undone",
+              });
+              settle();
+            }),
+        },
+      });
+      settle();
+    };
+
     return {
       managed,
       sourceOf,
+      connect,
+      disconnect,
+      bulk,
+      addMany: async (resources) => {
+        const result = await api.addManualMany(resources);
+        const first = result.resources[0];
+        if (first) view.reveal({ source: result.source, externalId: first.name });
+        toasts.show({
+          message: `Added ${String(result.resources.length)}: ${result.resources.map((r) => r.name).join(", ")}`,
+          tone: "success",
+          action: {
+            label: "Undo",
+            run: () =>
+              api
+                .batch({
+                  action: "delete",
+                  items: result.resources.map((r) => ({ kind: "manual", source: result.source, name: r.name })),
+                })
+                .then(settle),
+          },
+        });
+        settle();
+      },
       manualOf,
       websiteOf,
       remove,

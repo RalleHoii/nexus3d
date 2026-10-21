@@ -620,3 +620,15 @@ def test_the_console_stores_a_preset_and_zero_retention(console: TestClient) -> 
     assert exported["settings"]["assistant"]["require_zdr"] is True
     wrong = {**body, "base_url": "https://api.mistral.ai/v1"}
     assert console.put("/api/v1/settings/assistant", json=wrong).status_code == 422
+
+
+def test_a_zone_named_only_by_resources_can_get_a_child(console: TestClient) -> None:
+    _many(console, {"name": "a", "type": "host", "zone": "site"})
+    response = console.post("/api/v1/zones", json={"name": "rack", "parent": "site"})
+    assert response.status_code == 201, response.text
+    zones = _zones(console)
+    assert zones["site"]["declared"] and zones["rack"]["parent"] == "site"
+    response = console.put(
+        "/api/v1/zones", json={"name": "rack", "zone": {"name": "rack", "parent": "rack"}}
+    )
+    assert response.status_code == 422

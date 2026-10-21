@@ -2,13 +2,14 @@ import { useEffect, useRef } from "react";
 
 import { IS_MAC, isTyping } from "../ui/keys";
 
-export type ShortcutKey = "n" | "e" | "i" | "delete" | "/" | "?" | "mod+k" | "mod+z";
+export type ShortcutKey = "n" | "e" | "i" | "c" | "delete" | "/" | "?" | "mod+k" | "mod+z";
 
 export const SHORTCUTS: { keys: string; does: string }[] = [
   { keys: "N", does: "Add a website, device, Docker host or configuration" },
   { keys: "E", does: "Edit the focused or selected resource" },
   { keys: IS_MAC ? "⌫ or Del" : "Del", does: "Delete the focused or selected resource (with Undo)" },
   { keys: "I", does: "Investigate the focused or selected resource" },
+  { keys: "C", does: "Connect the focused or selected resource: then pick the other one" },
   { keys: "/", does: "Search the inventory" },
   { keys: "MOD K", does: "Command palette: resources, actions, settings" },
   { keys: "MOD Z", does: "Undo the last deletion or copy" },
@@ -25,7 +26,7 @@ function keyOf(event: KeyboardEvent): ShortcutKey | null {
   // ⌫ is the delete key of Mac keyboards; elsewhere Backspace only edits text.
   if (event.key === "Delete" || (IS_MAC && event.key === "Backspace")) return "delete";
   if (event.key === "?" || event.key === "/") return event.key;
-  if (!event.shiftKey && (key === "n" || key === "e" || key === "i")) return key;
+  if (!event.shiftKey && (key === "n" || key === "e" || key === "i" || key === "c")) return key;
   return null;
 }
 

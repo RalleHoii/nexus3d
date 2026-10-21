@@ -6,13 +6,109 @@ import { RESOURCE_TYPES, TYPE_LABEL } from "../topology/vocabulary";
 import { useAutofocus } from "../ui/useAutofocus";
 import { addressOf, describeCheck, parseAddress } from "./address";
 import { attributesText, parseAttributes } from "./attributes";
+import { parseTags, tagsText } from "./tags";
 
 export interface DependencyOption {
   ref: string;
   label: string;
+  /** The type of the resource the reference points at, to offer fitting ones first. */
+  type?: ResourceType;
 }
 
 const LABEL = "mono-label text-faint";
+/** Types that run on a host or a hypervisor: the "Runs on" field is shown up front. */
+const RUNS_ON_FIRST = new Set<ResourceType>(["container", "vm", "service", "database", "proxy"]);
+const HOSTS = new Set<ResourceType>(["host", "vm"]);
+/** `subnet` and `vlan` have their own fields for networks. */
+const NETWORK_KEYS = ["subnet", "vlan"];
+
+/** A list of references with an input to add one (dependencies, connections, networks). */
+function RefList({ label, item, hint, values, onChange, options, focus = false, placeholder }: {
+  label: string;
+  /** One entry, as in "Add dependency". */
+  item: string;
+  hint: string;
+  values: string[];
+  onChange: (values: string[]) => void;
+  options: DependencyOption[];
+  focus?: boolean;
+  placeholder: string;
+}) {
+  const id = useId();
+  const [draft, setDraft] = useState("");
+  const labelOf = new Map(options.map((o) => [o.ref, o.label]));
+  const available = options.filter((o) => !values.includes(o.ref));
+  const add = () => {
+    const ref = draft.trim();
+    if (ref && !values.includes(ref)) onChange([...values, ref]);
+    setDraft("");
+  };
+  return (
+    <div>
+      <span className={LABEL}>{label}</span>
+      {values.length ? (
+        <ul className="mt-1 flex flex-wrap gap-1.5" aria-label={label === "Depends on" ? "Dependencies" : label}>
+          {values.map((d) => (
+            <li key={d} className="flex items-center gap-1 rounded border border-line px-2 py-0.5 text-sm text-muted">
+              {labelOf.get(d) ?? d}
+              <button
+                type="button"
+                aria-label={`Remove ${item} ${d}`}
+                onClick={() => {
+                  onChange(values.filter((x) => x !== d));
+                }}
+                className="text-faint hover:text-fg"
+              >
+                ✕
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-1 text-xs text-faint">{hint}</p>
+      )}
+      <div className="mt-2 flex gap-2">
+        <input
+          aria-label={`Add ${item}`}
+          list={`${id}-options`}
+          data-autofocus={focus ? true : undefined}
+          value={draft}
+          placeholder={placeholder}
+          onChange={(e) => {
+            setDraft(e.target.value);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault(); // add, do not submit
+              add();
+            }
+          }}
+          className={inputClass}
+        />
+        <datalist id={`${id}-options`}>
+          {available.map((o) => (
+            <option key={o.ref} value={o.ref}>
+              {o.label}
+            </option>
+          ))}
+        </datalist>
+        <button
+          type="button"
+          disabled={!draft.trim()}
+          onClick={add}
+          className="mono-label rounded-md border border-line px-2 text-muted hover:text-fg disabled:opacity-40"
+        >
+          Add
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Options of a type first: hosts for "Runs on", networks for "Member of". */
+function fitting(options: DependencyOption[], wanted: (type: ResourceType | undefined) => boolean): DependencyOption[] {
+  return [...options.filter((o) => wanted(o.type)), ...options.filter((o) => !wanted(o.type))];
+}
 
 /**
  * The form for a device or service declared by hand, in the Add dialog, the detail
@@ -34,7 +130,7 @@ export function ResourceForm({
 }: {
   label: string;
   value: ManualResource;
-  /** Possible dependencies (without the resource itself). */
+  /** Possible relations (without the resource itself). */
   options: DependencyOption[];
   zones?: string[];
   submitLabel: string;
@@ -53,19 +149,51 @@ export function ResourceForm({
   const [type, setType] = useState<ResourceType>(value.type);
   const [zone, setZone] = useState(value.zone ?? "");
   const [address, setAddress] = useState(addressOf(value.check));
+  const [runsOn, setRunsOn] = useState(value.runs_on ?? "");
   const [deps, setDeps] = useState<string[]>(value.depends_on ?? []);
-  const [dep, setDep] = useState("");
-  const [attrs, setAttrs] = useState(attributesText(value.attributes));
-  const [more, setMore] = useState(focus === "dependency" || Boolean(value.depends_on?.length) || Boolean(Object.keys(value.attributes ?? {}).length));
+  const [connects, setConnects] = useState<string[]>(value.connects_to ?? []);
+  const [members, setMembers] = useState<string[]>(value.member_of ?? []);
+  const [tags, setTags] = useState(tagsText(value.tags));
+  const attributes = value.attributes ?? {};
+  const [subnet, setSubnet] = useState(String(attributes.subnet ?? ""));
+  const [vlan, setVlan] = useState(String(attributes.vlan ?? ""));
+  // A network's subnet and VLAN have their own fields; elsewhere they are plain attributes.
+  const ownFields = value.type === "network" ? NETWORK_KEYS : [];
+  const [attrs, setAttrs] = useState(
+    attributesText(Object.fromEntries(Object.entries(attributes).filter(([k]) => !ownFields.includes(k)))),
+  );
+  const relations = deps.length + connects.length + members.length;
+  const [more, setMore] = useState(
+    focus === "dependency" || relations > 0 || Object.keys(attributes).some((k) => !ownFields.includes(k)),
+  );
   const parsed = parseAddress(address);
-  const labelOf = new Map(options.map((o) => [o.ref, o.label]));
-  const available = options.filter((o) => !deps.includes(o.ref) && o.ref !== name.trim());
+  const own = name.trim();
+  const others = options.filter((o) => o.ref !== own);
+  const network = type === "network";
+  const runsOnFirst = RUNS_ON_FIRST.has(type);
 
-  const addDependency = () => {
-    const ref = dep.trim();
-    if (ref && !deps.includes(ref)) setDeps([...deps, ref]);
-    setDep("");
-  };
+  const runsOnField = (
+    <label className="block">
+      <span className={LABEL}>Runs on (optional)</span>
+      <input
+        aria-label="Runs on"
+        list={`${id}-hosts`}
+        value={runsOn}
+        onChange={(e) => {
+          setRunsOn(e.target.value);
+        }}
+        placeholder="the host or hypervisor"
+        className={`mt-1 ${inputClass}`}
+      />
+      <datalist id={`${id}-hosts`}>
+        {fitting(others, (t) => t !== undefined && HOSTS.has(t)).map((o) => (
+          <option key={o.ref} value={o.ref}>
+            {o.label}
+          </option>
+        ))}
+      </datalist>
+    </label>
+  );
 
   return (
     <form
@@ -80,13 +208,23 @@ export function ResourceForm({
         if (check?.kind === "http" && value.check?.kind === "http" && value.check.expect_status?.length) {
           check = { ...check, expect_status: value.check.expect_status };
         }
+        const extra = parseAttributes(attrs, attributes);
+        const net: Record<string, string | number | boolean> = {};
+        if (network && subnet.trim()) net.subnet = subnet.trim();
+        if (network && vlan.trim()) net.vlan = /^\d+$/.test(vlan.trim()) ? Number(vlan.trim()) : vlan.trim();
+        const tagList = parseTags(tags);
+        // Empty relations and tags are left out: the resource reads as it always did.
         onSubmit({
           name: name.trim(),
           type,
           zone: zone.trim() || null,
-          attributes: parseAttributes(attrs, value.attributes),
+          attributes: { ...extra, ...net },
           check,
           depends_on: deps,
+          ...(runsOn.trim() ? { runs_on: runsOn.trim() } : {}),
+          ...(connects.length ? { connects_to: connects } : {}),
+          ...(members.length ? { member_of: members } : {}),
+          ...(tagList.length ? { tags: tagList } : {}),
         });
       }}
     >
@@ -143,25 +281,69 @@ export function ResourceForm({
           {"error" in parsed ? parsed.error : describeCheck(parsed.check)}
         </span>
       </label>
-      <label className="block">
-        <span className={LABEL}>Zone (optional)</span>
-        <input
-          aria-label="Zone"
-          list={`${id}-zones`}
-          maxLength={100}
-          value={zone}
-          onChange={(e) => {
-            setZone(e.target.value);
-          }}
-          placeholder="the source's zone"
-          className={`mt-1 ${inputClass}`}
-        />
-        <datalist id={`${id}-zones`}>
-          {zones.map((z) => (
-            <option key={z} value={z} />
-          ))}
-        </datalist>
-      </label>
+      {network ? (
+        <div className="grid grid-cols-[1fr_7rem] gap-3">
+          <label className="block">
+            <span className={LABEL}>Subnet (optional)</span>
+            <input
+              aria-label="Subnet"
+              value={subnet}
+              onChange={(e) => {
+                setSubnet(e.target.value);
+              }}
+              placeholder="192.0.2.0/24"
+              className={`mt-1 font-mono ${inputClass}`}
+            />
+          </label>
+          <label className="block">
+            <span className={LABEL}>VLAN</span>
+            <input
+              aria-label="VLAN"
+              inputMode="numeric"
+              value={vlan}
+              onChange={(e) => {
+                setVlan(e.target.value);
+              }}
+              placeholder="10"
+              className={`mt-1 font-mono ${inputClass}`}
+            />
+          </label>
+        </div>
+      ) : null}
+      <div className={narrow ? "space-y-3" : "grid grid-cols-2 gap-3"}>
+        <label className="block">
+          <span className={LABEL}>Zone (optional)</span>
+          <input
+            aria-label="Zone"
+            list={`${id}-zones`}
+            maxLength={100}
+            value={zone}
+            onChange={(e) => {
+              setZone(e.target.value);
+            }}
+            placeholder="the source's zone"
+            className={`mt-1 ${inputClass}`}
+          />
+          <datalist id={`${id}-zones`}>
+            {zones.map((z) => (
+              <option key={z} value={z} />
+            ))}
+          </datalist>
+        </label>
+        <label className="block">
+          <span className={LABEL}>Tags (optional)</span>
+          <input
+            aria-label="Tags"
+            value={tags}
+            onChange={(e) => {
+              setTags(e.target.value);
+            }}
+            placeholder="prod, backup"
+            className={`mt-1 ${inputClass}`}
+          />
+        </label>
+      </div>
+      {runsOnFirst ? runsOnField : null}
 
       <div>
         <button
@@ -172,69 +354,40 @@ export function ResourceForm({
           }}
           className="mono-label text-muted hover:text-fg"
         >
-          {more ? "▾" : "▸"} Dependencies and attributes
-          {!more && deps.length ? ` (${String(deps.length)})` : ""}
+          {more ? "▾" : "▸"} Connections, dependencies and attributes
+          {!more && relations ? ` (${String(relations)})` : ""}
         </button>
         {more ? (
           <div className="mt-3 space-y-4">
-            <div>
-              <span className={LABEL}>Depends on</span>
-              {deps.length ? (
-                <ul className="mt-1 flex flex-wrap gap-1.5" aria-label="Dependencies">
-                  {deps.map((d) => (
-                    <li key={d} className="flex items-center gap-1 rounded border border-line px-2 py-0.5 text-sm text-muted">
-                      {labelOf.get(d) ?? d}
-                      <button
-                        type="button"
-                        aria-label={`Remove dependency ${d}`}
-                        onClick={() => {
-                          setDeps(deps.filter((x) => x !== d));
-                        }}
-                        className="text-faint hover:text-fg"
-                      >
-                        ✕
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="mt-1 text-xs text-faint">What fails when this fails? Pick what it needs.</p>
-              )}
-              <div className="mt-2 flex gap-2">
-                <input
-                  aria-label="Add dependency"
-                  list={`${id}-deps`}
-                  data-autofocus={focus === "dependency" ? true : undefined}
-                  value={dep}
-                  placeholder="name, or source/resource"
-                  onChange={(e) => {
-                    setDep(e.target.value);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault(); // add, do not submit
-                      addDependency();
-                    }
-                  }}
-                  className={inputClass}
-                />
-                <datalist id={`${id}-deps`}>
-                  {available.map((o) => (
-                    <option key={o.ref} value={o.ref}>
-                      {o.label}
-                    </option>
-                  ))}
-                </datalist>
-                <button
-                  type="button"
-                  disabled={!dep.trim()}
-                  onClick={addDependency}
-                  className="mono-label rounded-md border border-line px-2 text-muted hover:text-fg disabled:opacity-40"
-                >
-                  Add
-                </button>
-              </div>
-            </div>
+            {runsOnFirst ? null : runsOnField}
+            <RefList
+              label="Connected to"
+              item="connection"
+              hint="Where is it plugged in? A switch, a router, an access point."
+              values={connects}
+              onChange={setConnects}
+              options={fitting(others, (t) => t === "device")}
+              placeholder="switch, or source/resource"
+            />
+            <RefList
+              label="Member of"
+              item="network"
+              hint="Networks it belongs to."
+              values={members}
+              onChange={setMembers}
+              options={fitting(others, (t) => t === "network")}
+              placeholder="network, or source/resource"
+            />
+            <RefList
+              label="Depends on"
+              item="dependency"
+              hint="What fails when this fails? Pick what it needs."
+              values={deps}
+              onChange={setDeps}
+              options={others}
+              focus={focus === "dependency"}
+              placeholder="name, or source/resource"
+            />
             <label className="block">
               <span className={LABEL}>Attributes (key=value per line, no secrets)</span>
               <textarea

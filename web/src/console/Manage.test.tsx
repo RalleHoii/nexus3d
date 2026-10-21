@@ -124,16 +124,16 @@ function renderConsole() {
 
 /** A resource's row in the list (not its "⋯" button). */
 async function row(name: string): Promise<HTMLElement> {
-  const list = await screen.findByRole("list", { name: "Resources" });
+  const list = await screen.findByRole("table", { name: "Resources" });
   const found = within(list)
     .getAllByRole("button")
-    .find((b) => b.hasAttribute("data-resource-id") && b.querySelector("span span")?.textContent === name);
+    .find((b) => b.hasAttribute("data-resource-id") && b.textContent === name);
   if (!found) throw new Error(`no row ${name}`);
   return found;
 }
 
 function noRow(name: string): boolean {
-  return ![...document.querySelectorAll("[data-resource-id] span span")].some((s) => s.textContent === name);
+  return ![...document.querySelectorAll("[data-resource-id]")].some((s) => s.textContent === name);
 }
 
 describe("rules", () => {
@@ -206,6 +206,12 @@ describe("context menu", () => {
     await waitFor(() => {
       expect(document.activeElement?.textContent).toContain("Edit");
     });
+    // The first letter moves to the next entry with it: "Connect…" (unavailable, still
+    // reachable with its reason), then "Copy name".
+    fireEvent.keyDown(menu, { key: "c" });
+    await waitFor(() => {
+      expect(document.activeElement?.textContent).toContain("Connect");
+    });
     fireEvent.keyDown(menu, { key: "c" });
     await waitFor(() => {
       expect(document.activeElement?.textContent).toContain("Copy name");
@@ -277,7 +283,7 @@ describe("keys and palette", () => {
 
     const form = await screen.findByRole("form", { name: "Edit nas" });
     expect(within(form).getByLabelText<HTMLInputElement>("Name").value).toBe("nas");
-    expect(within(form).getByText("router")).toBeDefined(); // its dependency
+    expect(within(within(form).getByRole("list", { name: "Dependencies" })).getByText("router")).toBeDefined(); // its dependency
   });
 });
 
