@@ -30,10 +30,14 @@ from nexus3d.domain import Capability, RelationType, ResourceType, Status
 from nexus3d.domain.clock import Clock
 
 USER_AGENT = "Nexus3d-probe (read-only)"
-TIMEOUT_SECONDS = 10.0
+TIMEOUT_SECONDS = 8.0
+"""Per check, for the whole check (connect, TLS, headers)."""
+SYNC_BUDGET_SECONDS = 45.0
+"""All checks of one sync; below the 60 s sync limit, so partial results are kept."""
 SLOW_SECONDS = 3.0
 CERT_WARNING_DAYS = 14
-MAX_PARALLEL = 10
+MAX_PARALLEL = 32
+"""With 500 endpoints (up to 3 checks each) a sync still ends in about a minute."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,7 +138,8 @@ class ProbeConnector(Connector):
                 type=ResourceType.WEBSITE,
                 name=e.name,
                 zone=e.zone,
-                attributes={"url": e.url},
+                # Without the query: it is shown in the console and stored.
+                attributes={"url": e.url.split("?", 1)[0]},
             )
             if e.host and not _is_ip(e.host):
                 resources.setdefault(
@@ -162,19 +167,29 @@ class ProbeConnector(Connector):
     # --- Status ---
 
     async def get_status(self) -> Sequence[StatusObservation]:
-        return await asyncio.gather(*(self._run(c) for c in self._checks()))
+        """Results within ``SYNC_BUDGET_SECONDS``; checks still running then are
+        cancelled and reported next time (their last observation goes stale)."""
+        tasks = [asyncio.create_task(self._run(c)) for c in self._checks()]
+        if not tasks:
+            return []
+        done, pending = await asyncio.wait(tasks, timeout=SYNC_BUDGET_SECONDS)
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+        return [t.result() for t in done if not t.cancelled() and t.exception() is None]
 
     async def get_status_of(self, external_id: str) -> Sequence[StatusObservation]:
         return [await self._run(c) for c in self._checks() if c.external_id == external_id]
 
     async def _run(self, check: _Check) -> StatusObservation:
         async with self._slots:
-            if check.signal == "http":
-                status, detail = await self._http(check.endpoint)
-            elif check.signal == "resolution":
-                status, detail = await self._dns(check.endpoint.host)
-            else:
-                status, detail = await self._tls(check.endpoint.host, check.endpoint.port)
+            try:
+                # One limit for the whole check: a server trickling bytes cannot
+                # hold a slot longer than this.
+                async with asyncio.timeout(TIMEOUT_SECONDS):
+                    status, detail = await self._check(check)
+            except TimeoutError:
+                status, detail = Status.DOWN, f"no complete answer within {TIMEOUT_SECONDS:.0f} s"
         return StatusObservation(
             external_id=check.external_id,
             signal=check.signal,
@@ -184,13 +199,20 @@ class ProbeConnector(Connector):
             detail=detail,
         )
 
+    async def _check(self, check: _Check) -> tuple[Status, str]:
+        if check.signal == "http":
+            return await self._http(check.endpoint)
+        if check.signal == "resolution":
+            return await self._dns(check.endpoint.host)
+        return await self._tls(check.endpoint.host, check.endpoint.port)
+
     async def _http(self, e: ProbeEndpoint) -> tuple[Status, str]:
         started = time.monotonic()
         try:
             async with self._client.stream("GET", e.url) as response:
                 code = response.status_code
         except httpx2.TimeoutException:
-            return Status.DOWN, f"no response within {TIMEOUT_SECONDS:.0f} s"
+            return Status.DOWN, "no response in time"
         except httpx2.ConnectError as exc:
             return Status.DOWN, _connect_reason(exc)
         except httpx2.HTTPError as exc:
@@ -207,10 +229,7 @@ class ProbeConnector(Connector):
     async def _dns(self, host: str) -> tuple[Status, str]:
         loop = asyncio.get_running_loop()
         try:
-            async with asyncio.timeout(TIMEOUT_SECONDS):
-                infos = await loop.getaddrinfo(host, None, type=socket.SOCK_STREAM)
-        except TimeoutError:
-            return Status.DOWN, "resolution timed out"
+            infos = await loop.getaddrinfo(host, None, type=socket.SOCK_STREAM)
         except socket.gaierror:
             return Status.DOWN, "does not resolve"
         addresses = sorted({str(info[4][0]) for info in infos})
@@ -219,12 +238,7 @@ class ProbeConnector(Connector):
     async def _tls(self, host: str, port: int) -> tuple[Status, str]:
         context = self._ssl_context or ssl.create_default_context()
         try:
-            async with asyncio.timeout(TIMEOUT_SECONDS):
-                _, writer = await asyncio.open_connection(
-                    host, port, ssl=context, server_hostname=host
-                )
-        except TimeoutError:
-            return Status.DOWN, "TLS handshake timed out"
+            _, writer = await asyncio.open_connection(host, port, ssl=context, server_hostname=host)
         except ssl.SSLCertVerificationError as exc:
             return Status.DOWN, f"certificate not trusted: {exc.verify_message}"
         except (ssl.SSLError, OSError) as exc:

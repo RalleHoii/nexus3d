@@ -9,12 +9,7 @@ from typing import Any
 import httpx2
 import pytest
 
-from nexus3d.connectors.docker import (
-    DockerConnector,
-    container_status,
-    demultiplex,
-    parse_log_lines,
-)
+from nexus3d.connectors.docker import DockerConnector, container_status, parse_log_lines
 from nexus3d.domain import RelationType, ResourceType, Status
 from nexus3d.domain.clock import FixedClock
 
@@ -157,5 +152,30 @@ def test_container_status(state: str, text: str, status: Status) -> None:
 def test_raw_stream_from_a_tty_container() -> None:
     raw = b"2026-01-15T11:00:00Z hello from a tty\n"
 
-    assert demultiplex(raw) == [(1, raw)]
     assert [e.message for e in parse_log_lines(raw, 10)] == ["hello from a tty"]
+
+
+def test_a_large_log_response_keeps_the_newest_lines() -> None:
+    body = b"".join(
+        _frame(
+            1, f"2026-01-15T11:{i // 60:02d}:{i % 60:02d}.000000000Z line {i} " + "x" * 2500 + "\n"
+        )
+        for i in range(500)
+    )
+    assert len(body) > 1024 * 1024
+
+    entries = parse_log_lines(body, 50)
+
+    assert len(entries) == 50
+    assert entries[-1].message.startswith("line 499 ")
+
+
+def test_logs_of_a_recreated_container_are_found_again() -> None:
+    fake = FakeDocker()
+    connector = _connector(fake)
+    _run(connector.sync_resources())
+    connector._ids["container:shop-api"] = "c" * 64  # stale id from an earlier list
+
+    entries = _run(connector.query_logs("container:shop-api", NOW.replace(hour=11), 10))
+
+    assert len(entries) == 2

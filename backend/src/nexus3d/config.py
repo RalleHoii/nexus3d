@@ -16,14 +16,17 @@ Docker connector talks to a socket proxy without credentials (ADR 0013).
         zone: homeserver
 """
 
+import re
 from pathlib import Path
 from typing import Annotated, Literal, Self
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 NAME = r"^[a-z0-9][a-z0-9-]{0,62}$"
+# Query parameters that usually carry credentials; the file must not hold secrets.
+SECRET_PARAMETER = re.compile(r"(?i)(token|key|secret|pass|pwd|auth|sig|session|cred)")
 RESERVED_SOURCE_NAMES = frozenset({"demo"})
 
 
@@ -39,6 +42,8 @@ def _plain_url(url: str, schemes: tuple[str, ...]) -> str:
         raise ValueError("must not contain credentials")
     if parts.fragment:
         raise ValueError("must not contain a fragment")
+    if any(SECRET_PARAMETER.search(name) for name, _ in parse_qsl(parts.query)):
+        raise ValueError("must not contain credentials in its query")
     return url
 
 
@@ -82,9 +87,12 @@ class DockerSourceConfig(_Strict):
     @field_validator("url")
     @classmethod
     def _url(cls, url: str) -> str:
-        if url.startswith(("unix:", "/")) or "docker.sock" in url:
+        if url.startswith(("unix:", "/")):
             raise ValueError("use a filtering socket proxy, never the Docker socket itself")
-        return _plain_url(url, ("http",))
+        parts = urlsplit(_plain_url(url, ("http",)))
+        if parts.path not in ("", "/") or parts.query:
+            raise ValueError("must be the proxy's base URL, e.g. http://socket-proxy:2375")
+        return url
 
 
 SourceConfig = Annotated[ProbeSourceConfig | DockerSourceConfig, Field(discriminator="kind")]

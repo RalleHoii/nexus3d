@@ -11,4 +11,8 @@ backend/data
 **/*.db*
 .git
 .env
+.env.*
 **/.env
+**/.env.*
+backend/tests
+docs

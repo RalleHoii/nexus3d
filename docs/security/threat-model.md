@@ -41,7 +41,7 @@ browser ──(session cookie, CSRF)── Nexus3d API ──(GET only)── pr
 
 | # | Threat | Mitigation | Verified by |
 |---|---|---|---|
-| T1 | A diagnosis or connector modifies infrastructure | Connector interface has no writes; Docker only through the proxy with `POST=0`, and a client with a single `GET` method; probes send `GET` only | `test_docker_integration` (403 for writes through the proxy), `test_docker`/`test_probe` (only `GET` seen) |
+| T1 | A diagnosis or connector modifies infrastructure | Connector interface has no writes; the Docker client only sends `GET` to list, info, network and log endpoints; probes send `GET` only; the proxy refuses `POST`/`DELETE` (create, stop, kill, remove) | `test_docker_integration` (403 for those writes), `test_docker`/`test_probe` (only `GET` seen) |
 | T2 | Tool arguments reach other targets (SSRF, command injection) | Tools take only resource ids in the run's scope and bounded integers; registration refuses other argument types; URLs come only from the operator's file | `test_tools` |
 | T3 | Prompt injection makes the model run other tools or claim a cause | Model only proposes calls; registry enforces allowlist, scope, budget and audit; references instead of ids; at most 10 proposals per answer; the citation check removes causes without own evidence and uncited facts; healthy causes cannot be identified | `test_assist`, `test_evaluation` (injection scenarios) |
 | T4 | Secrets end up in evidence, the UI or model requests | Docker: no container inspect (no env), command lines and labels dropped; logs and tool results redacted (known secret formats) and truncated; provider errors reduced to codes; keys never logged or returned | `test_docker`, `test_tools` (redaction), `test_assist` (disclosure) |
@@ -63,8 +63,13 @@ browser ──(session cookie, CSRF)── Nexus3d API ──(GET only)── pr
   steps as text; they are labelled as unverified and nothing is executed.
 - Probes connect to whatever the declared URLs resolve to; DNS of the operator's
   resolver is trusted.
-- The socket proxy's `CONTAINERS=1` also allows reading container inspect data
-  (including environment variables) to anyone who can reach the proxy; it must
-  only be reachable from Nexus3d (internal network in the compose file).
+- **The socket proxy is not read-only for whoever can reach it.** With
+  `CONTAINERS=1, POST=0` it still passes `GET` requests for container inspect
+  (environment variables), `archive` and `export` (file contents) and the `attach`
+  websocket, which can send input to containers started with an open stdin, i.e.
+  command execution in such containers. Nexus3d never makes these requests, but an
+  attacker who takes over the Nexus3d container could. The compose file keeps the
+  proxy on an internal network; a proxy with an exact path allowlist would close
+  the gap (open decision for the maintainer).
 - No rate limiting in front of authenticated read endpoints; deploy behind a
   reverse proxy when exposed.

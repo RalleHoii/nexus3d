@@ -190,9 +190,13 @@ def test_the_built_console_is_served_next_to_the_api(
     with TestClient(create_app(settings, clock)) as client:
         page = client.get("/")
         api = client.get("/api/v1/health")
+        unknown = client.get("/api/v1/does-not-exist")
 
     assert page.status_code == 200 and "Nexus3d" in page.text
+    assert "script-src 'self'" in page.headers["content-security-policy"]
     assert api.json()["status"] == "ok"
+    assert unknown.status_code == 404
+    assert unknown.headers["content-type"] == "application/problem+json"
 
 
 def test_the_entry_points_exist() -> None:

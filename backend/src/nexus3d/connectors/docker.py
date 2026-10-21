@@ -13,6 +13,7 @@ Read-only in three independent ways:
 
 import re
 import struct
+from collections import deque
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any, ClassVar
@@ -33,7 +34,9 @@ from nexus3d.domain.clock import Clock
 API_VERSION = "v1.41"
 """Docker 20.10 and later; pinned so responses keep their shape."""
 TIMEOUT_SECONDS = 10.0
-MAX_LOG_BYTES = 1024 * 1024
+MAX_LINE_CHARS = 2000
+MAX_PENDING_BYTES = 256 * 1024
+"""Largest frame or line kept while parsing; longer ones are skipped."""
 KEPT_LABELS = ("com.docker.compose.project", "com.docker.compose.service")
 BUILTIN_NETWORKS = frozenset({"bridge", "host", "none"})
 HOST_ID = "host"
@@ -73,42 +76,68 @@ def container_status(summary: Mapping[str, Any]) -> Status:
     return Status.UNKNOWN  # created, or a state this version does not know
 
 
-def demultiplex(data: bytes) -> list[tuple[int, bytes]]:
-    """Split a Docker log stream into (stream, payload) frames. A container with a TTY
-    sends a raw stream instead, returned as a single stdout frame."""
-    frames: list[tuple[int, bytes]] = []
-    offset = 0
-    while offset + 8 <= len(data):
-        stream, size = data[offset], struct.unpack(">I", data[offset + 4 : offset + 8])[0]
-        if stream not in (0, 1, 2) or data[offset + 1 : offset + 4] != b"\0\0\0":
-            return [(1, data)]  # not multiplexed
-        frames.append((stream, data[offset + 8 : offset + 8 + size]))
-        offset += 8 + size
-    if offset < len(data) and not frames:
-        return [(1, data)]
-    return frames
+def _entry(stream: int, raw: str) -> LogEntry | None:
+    stamp, _, message = raw.partition(" ")
+    try:
+        # RFC 3339 with nanoseconds: cut to microseconds for fromisoformat.
+        at = datetime.fromisoformat(re.sub(r"(\.\d{6})\d+", r"\1", stamp))
+    except ValueError:
+        return None
+    level = next((lv for rx, lv in _LEVEL if rx.search(message)), None)
+    return LogEntry(
+        at=at.astimezone(UTC),
+        level=level or ("warning" if stream == 2 else "info"),
+        message=message[:MAX_LINE_CHARS],
+    )
+
+
+class LogStream:
+    """Incremental parser for a log response: multiplexed frames, or a raw stream from
+    a container with a TTY. Keeps only the newest ``limit`` lines and a bounded
+    buffer, so memory does not grow with the response."""
+
+    def __init__(self, limit: int) -> None:
+        self._entries: deque[LogEntry] = deque(maxlen=max(1, limit))
+        self._buffer = bytearray()
+        self._mode: str | None = None
+
+    def _line(self, stream: int, raw: bytes) -> None:
+        for text in raw.decode("utf-8", errors="replace").splitlines():
+            if entry := _entry(stream, text):
+                self._entries.append(entry)
+
+    def feed(self, chunk: bytes) -> None:
+        self._buffer += chunk
+        if self._mode is None and len(self._buffer) >= 8:
+            head = self._buffer[:8]
+            self._mode = "mux" if head[0] in (0, 1, 2) and head[1:4] == b"\0\0\0" else "raw"
+        if self._mode == "mux":
+            while len(self._buffer) >= 8:
+                size = struct.unpack(">I", self._buffer[4:8])[0]
+                if len(self._buffer) < 8 + size:
+                    break
+                stream = self._buffer[0]
+                payload = bytes(self._buffer[8 : 8 + size])
+                del self._buffer[: 8 + size]
+                self._line(stream, payload)
+        elif self._mode == "raw":
+            while (end := self._buffer.find(b"\n")) >= 0:
+                self._line(1, bytes(self._buffer[:end]))
+                del self._buffer[: end + 1]
+        if len(self._buffer) > MAX_PENDING_BYTES:
+            self._buffer.clear()  # an oversized frame or line: skip it
+
+    def entries(self) -> list[LogEntry]:
+        if self._mode == "raw" and self._buffer:
+            self._line(1, bytes(self._buffer))
+            self._buffer.clear()
+        return sorted(self._entries, key=lambda e: e.at)
 
 
 def parse_log_lines(data: bytes, limit: int) -> list[LogEntry]:
-    entries: list[LogEntry] = []
-    for stream, payload in demultiplex(data):
-        for raw in payload.decode("utf-8", errors="replace").splitlines():
-            stamp, _, message = raw.partition(" ")
-            try:
-                # RFC 3339 with nanoseconds: cut to microseconds for fromisoformat.
-                at = datetime.fromisoformat(re.sub(r"(\.\d{6})\d+", r"\1", stamp))
-            except ValueError:
-                continue
-            level = next((lv for rx, lv in _LEVEL if rx.search(message)), None)
-            entries.append(
-                LogEntry(
-                    at=at.astimezone(UTC),
-                    level=level or ("warning" if stream == 2 else "info"),
-                    message=message[:2000],
-                )
-            )
-    entries.sort(key=lambda e: e.at)
-    return entries[-limit:]
+    stream = LogStream(limit)
+    stream.feed(data)
+    return stream.entries()
 
 
 class DockerConnector(Connector):
@@ -135,7 +164,8 @@ class DockerConnector(Connector):
         """Resource external id -> current container id, from the last list."""
 
     async def _get(self, path: str, params: Mapping[str, str] | None = None) -> httpx2.Response:
-        """The only way this connector talks to Docker."""
+        """How this connector talks to Docker: GET only (logs use the streaming form of
+        the same GET)."""
         response = await self._client.get(f"{self._base}{path}", params=params)
         response.raise_for_status()
         return response
@@ -235,6 +265,11 @@ class DockerConnector(Connector):
     # --- Logs ---
 
     async def query_logs(self, external_id: str, since: datetime, limit: int) -> Sequence[LogEntry]:
+        return await self._logs(external_id, since, limit)
+
+    async def _logs(
+        self, external_id: str, since: datetime, limit: int, *, retried: bool = False
+    ) -> list[LogEntry]:
         if external_id not in self._ids:
             await self._containers()
         cid = self._ids.get(external_id)
@@ -247,8 +282,17 @@ class DockerConnector(Connector):
             "since": str(int(since.timestamp())),
             "tail": str(max(1, min(limit, 500))),
         }
-        response = await self._get(f"/containers/{cid}/logs", params)
-        return parse_log_lines(response.content[-MAX_LOG_BYTES:], limit)
+        url = f"{self._base}/containers/{cid}/logs"
+        async with self._client.stream("GET", url, params=params) as response:
+            if response.status_code == 404 and not retried:
+                # Recreated under the same name since the last list: look it up again.
+                self._ids.pop(external_id, None)
+                return await self._logs(external_id, since, limit, retried=True)
+            response.raise_for_status()
+            stream = LogStream(limit)
+            async for chunk in response.aiter_bytes():
+                stream.feed(chunk)
+            return stream.entries()
 
     async def close(self) -> None:
         await self._client.aclose()

@@ -257,6 +257,12 @@ sources:
         ("sources: [{name: d, kind: docker, url: 'unix:///var/run/docker.sock'}]", "proxy"),
         ("sources: [{name: d, kind: docker, url: 'http://x.example', token: abc}]", "extra"),
         (
+            "sources: [{name: x, kind: probe, endpoints: "
+            "[{name: a, url: 'https://x.example/h?api_key=abc'}]}]",
+            "credentials",
+        ),
+        ("sources: [{name: d, kind: docker, url: 'http://proxy.example:2375/x?y=1'}]", "base URL"),
+        (
             "sources: [{name: Bad Name, kind: probe, endpoints: [{name: a, url: 'http://x.example'}]}]",
             "pattern",
         ),
@@ -265,3 +271,49 @@ sources:
 def test_invalid_configuration_is_refused(tmp_path: Path, text: str, error: str) -> None:
     with pytest.raises(ValidationError, match=error):
         load_config(_config(tmp_path, text))
+
+
+def test_a_trickling_server_cannot_hold_a_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("nexus3d.connectors.probe.TIMEOUT_SECONDS", 0.5)
+
+    async def scenario() -> tuple[Status, str, float]:
+        async def trickle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+            for byte in b"HTTP/1.1 200 OK\r\nX-Slow: " + b"a" * 100:
+                writer.write(bytes([byte]))
+                await writer.drain()
+                await asyncio.sleep(0.1)
+
+        server = await asyncio.start_server(trickle, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        connector = ProbeConnector(
+            [ProbeEndpoint("slow", f"http://127.0.0.1:{port}/")], SystemClock()
+        )
+        started = asyncio.get_running_loop().time()
+        [result] = await connector.get_status()
+        elapsed = asyncio.get_running_loop().time() - started
+        await connector.close()
+        server.close()
+        return result.status, result.detail or "", elapsed
+
+    status, detail, elapsed = asyncio.run(scenario())
+
+    assert status is Status.DOWN
+    assert "within" in detail
+    assert elapsed < 2
+
+
+def test_connector_errors_are_classified() -> None:
+    import httpx2
+
+    from nexus3d.domain import SyncErrorCode
+    from nexus3d.sources import classify_error
+
+    request = httpx2.Request("GET", "http://proxy.example/v1.41/info")
+
+    def status(code: int) -> httpx2.HTTPStatusError:
+        return httpx2.HTTPStatusError("x", request=request, response=httpx2.Response(code))
+
+    assert classify_error(httpx2.ConnectError("refused")) is SyncErrorCode.UNREACHABLE
+    assert classify_error(httpx2.ReadTimeout("slow")) is SyncErrorCode.TIMEOUT
+    assert classify_error(status(403)) is SyncErrorCode.AUTH
+    assert classify_error(status(502)) is SyncErrorCode.UNREACHABLE

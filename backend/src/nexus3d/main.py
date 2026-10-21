@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from typing import ClassVar
 
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -108,6 +108,11 @@ def create_app(
     app.include_router(v1.router)
     app.add_middleware(SecurityHeaders)
     if settings.web_dir is not None:
+
+        @app.api_route("/api/{rest:path}", include_in_schema=False)
+        def unknown_api_path(rest: str) -> None:
+            raise HTTPException(404, "Not found")  # problem+json, not the console's 404
+
         # After the API routes: everything else is the single-page console.
         app.mount("/", StaticFiles(directory=settings.web_dir, html=True), name="web")
     return app

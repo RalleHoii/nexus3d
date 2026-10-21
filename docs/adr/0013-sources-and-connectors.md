@@ -20,7 +20,13 @@ hosts. The connectors must stay read-only (ADR 0004) and must not need secrets.
   never from tool arguments.
 - **Docker connector.** Only through a filtering socket proxy
   (tecnativa/docker-socket-proxy, pinned, `POST=0`, sections `CONTAINERS`,
-  `NETWORKS`, `INFO`); a raw socket path is refused by the configuration. The
+  `NETWORKS`, `INFO`); a raw socket path is refused by the configuration. The proxy
+  filters by method and section only: `GET` within the container section still
+  reaches inspect (environment variables), archives (file contents) and the attach
+  websocket (input to containers with open stdin). It therefore protects against
+  writes through the regular API, not against anyone who can reach it; it must be
+  reachable from Nexus3d only. A proxy with an exact path allowlist would close this
+  gap (open decision). The
   client has one request method, `GET`, against API `v1.41` (Docker 20.10+). It
   reads the container list, networks, system info and container logs; it never
   calls container inspect, so environment variables are never read. Command lines
@@ -40,5 +46,6 @@ hosts. The connectors must stay read-only (ADR 0004) and must not need secrets.
   quickstart and compose file show how.
 - Topologies from different sources are separate islands until cross-source
   relations exist.
-- CI proves with a real daemon that writes through the proxy fail and that secrets
-  in container environments are not seen.
+- CI proves with a real daemon that create, stop, kill and delete through the proxy
+  fail and that the connector does not see secrets in container environments; it
+  does not prove the proxy is read-only (it is not, see above).

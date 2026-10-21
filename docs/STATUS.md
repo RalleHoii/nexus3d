@@ -133,6 +133,19 @@ _Last updated: 2026-10-20_
   right after the first account is created. CI jobs `docker` and `compose` check both.
 - Quickstart (`docs/quickstart.md`), threat model (`docs/security/threat-model.md`),
   release checklist (`docs/release/checklist.md`).
+- Independent review by a subagent. Fixed: logs over 1 MiB were lost (now parsed as a
+  stream, newest lines kept, bounded memory); probes had no limit per whole check and a
+  large probe source could time out its sync without partial results; Docker errors were
+  classified as internal; copying `.env.example` made the container unreachable;
+  credential-like query parameters were accepted in probe URLs; stale container ids after
+  re-creation; unknown API paths returned the console's 404; tests not in the image.
+- **Open decision (security boundary):** the socket proxy filters by method and section
+  only. `GET` still reaches container inspect, archive/export and the attach websocket
+  (input to containers with an open stdin). Nexus3d never uses these, and the docs now say
+  so plainly, but whoever takes over the Nexus3d container could. Proposal: replace it with
+  a proxy that allows exactly the five paths Nexus3d uses.
+- Tests: 236 backend (3 skipped: Docker integration outside CI, real-model recordings),
+  42 frontend, 15 end-to-end; Docker integration and compose smoke run locally.
 
 ## Open (maintainer)
 
@@ -140,6 +153,10 @@ _Last updated: 2026-10-20_
   when approved. Delete the stale `claude/sharp-fermat-pndwxy` branch.
 - Measure `/?perf=300` on a real GPU (ADR 0008).
 - Live evaluation of the AI assistant with your key (`make eval-llm`, costs money).
+- GitHub Actions has not started any job since the repository became private (every job
+  ends after 0 ms without steps or logs). Probably the Actions minutes or spending limit
+  for private repositories; check Settings → Billing → Actions.
+- Decide on the stricter Docker proxy (see M6).
 - Before v0.1: contact address in `CODE_OF_CONDUCT.md`, enable private vulnerability
   reporting, approve the release (tag; image publishing to be decided).
 

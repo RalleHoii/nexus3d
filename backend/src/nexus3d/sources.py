@@ -8,6 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 
+import httpx2
 from sqlalchemy import select
 
 from nexus3d.config import ProbeSourceConfig, SourceConfig, load_config
@@ -83,6 +84,12 @@ def _connector(source: SourceConfig, clock: Clock, ttl: int) -> Connector:
 
 def classify_error(exc: BaseException) -> SyncErrorCode:
     match exc:
+        case httpx2.HTTPStatusError() if exc.response.status_code in (401, 403):
+            return SyncErrorCode.AUTH
+        case httpx2.TimeoutException():
+            return SyncErrorCode.TIMEOUT
+        case httpx2.NetworkError() | httpx2.HTTPStatusError():
+            return SyncErrorCode.UNREACHABLE
         case TimeoutError():
             return SyncErrorCode.TIMEOUT
         case PermissionError():
