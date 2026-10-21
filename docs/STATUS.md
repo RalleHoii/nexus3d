@@ -180,6 +180,9 @@ _Last updated: 2026-10-21_
 
 ## Open (maintainer)
 
+- Approve the phase 1 plan (`docs/phase-1/01-plan-agent-und-stadt.md`): agent for remote
+  servers (M7) and city view (M8); four decisions listed in its section 5.
+
 - Measure `/?perf=300` on a real GPU (ADR 0008).
 - Live evaluation of the AI assistant with your key (`make eval-llm`, costs money).
 - GitHub Actions is paused (manual trigger only) until the monthly minutes reset;
