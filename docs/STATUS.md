@@ -141,16 +141,13 @@ _Last updated: 2026-10-20_
   re-creation; unknown API paths returned the console's 404; tests not in the image.
 - Docker proxy with an exact allowlist (ADR 0014, approved): only `GET` on the five paths
   Nexus3d uses; inspect, archive/export, attach and writes get 403 (integration test).
-- Coolify deployment files (`deploy/coolify/`) and guide (`docs/coolify.md`): generated
-  setup token, HTTPS via Coolify's proxy, trusted forwarded headers so sign-in throttling
-  sees client addresses (`NEXUS3D_FORWARDED_ALLOW_IPS`). Simulated locally, not yet run on
-  Coolify.
+- `NEXUS3D_FORWARDED_ALLOW_IPS`: behind a reverse proxy, trust its forwarded headers so
+  sign-in throttling and the audit log see client addresses.
 - Release decision: tag `v0.1.0` when the repository goes public; no published image for
   v0.1 (built from the repository).
 - Independent review of the allowlist (live bypass attempts against the proxy) found and
   fixed: `follow=yes`, `follow=%31`, `fol%6Cow=1` opened endless log streams (now the exact
-  queries are allowlisted too); the Coolify compose paths resolved outside the repository
-  on Coolify (now relative to the repository root); the proxy kept its capabilities (now
+  queries are allowlisted too); the proxy kept its capabilities (now
   `cap_drop: ALL`, `no-new-privileges`, covered by the integration test). Path tricks,
   method tricks, request smuggling and absolute-form URIs did not get through.
 - Tests: 236 backend (3 skipped: Docker integration outside CI, real-model recordings),
@@ -163,7 +160,6 @@ _Last updated: 2026-10-20_
 - GitHub Actions is paused (manual trigger only) until the monthly minutes reset;
   meanwhile all checks run locally before each push. Restore the triggers in
   `.github/workflows/ci.yml` to resume.
-- Try the Coolify deployment (`docs/coolify.md`).
 - Before v0.1: contact address in `CODE_OF_CONDUCT.md`; make the repository public when
   ready (then the tag `v0.1.0`).
 

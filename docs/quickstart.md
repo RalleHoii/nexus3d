@@ -59,8 +59,6 @@ write are refused. Nexus3d never gets the Docker socket itself (access to it equ
 root on the host) and never reads environment variables. A Docker host elsewhere
 needs its own proxy with the same allowlist, reachable only from Nexus3d.
 
-Running on Coolify: see [coolify.md](coolify.md).
-
 ## 4. Turn off the demo, configure the AI assistant
 
 In `.env` next to `docker-compose.yml` (see `.env.example`):

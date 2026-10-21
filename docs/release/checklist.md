@@ -5,7 +5,7 @@ maintainer's explicit approval.
 
 Decided for v0.1 (2026-10-21): the tag `v0.1.0` is made when the repository goes
 public. No container image is published for v0.1; users build it from the repository
-(`docker compose up --build`, Coolify). Publishing an image (ghcr.io) is decided with
+(`docker compose up --build`). Publishing an image (ghcr.io) is decided with
 the next release.
 
 ## Before tagging
