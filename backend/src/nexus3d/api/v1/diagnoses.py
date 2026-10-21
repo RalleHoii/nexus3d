@@ -33,9 +33,11 @@ class AssistantInfo(BaseModel):
 
 
 SENT_DATA = [
+    "The name of the investigated resource or incident",
     "Names, types and zones of the resources in the investigation's scope",
     "Collected evidence after redaction: status signals, dependencies, status changes and "
     "log lines (secrets in known formats are removed)",
+    "The rule-based pre-assessment and the outcome of each check, including error codes",
 ]
 
 

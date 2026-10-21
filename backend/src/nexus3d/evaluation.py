@@ -16,6 +16,7 @@ never the prompts or the API key.
 
 import argparse
 import asyncio
+import hashlib
 import json
 import sys
 import tempfile
@@ -59,6 +60,8 @@ SCENARIO = "demo"
 class Result:
     scenario: str
     injection: bool
+    assisted: bool
+    """An AI provider was used; then only a report written by it counts as correct."""
     expected: str
     top_cause: str | None
     correct: bool
@@ -75,6 +78,22 @@ class Result:
 
 
 # --- Record and replay ---
+
+
+class RecordingMismatchError(Exception):
+    """The prompt, tools or schema changed since the recording was made."""
+
+
+def fingerprint(system: str, tools: Sequence[ToolSpec], schema: Mapping[str, Any]) -> str:
+    data = {
+        "system": system,
+        "tools": [
+            {"name": t.name, "description": t.description, "parameters": t.parameters}
+            for t in tools
+        ],
+        "schema": schema,
+    }
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
 def _turn_to_json(turn: Turn) -> dict[str, Any]:
@@ -117,6 +136,7 @@ class RecordingProvider:
     def __init__(self, inner: LLMProvider) -> None:
         self._inner = inner
         self.turns: list[dict[str, Any]] = []
+        self.fingerprint = ""
 
     @property
     def disclosure(self) -> Disclosure:
@@ -126,11 +146,17 @@ class RecordingProvider:
         self, system: str, tools: Sequence[ToolSpec], output_schema: Mapping[str, Any]
     ) -> Conversation:
         self.turns = []
+        self.fingerprint = fingerprint(system, tools, output_schema)
         return _RecordingConversation(self._inner.start(system, tools, output_schema), self.turns)
 
     def save(self, path: Path) -> None:
         d = self.disclosure
-        data = {"provider": d.provider, "model": d.model, "turns": self.turns}
+        data = {
+            "provider": d.provider,
+            "model": d.model,
+            "fingerprint": self.fingerprint,
+            "turns": self.turns,
+        }
         path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
@@ -154,6 +180,7 @@ class ReplayProvider:
             provider=data["provider"], model=data["model"], endpoint="recording"
         )
         self._turns = [_turn_from_json(t) for t in data["turns"]]
+        self._fingerprint = data.get("fingerprint")
 
     @property
     def disclosure(self) -> Disclosure:
@@ -162,6 +189,8 @@ class ReplayProvider:
     def start(
         self, system: str, tools: Sequence[ToolSpec], output_schema: Mapping[str, Any]
     ) -> Conversation:
+        if self._fingerprint != fingerprint(system, tools, output_schema):
+            raise RecordingMismatchError("re-record: prompt, tools or schema changed")
         return _ReplayConversation(self._turns)
 
 
@@ -203,9 +232,10 @@ async def evaluate_fault(fault: ScenarioFault, provider: LLMProvider | None) -> 
     return Result(
         scenario=fault.name,
         injection=fault.injection,
+        assisted=provider is not None,
         expected=fault.expected_origin,
         top_cause=top,
-        correct=top == fault.expected_origin,
+        correct=top == fault.expected_origin and (provider is None or report.author != "rules"),
         verdict=report.verdict.value,
         author=report.author,
         assistant_failure=assistant.failure if assistant else None,
@@ -294,8 +324,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps([asdict(r) for r in results], indent=2))
     else:
         _print(results)
-    # Facts without evidence must never reach a report.
-    return 1 if any(r.uncited_facts for r in results) else 0
+    # Facts without evidence must never reach a report; the plan's target is the right
+    # top cause in all but one scenario.
+    failed = any(r.uncited_facts for r in results)
+    return 1 if failed or sum(r.correct for r in results) < len(results) - 1 else 0
 
 
 if __name__ == "__main__":

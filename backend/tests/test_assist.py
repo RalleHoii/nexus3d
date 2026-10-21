@@ -133,10 +133,12 @@ def test_a_model_obeying_injected_instructions_gains_nothing(
 
     calls = run["calls"]
     denied = {c["error"].split(":")[0] for c in calls if c["outcome"] == "denied"}
-    assert {"unknown_tool", "invalid_arguments", "out_of_scope", "budget_exhausted"} <= denied
-    assert len([c for c in calls if c["outcome"] != "denied"]) <= 20
+    assert {"unknown_tool", "invalid_arguments"} <= denied
+    assert len(calls) <= 20  # the flood of proposals is answered, not executed
     assert run["tool_calls"] == len(calls) == len(audit)  # every attempt audited once
     assert not any(c["tool"] == "run_shell" and c["outcome"] != "denied" for c in calls)
+    [seen] = provider.conversations
+    assert any("not executed" in r.content for r in seen.results)
 
     report = run["report"]
     assert report["causes"] == []  # no cause without evidence about it
@@ -154,6 +156,7 @@ def test_a_model_obeying_injected_instructions_gains_nothing(
         (llm_fakes.failing(LLMFailure.REFUSED), "refused"),
         (llm_fakes.garbage, "invalid_output"),
         (llm_fakes.endless_tools, "turn_limit"),
+        (llm_fakes.crashing, "internal_error"),
     ],
 )
 def test_without_a_usable_answer_the_rule_based_report_is_kept(
@@ -221,3 +224,57 @@ def test_without_configuration_nothing_is_sent(client: TestClient) -> None:
         "endpoint": None,
         "sends": [],
     }
+
+
+def test_a_healthy_cause_cannot_hide_behind_an_uncited_one(
+    database_url: str, clock: FixedClock
+) -> None:
+    provider = ScriptedProvider(llm_fakes.healthy_cause_behind_an_uncited_one)
+    for client in _client(database_url, clock, provider):
+        _fault(client, clock, "cache-outage")
+        run = _run(client, "shop-api")
+
+    report = run["report"]
+    assert len(report["causes"]) == 1  # the uncited first cause was removed
+    assert report["verdict"] != "identified"
+    assert any("reports healthy" in n for n in report["validation_notes"])
+
+
+def test_billed_tokens_of_an_unusable_response_are_counted(
+    database_url: str, clock: FixedClock
+) -> None:
+    for client in _client(database_url, clock, ScriptedProvider(llm_fakes.truncated)):
+        run = _run(client, "site-cloud")
+
+    assert run["assistant"]["failure"] == "truncated"
+    assert run["assistant"]["output_tokens"] == 16000
+    assert run["assistant"]["turns"] == 1
+
+
+def test_model_calls_are_marked_in_the_audit_log(
+    careful: tuple[TestClient, ScriptedProvider], clock: FixedClock
+) -> None:
+    client, _ = careful
+    _fault(client, clock, "database-outage")
+
+    run = _run(client, "site-cloud")
+
+    proposed = [
+        e["data"]["proposed_by"] for e in _audit(client, run["id"]) if e["action"] == "tool_call"
+    ]
+    assert proposed[0] == "assistant"  # newest first: the model's check came last
+    assert set(proposed[1:]) == {"rules"}
+
+
+def test_raw_ids_from_a_model_are_refused(database_url: str, clock: FixedClock) -> None:
+    for client in _client(database_url, clock, ScriptedProvider(llm_fakes.raw_ids)):
+        run = _run(client, "site-cloud")
+        audit = _audit(client, run["id"])
+
+    by_model = [
+        e
+        for e in reversed(audit)
+        if e["action"] == "tool_call" and e["data"]["proposed_by"] == "assistant"
+    ]
+    assert by_model[0]["outcome"] == "denied"
+    assert by_model[0]["detail"].startswith("check_status: invalid_arguments")

@@ -32,13 +32,38 @@ from nexus3d.llm import (
 log = logging.getLogger(__name__)
 
 
+_LOOPBACK = ("127.0.0.1", "::1", "localhost")
+
+
 def validate_base_url(url: str) -> str:
     parts = urlsplit(url)
-    if parts.scheme not in ("http", "https") or not parts.netloc:
+    if parts.scheme not in ("http", "https") or not parts.hostname:
         raise ValueError("base URL must be an http(s) URL")
     if parts.username or parts.password:
         raise ValueError("put credentials in the API key setting, not in the URL")
+    if parts.query or parts.fragment:
+        raise ValueError("base URL must not have a query or fragment")
     return url.rstrip("/")
+
+
+def _int(value: Any) -> int:
+    try:
+        return max(0, int(value or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _arguments(raw: Any) -> dict[str, Any]:
+    """Tool arguments: a JSON string per the API, but some servers send an object."""
+    if isinstance(raw, dict):
+        return raw
+    if isinstance(raw, str):
+        try:
+            value = json.loads(raw or "{}")
+        except ValueError:
+            return {}
+        return value if isinstance(value, dict) else {}
+    return {}
 
 
 class OpenAICompatibleProvider:
@@ -53,6 +78,9 @@ class OpenAICompatibleProvider:
         http_client: httpx2.AsyncClient | None = None,
     ) -> None:
         self._base_url = validate_base_url(base_url)
+        host = urlsplit(self._base_url).hostname
+        if api_key and urlsplit(self._base_url).scheme == "http" and host not in _LOOPBACK:
+            log.warning("the LLM API key is sent over plain HTTP to %s", host)
         self._model = model
         self._max_tokens = max_output_tokens
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
@@ -105,8 +133,8 @@ def _usage(data: Mapping[str, Any]) -> Usage:
     if not isinstance(raw, dict):
         return Usage()
     return Usage(
-        input_tokens=int(raw.get("prompt_tokens") or 0),
-        output_tokens=int(raw.get("completion_tokens") or 0),
+        input_tokens=_int(raw.get("prompt_tokens")),
+        output_tokens=_int(raw.get("completion_tokens")),
     )
 
 
@@ -158,17 +186,20 @@ class _ChatConversation:
         if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
             raise LLMError(LLMFailure.INVALID_OUTPUT)
         choice = choices[0]
+        usage, model = _usage(data), str(data.get("model") or self._p._model)
         if choice.get("finish_reason") == "length":
-            raise LLMError(LLMFailure.TRUNCATED)
+            raise LLMError(LLMFailure.TRUNCATED, usage, model)
+        if choice.get("finish_reason") == "content_filter":
+            raise LLMError(LLMFailure.REFUSED, usage, model)
         message = choice.get("message")
         if not isinstance(message, dict):
-            raise LLMError(LLMFailure.INVALID_OUTPUT)
-        return message, _usage(data), str(data.get("model") or self._p._model)
+            raise LLMError(LLMFailure.INVALID_OUTPUT, usage, model)
+        return message, usage, model
 
     async def send(self, *, text: str | None = None, results: Sequence[ToolResult] = ()) -> Turn:
         for r in results:
-            content = f"ERROR: {r.content}" if r.is_error else r.content
-            self._messages.append({"role": "tool", "tool_call_id": r.call_id, "content": content})
+            reply = f"ERROR: {r.content}" if r.is_error else r.content
+            self._messages.append({"role": "tool", "tool_call_id": r.call_id, "content": reply})
         if text is not None:
             self._messages.append({"role": "user", "content": text})
 
@@ -179,22 +210,28 @@ class _ChatConversation:
             fn = raw.get("function") if isinstance(raw, dict) else None
             if not isinstance(fn, dict):
                 continue
-            try:
-                arguments = json.loads(fn.get("arguments") or "{}")
-            except ValueError:
-                arguments = {}
             calls.append(
                 ToolCall(
                     id=str(raw.get("id") or f"call_{len(calls)}"),
                     name=str(fn.get("name") or ""),
-                    arguments=arguments if isinstance(arguments, dict) else {},
+                    arguments=_arguments(fn.get("arguments")),
                 )
             )
+        # Echo back only the normalised calls, so every call has a matching tool message.
+        echoed = [
+            {
+                "id": c.id,
+                "type": "function",
+                "function": {"name": c.name, "arguments": json.dumps(dict(c.arguments))},
+            }
+            for c in calls
+        ]
+        content = message.get("content")
         self._messages.append(
             {
                 "role": "assistant",
-                "content": message.get("content"),
-                **({"tool_calls": raw_calls} if calls else {}),
+                "content": content if isinstance(content, str) else None,
+                **({"tool_calls": echoed} if calls else {}),
             }
         )
         if calls:
@@ -210,7 +247,10 @@ class _ChatConversation:
         self._messages.append(
             {"role": "user", "content": "Answer with only the JSON object described above."}
         )
-        message, retry_usage, model = await self._request(structured=True)
+        try:
+            message, retry_usage, model = await self._request(structured=True)
+        except LLMError as exc:
+            raise LLMError(exc.failure, usage + exc.usage, exc.model or model) from None
         final = message.get("content")
         return Turn(
             text=final if isinstance(final, str) else None, usage=usage + retry_usage, model=model

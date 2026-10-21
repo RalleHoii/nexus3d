@@ -27,9 +27,12 @@ class LLMFailure(StrEnum):
 
 
 class LLMError(Exception):
-    def __init__(self, failure: LLMFailure) -> None:
+    def __init__(self, failure: LLMFailure, usage: "Usage | None" = None, model: str = "") -> None:
         super().__init__(failure.value)
         self.failure = failure
+        self.usage = usage or Usage()
+        """Tokens billed for the failed response, if any."""
+        self.model = model
 
 
 @dataclass(frozen=True, slots=True)

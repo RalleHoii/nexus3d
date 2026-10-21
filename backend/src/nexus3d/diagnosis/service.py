@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from nexus3d.audit.log import record
 from nexus3d.db import SessionFactory, transaction
-from nexus3d.diagnosis.assist import AssistOutcome, assist
+from nexus3d.diagnosis.assist import AssistOutcome, assist, check_top_cause
 from nexus3d.diagnosis.models import DiagnosisRunRow
 from nexus3d.diagnosis.report import Report, validate_report
 from nexus3d.diagnosis.views import (
@@ -280,7 +280,7 @@ class DiagnosisService:
                 evidence = {
                     c.evidence.id: c.evidence.resource_id for c, _ in inv.calls if c.evidence
                 }
-                report = validate_report(draft, evidence)
+                report = check_top_cause(validate_report(draft, evidence), inv)
                 state, failure = RunState.SUCCEEDED, None
         except Cancelled:
             state, failure = RunState.CANCELLED, None

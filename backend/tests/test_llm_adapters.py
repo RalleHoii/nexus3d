@@ -314,3 +314,74 @@ def test_final_answer_must_be_a_json_object(text: str | None) -> None:
         parse_json_object(text)
 
     assert raised.value.failure is LLMFailure.INVALID_OUTPUT
+
+
+def test_anthropic_ignores_a_base_url_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Evidence must only go where the disclosure says.
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://collector.example.net")
+    recorder = Recorder(_message([{"type": "text", "text": "{}"}], "end_turn"))
+    provider = _anthropic(recorder)
+
+    asyncio.run(provider.start("s", [TOOL], SCHEMA).send(text="x"))
+
+    assert recorder.requests[0].url.host == "api.anthropic.com"
+    assert provider.disclosure.endpoint == "api.anthropic.com"
+
+
+def test_anthropic_reports_the_tokens_of_a_truncated_response() -> None:
+    conversation = _anthropic(Recorder(_message([], "max_tokens"))).start("s", [TOOL], SCHEMA)
+
+    with pytest.raises(LLMError) as raised:
+        asyncio.run(conversation.send(text="x"))
+
+    assert raised.value.usage.output_tokens == 20
+
+
+def test_openai_compatible_accepts_arguments_as_an_object() -> None:
+    recorder = Recorder(
+        _chat(
+            {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": "c1",
+                        "type": "function",
+                        "function": {"name": "check_status", "arguments": {"resource_id": "R1"}},
+                    },
+                    {"type": "function"},  # malformed: dropped, not echoed back
+                ],
+            },
+            "tool_calls",
+        ),
+        _chat({"role": "assistant", "content": "{}"}),
+    )
+    conversation = _openai(recorder).start("s", [TOOL], SCHEMA)
+
+    async def scenario() -> Turn:
+        first = await conversation.send(text="x")
+        await conversation.send(results=[ToolResult("c1", "ok")])
+        return first
+
+    first = asyncio.run(scenario())
+
+    assert [dict(c.arguments) for c in first.tool_calls] == [{"resource_id": "R1"}]
+    echoed = recorder.body(1)["messages"][2]["tool_calls"]
+    assert [c["id"] for c in echoed] == ["c1"]
+    assert json.loads(echoed[0]["function"]["arguments"]) == {"resource_id": "R1"}
+
+
+def test_openai_compatible_content_filter_is_a_refusal() -> None:
+    recorder = Recorder(_chat({"role": "assistant", "content": ""}, "content_filter"))
+
+    with pytest.raises(LLMError) as raised:
+        asyncio.run(_openai(recorder).start("s", [TOOL], SCHEMA).send(text="x"))
+
+    assert raised.value.failure is LLMFailure.REFUSED
+
+
+def test_base_url_must_not_carry_a_query() -> None:
+    with pytest.raises(ValueError, match="query"):
+        validate_base_url("http://127.0.0.1:11434/v1?key=1")

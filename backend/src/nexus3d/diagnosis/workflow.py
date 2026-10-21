@@ -115,12 +115,16 @@ class Investigation:
         return result.evidence
 
     async def call_raw(
-        self, tool: str, arguments: dict[str, Any], resource_id: uuid.UUID | None
+        self,
+        tool: str,
+        arguments: dict[str, Any],
+        resource_id: uuid.UUID | None,
+        proposed_by: str = "rules",
     ) -> ToolCallResult:
         """A call as proposed (e.g. by a model); the registry validates everything."""
         if self.cancelled():
             raise Cancelled
-        result = await self.registry.call(self.scope, tool, arguments)
+        result = await self.registry.call(self.scope, tool, arguments, proposed_by)
         self.calls.append((result, resource_id))
         return result
 

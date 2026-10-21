@@ -28,15 +28,19 @@ manipulated. Self-hosters must decide whether their data leaves the host.
 
 - It proposes tool calls; it never executes anything. Every call goes through
   `ToolRegistry.call` like a rule-based one: allowlist, typed arguments, scope,
-  budget, redaction, evidence, one audit entry.
+  budget, redaction, evidence, one audit entry, marked `proposed_by: assistant`.
+  At most 10 proposals per response are attempted; the rest, and everything
+  beyond the budget, are answered as not executed without a call.
 - Resources and evidence appear as short references (`R3`, `E7`), not ids. Tool
   schemas only accept the references of the run's scope; unknown references
   reach the registry as invalid and are refused.
 - Its report must be JSON matching a fixed schema (structured output where the
   provider supports it). The server maps references back, then runs the citation
   check on it (ADR 0011), tightened for every report: a cause must cite evidence
-  about that resource, or it is removed. In a model's report, a top cause whose
-  own latest status is healthy cannot be `identified`.
+  about that resource, or it is removed. After that, in a model's report, a top
+  cause whose own latest status is healthy cannot be `identified`.
+- An unexpected error in the AI stage (a bug, an odd provider response) is
+  logged and treated like any other failure: the rule-based report stays.
 - Evidence is sent as JSON data, labelled untrusted; the system prompt tells the
   model never to follow instructions in it. That instruction is not the
   protection: the protection is that a manipulated model can only make refused
@@ -45,14 +49,17 @@ manipulated. Self-hosters must decide whether their data leaves the host.
 
 ### Providers
 
-- `anthropic`: official SDK; default model `claude-opus-5-5`, effort `high`;
+- `anthropic`: official SDK with the base URL fixed to `api.anthropic.com` (the
+  SDK would otherwise follow `ANTHROPIC_BASE_URL`); default model
+  `claude-opus-5-5`, effort `high`;
   strict tool schemas, structured output, prompt caching; server-side refusal
   fallback (`fallbacks: "default"`) for models that support it, configurable.
 - `openai-compatible`: plain HTTP `/chat/completions` with function tools, for
   Ollama, LM Studio, vLLM and similar. The final JSON is requested in the
   prompt; if it does not parse, one retry with `response_format`.
 - Provider errors are reduced to coarse codes before they are stored or shown;
-  API keys are never logged or returned.
+  API keys are never logged or returned. Tokens of unusable responses (refused,
+  truncated) are still counted.
 
 ### Transparency
 
@@ -66,7 +73,9 @@ manipulated. Self-hosters must decide whether their data leaves the host.
 - Seven golden fault scenarios with ground truth, two of them with prompt
   injection in logs. `make eval-llm` runs them against the configured provider
   (costs money); `--record` saves the model's turns, which CI replays without
-  network access.
+  network access. A recording carries a fingerprint of the prompt, tools and
+  schema and is refused when they changed. Only a report the model wrote counts
+  as correct; the command fails below the target (all but one scenario).
 - Scripted test models check the enforcement (a careful one, one that obeys
   injected instructions, broken and slow ones). They test Nexus3d, not a model.
 

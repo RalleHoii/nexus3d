@@ -97,7 +97,7 @@ _Last updated: 2026-10-20_
   fixed (fixtures assembled at runtime, the historical findings ignored by fingerprint).
 - Tests: 152 backend, 39 frontend, 15 end-to-end.
 
-### M5 AI assistant (in progress: implemented, review pending)
+### M5 AI assistant (implemented; live evaluation pending)
 
 - Provider adapters (ADR 0005, ADR 0012): `none` (default), `anthropic` (official SDK,
   default model claude-opus-5-5) and `openai-compatible` (local models over plain HTTP).
@@ -109,6 +109,13 @@ _Last updated: 2026-10-20_
   their author; runs record turns, tokens and the answering model.
 - Golden scenarios: 7 faults with ground truth, 2 with prompt injection in logs.
   `make eval-llm` (live, costs money) with `--record`; CI replays recordings.
+- Independent review by a subagent, all findings addressed: a healthy cause could be
+  promoted by putting an uncited cause first (check moved after the citation check);
+  unexpected errors in the AI stage lost the rule-based report; the Anthropic SDK
+  followed `ANTHROPIC_BASE_URL` past the disclosure; tokens of unusable responses were
+  dropped; the evaluation credited the rules' answer to the model and replayed stale
+  recordings; model calls were not marked in the audit log; plus adapter robustness.
+- Tests: 204 backend (1 skipped: no recording of a real model yet), 42 frontend, 15 end-to-end.
 - Not done yet: live evaluation with a real model (needs the maintainer's key and
   approval; criterion: correct top cause in at least 5 of 6 scenarios), committed
   recordings of a real model.

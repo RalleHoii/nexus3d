@@ -13,6 +13,7 @@ Anything read from infrastructure is passed as JSON data and marked untrusted.
 
 import asyncio
 import json
+import logging
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -42,9 +43,13 @@ from nexus3d.llm import (
 )
 from nexus3d.tools.registry import Evidence, ToolCallResult
 
+log = logging.getLogger(__name__)
+
 MAX_TURNS = 8
 """Hard limit of model responses per run (ADR 0004 layer 5)."""
 MAX_SECONDS = 240.0
+MAX_CALLS_PER_TURN = 10
+"""Proposals per model response that are attempted; the rest are answered unexecuted."""
 
 SYSTEM_PROMPT = """\
 You are the investigation assistant of Nexus3d, a read-only operations console for \
@@ -312,18 +317,7 @@ def _to_report(
             )
         )
 
-    # A cause that its own latest status shows as healthy needs more than the model's word.
-    latest: dict[uuid.UUID, Evidence] = {}
-    for r, _ in inv.calls:
-        if r.evidence is not None and r.evidence.tool == "check_status":
-            latest[r.evidence.resource_id] = r.evidence
     verdict, confidence = draft.verdict, draft.confidence
-    if causes and (ev := latest.get(causes[0].resource_id)) and status_of(ev) is Status.HEALTHY:
-        notes.append(
-            f"{causes[0].resource_name} reports healthy; it cannot be the identified cause"
-        )
-        if verdict is Verdict.IDENTIFIED:
-            verdict, confidence = Verdict.PROBABLE, Confidence.LOW
 
     simulated = any(r.evidence and mentions_simulated(r.evidence.content) for r, _ in inv.calls)
     checks = [
@@ -402,23 +396,63 @@ async def assist(
                 if turns >= max_turns:
                     return outcome(None, "turn_limit")
                 results: list[ToolResult] = []
-                for call in turn.tool_calls:
+                for index, call in enumerate(turn.tool_calls):
+                    left = inv.scope.max_calls - inv.scope.calls
+                    if left <= 0 or index >= MAX_CALLS_PER_TURN:
+                        # Not attempted: answered here, so a flood of proposals costs
+                        # neither tool calls nor audit entries.
+                        reason = "budget_exhausted" if left <= 0 else "too_many_calls_in_one_turn"
+                        results.append(ToolResult(call.id, f"not executed: {reason}", True))
+                        continue
                     args = dict(call.arguments)
                     ref = args.get("resource_id")
                     rid = refs.resources.get(ref) if isinstance(ref, str) else None
-                    if rid is not None:
-                        args["resource_id"] = str(rid)
-                    result = await inv.call_raw(call.name, args, rid)
+                    if "resource_id" in args:
+                        # Only references of the scope list name resources; anything else
+                        # (a raw id, a path) reaches the registry as invalid.
+                        args["resource_id"] = str(rid) if rid else "not-a-scope-reference"
+                    result = await inv.call_raw(call.name, args, rid, proposed_by="assistant")
                     text, is_error = _result_text(result, refs)
                     results.append(ToolResult(call.id, text, is_error))
-                left = max(0, inv.scope.max_calls - inv.scope.calls)
                 note = None
-                if left == 0 or turns == max_turns - 1:
+                if inv.scope.calls >= inv.scope.max_calls or turns == max_turns - 1:
                     note = "No further tool calls are possible. Write the report now."
                 turn = await conversation.send(results=results, text=note)
+    except Cancelled:
+        return outcome(None, "cancelled")  # the caller ends the run as cancelled
     except LLMError as exc:
+        if exc.usage.input_tokens or exc.usage.output_tokens:
+            turns += 1  # a billed response that could not be used
+        usage, model = usage + exc.usage, exc.model or model
         return outcome(None, exc.failure.value)
     except ValidationError:
         return outcome(None, LLMFailure.INVALID_OUTPUT.value)
     except TimeoutError:
         return outcome(None, LLMFailure.TIMEOUT.value)
+    except Exception:
+        # A bug or an unexpected provider response must not cost the rule-based report.
+        log.exception("AI stage of diagnosis run %s failed", inv.scope.run_id)
+        return outcome(None, "internal_error")
+
+
+def check_top_cause(report: Report, inv: Investigation) -> Report:
+    """For a model's report, after the citation check: a top cause whose own latest
+    status is healthy needs more than the model's word to be ``identified``."""
+    if report.author == "rules" or not report.causes or report.verdict is not Verdict.IDENTIFIED:
+        return report
+    top = report.causes[0]
+    latest: Evidence | None = None
+    for r, _ in inv.calls:
+        ev = r.evidence
+        if ev is not None and ev.tool == "check_status" and ev.resource_id == top.resource_id:
+            latest = ev
+    if latest is None or status_of(latest) is not Status.HEALTHY:
+        return report
+    note = f"{top.resource_name} reports healthy; it cannot be the identified cause"
+    return report.model_copy(
+        update={
+            "verdict": Verdict.PROBABLE,
+            "confidence": Confidence.LOW,
+            "validation_notes": [*report.validation_notes, note],
+        }
+    )

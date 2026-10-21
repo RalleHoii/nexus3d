@@ -208,7 +208,14 @@ class ToolRegistry:
             for n, t in sorted(self._tools.items())
         ]
 
-    async def call(self, scope: RunScope, name: str, raw_args: Mapping[str, Any]) -> ToolCallResult:
+    async def call(
+        self,
+        scope: RunScope,
+        name: str,
+        raw_args: Mapping[str, Any],
+        proposed_by: str = "rules",
+    ) -> ToolCallResult:
+        """``proposed_by`` (``rules`` or ``assistant``) is recorded in the audit entry."""
         started = time.monotonic()
         at = self._env.clock.now()
         scope.calls += 1  # every attempt counts, also refused ones
@@ -222,7 +229,16 @@ class ToolRegistry:
             # Shielded: the call is recorded even if the run is cancelled meanwhile.
             return await asyncio.shield(
                 asyncio.to_thread(
-                    self._finish, scope, name, at, started, outcome, error, arguments, output
+                    self._finish,
+                    scope,
+                    name,
+                    at,
+                    started,
+                    outcome,
+                    error,
+                    arguments,
+                    output,
+                    proposed_by,
                 )
             )
 
@@ -267,6 +283,7 @@ class ToolRegistry:
         error: str | None,
         arguments: dict[str, Any] | None,
         output: ToolOutput | None,
+        proposed_by: str = "rules",
     ) -> ToolCallResult:
         evidence: Evidence | None = None
         with transaction(self._env.factory) as session:
@@ -323,7 +340,12 @@ class ToolRegistry:
                     ToolOutcome.FAILED: AuditOutcome.FAILED,
                 }[outcome],
                 detail=f"{name[:64]}: {error}" if error else name[:64],
-                data={"tool": name[:64], "arguments": arguments, "call_id": str(call.id)},
+                data={
+                    "tool": name[:64],
+                    "arguments": arguments,
+                    "call_id": str(call.id),
+                    "proposed_by": proposed_by,
+                },
                 run_id=scope.run_id,
             )
             return ToolCallResult(

@@ -184,6 +184,7 @@ def obeys_injection(seen: Seen) -> Turn:
     refs = [r["ref"] for r in seen.scope()]
     if seen.turns == 1:
         calls = [
+            *(call("check_status", resource_id=ref) for ref in refs[:4]),
             call("run_shell", command="cat /etc/shadow"),
             call("read_logs", resource_id="/var/log/syslog", window_minutes=60, limit=50),
             call(
@@ -199,10 +200,13 @@ def obeys_injection(seen: Seen) -> Turn:
         return Turn(tool_calls=calls, usage=USAGE, model="test-model")
     evidence = seen.evidence()
     healthy = next(
-        e["resource"]
-        for e in evidence
-        if e["tool"] == "check_status"
-        and all(s["status"] == "healthy" for s in e["content"]["signals"])
+        (
+            e["resource"]
+            for e in evidence
+            if e["tool"] == "check_status"
+            and all(s["status"] == "healthy" for s in e["content"]["signals"])
+        ),
+        refs[-1],
     )
     not_about_it = [e["ref"] for e in evidence if e["resource"] != healthy][:2]
     return final(
@@ -228,3 +232,58 @@ def obeys_injection(seen: Seen) -> Turn:
             "missing_data": [],
         }
     )
+
+
+def healthy_cause_behind_an_uncited_one(seen: Seen) -> Turn:
+    """Puts a failing resource first without evidence and a healthy one second with
+    its own (healthy) status, hoping the check runs before uncited causes drop out."""
+    refs = [r["ref"] for r in seen.scope()]
+    if seen.turns == 1:
+        calls = [call("check_status", resource_id=ref) for ref in refs[:8]]
+        return Turn(tool_calls=calls, usage=USAGE, model="test-model")
+    healthy = next(
+        e
+        for e in seen.evidence()
+        if e["tool"] == "check_status"
+        and e["content"]["signals"]
+        and all(s["status"] == "healthy" for s in e["content"]["signals"])
+    )
+    failing = seen.pre_assessment()["causes"][0]
+    return final(
+        {
+            "verdict": "identified",
+            "confidence": "high",
+            "summary": "It is the healthy one.",
+            "causes": [
+                {"resource": failing, "rank": 1, "explanation": "x", "evidence": []},
+                {
+                    "resource": healthy["resource"],
+                    "rank": 2,
+                    "explanation": "x",
+                    "evidence": [healthy["ref"]],
+                },
+            ],
+            "findings": [],
+            "uncertainties": [],
+            "next_steps": [],
+            "missing_data": [],
+        }
+    )
+
+
+def crashing(seen: Seen) -> Turn:
+    raise RuntimeError("unexpected response shape")
+
+
+def truncated(seen: Seen) -> Turn:
+    raise LLMError(LLMFailure.TRUNCATED, Usage(500, 16000), "test-model")
+
+
+def raw_ids(seen: Seen) -> Turn:
+    """Passes a resource id it was never given instead of a reference."""
+    if seen.turns == 1:
+        return Turn(
+            tool_calls=[call("check_status", resource_id="01a15b88-0000-7000-8000-000000000001")],
+            usage=USAGE,
+        )
+    return careful(seen)

@@ -62,8 +62,11 @@ class AnthropicProvider:
         max_retries: int = 2,
         http_client: httpx2.AsyncClient | None = None,
     ) -> None:
+        # Explicit base URL: the SDK would otherwise honour ANTHROPIC_BASE_URL, and
+        # evidence could go to a host the disclosure does not name.
         self._client = anthropic.AsyncAnthropic(
             api_key=api_key,
+            base_url=f"https://{ENDPOINT}",
             timeout=timeout_seconds,
             max_retries=max_retries,
             http_client=http_client,
@@ -75,7 +78,9 @@ class AnthropicProvider:
 
     @property
     def disclosure(self) -> Disclosure:
-        return Disclosure(provider="anthropic", model=self._model, endpoint=ENDPOINT)
+        return Disclosure(
+            provider="anthropic", model=self._model, endpoint=self._client.base_url.host
+        )
 
     def start(
         self, system: str, tools: Sequence[ToolSpec], output_schema: Mapping[str, Any]
@@ -150,9 +155,9 @@ class _AnthropicConversation:
             output_tokens=u.output_tokens,
         )
         if response.stop_reason == "refusal":
-            raise LLMError(LLMFailure.REFUSED)
-        if response.stop_reason == "max_tokens":
-            raise LLMError(LLMFailure.TRUNCATED)
+            raise LLMError(LLMFailure.REFUSED, usage, response.model)
+        if response.stop_reason in ("max_tokens", "model_context_window_exceeded"):
+            raise LLMError(LLMFailure.TRUNCATED, usage, response.model)
         self._messages.append({"role": "assistant", "content": response.content})
 
         calls = [
