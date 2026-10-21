@@ -10,7 +10,7 @@ Reproduce:
 PYTHONPATH=. uv run python ../docs/phase-1/design/spike/export_demo.py <dir>/demo.json database-outage
 # 2. Next to city.html/city.js/demo.json, link three.js from web/node_modules
 ln -s "$(readlink -f web/node_modules/three)" <dir>/three
-# 3. Serve <dir> and open city.html?style=neon|diorama|holo (&focus=incident)
+# 3. Serve <dir> and open city.html?style=neon|diorama|holo|mono (&focus=incident)
 python3 -m http.server -d <dir> 8765
 ```
 

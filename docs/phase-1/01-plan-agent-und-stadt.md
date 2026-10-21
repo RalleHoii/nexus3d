@@ -224,6 +224,9 @@ der Liste (Farbsehschwäche, WCAG).
 - **Nachtstadt** als Grundstimmung: tiefes Blauschwarz, Nebel in der Tiefe, weiche
   Schatten. Akzente in **Neon**, sparsam und bedeutungstragend (Bezirksfarben, Verkehr,
   Warnlichter). Dazu eine Bloom-Nachbearbeitung nur auf leuchtenden Teilen.
+- **Themes (entschieden 2026-10-21, `02-stadt-entwurf.md`):** Neon-Nacht (Standard),
+  Miniatur-Modell, Holo-Blaupause und Schwarz-Weiss, wählbar pro Benutzer. Gleiche
+  Kodierung in allen; Schwarz-Weiss zeigt den Status ohne Farbe.
 - **Farbsystem neu:** Die heutige Palette (ADR 0007, angelehnt an deine Website, Ember-Orange)
   wirkt zurückhaltend. Vorschlag: eine dunkle Basis mit kühler Grundtönung (Petrol,
   Indigo), Bezirksakzente aus einer harmonischen Reihe (Cyan, Violett, Magenta, Lime,

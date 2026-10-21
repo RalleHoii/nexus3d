@@ -1,9 +1,10 @@
-# M8a: Stadt-Entwurf, drei Richtungen
+# M8a: Stadt-Entwurf, vier Themes
 
-> Status: **zur Auswahl** (2026-10-21). Ein Bild pro Richtung von der ganzen Stadt und
-> eines von der Nahansicht des Incidents, so wie die Kamera bei einer Störung endet.
+> Status: **entschieden** (2026-10-21): **Alle vier Richtungen werden wählbare Themes.**
+> Standard ist A (Neon-Nacht). Je ein Bild der ganzen Stadt und eines der Nahansicht des
+> Incidents, so wie die Kamera bei einer Störung endet.
 
-Alle Bilder zeigen **dieselbe Demo-Infrastruktur im selben Layout**. Unterschiedlich ist
+Alle Bilder zeigen **dieselbe Demo-Infrastruktur im selben Layout** (Prototyp mit `?style=neon|diorama|holo|mono`). Unterschiedlich ist
 nur die Gestaltung. Simuliert ist die Störung „postgres down · 6 affected“. Die Bilder
 stammen aus einem Prototyp (`design/spike/`) und sind kein Produktcode. Gerendert wurde
 mit Software-WebGL; auf einer echten GPU sieht es gleich aus, nur flüssiger.
@@ -52,20 +53,43 @@ Durchscheinende Volumen mit leuchtenden Kanten über einem Raster, wie ein Holog
 Sehr technisch und eindrucksvoll. Durch die Transparenz überlagern sich Gebäude aber
 leichter, und Tiefe ist schwerer zu lesen.
 
-## Empfehlung
+## D: Schwarz-Weiss
 
-**A, Neon-Nacht, als Standard.** Begründung:
+![Schwarz-Weiss, Übersicht](design/mono.jpg)
+![Schwarz-Weiss, Incident](design/mono-incident.jpg)
 
-- Der stärkste Kontrast für das Wichtigste: Störungen springen ins Auge.
-- Lebendige Farben ohne Beliebigkeit, weil jede Farbe eine Bedeutung trägt.
-- Die Lesbarkeit bleibt gut, weil die Gebäude undurchsichtig sind.
+Schlichtes Papiermodell mit Strichzeichnung. Der Status kommt **ganz ohne Farbe** aus:
 
-B eignet sich später als **helles Thema**, abgeleitet aus derselben Kodierung, für den
-hellen Modus des Systems und für Präsentationen. C würde ich nicht als Standard nehmen.
+- weiss: gesund
+- schraffiert: degradiert
+- schwarz, mit Ring und Rauch: ausgefallen
+- blass: unbekannt
+- dicke schwarze Bögen: gestörte Abhängigkeiten
 
-Was nach deiner Wahl nachgeschärft wird, ein bis zwei Runden:
+Damit ist D auch das Theme für Farbsehschwäche, Ausdrucke und Präsentationen. Die
+Schraffur ist im Entwurf aus der Ferne noch schwach; im Produkt wird sie ein Shader mit
+Muster in fester Bildschirmgrösse.
 
-- Bezirksfarben und Statusfarben gemeinsam auf Kontrast und Farbsehschwäche prüfen
-  (WCAG, Simulation für Deuteranopie und Protanopie).
+## Entscheidung (2026-10-21)
+
+**Alle vier sind Themes**, wählbar unter **Settings → Appearance**:
+
+- Gespeichert wird die Wahl pro Benutzer; ohne eigene Wahl gilt der Standard der
+  Installation.
+- Standard ist **A (Neon-Nacht)**.
+- Ein Theme färbt die ganze Oberfläche (Panels, Listen, Dialoge), nicht nur die Stadt.
+- Die Kodierung ist in allen Themes dieselbe. Die Legende beschreibt die Merkmale des
+  gewählten Themes.
+
+Umsetzung in M8b:
+
+- **Theme-Tokens** als eine Quelle für Konsole und Szene: Farben, Materialien, Licht,
+  Nachbearbeitung.
+- Jedes Theme muss dieselben Prüfungen bestehen:
+  - Kontrast nach WCAG,
+  - Status ohne Farbe erkennbar (Simulation für Deuteranopie und Protanopie),
+  - Leistungsbudget,
+  - Screenshot-Test pro Theme.
+- B und D sind die hellen Themes; der helle Systemmodus kann B oder D vorschlagen.
 - Dichte Bezirke (homeserver) brauchen mehr Abstand oder eine zweite Gebäudereihe.
 - Die Legende wird ein einklappbares Panel der Konsole und kein Bildbestandteil.

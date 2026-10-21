@@ -65,8 +65,28 @@ const STYLES = {
     smoke: 0xff3d6e, labelBg: "rgba(0,22,30,.7)", labelFg: "#c8fbff",
     bloom: [1.0, 0.45, 0.06], exposure: 0.95,
   },
+  mono: {
+    css: { "--fg": "#111111", "--panel": "rgba(255,255,255,.9)", "--line": "rgba(0,0,0,.18)", "--down": "#000000" },
+    background: 0xf6f6f4, fog: null,
+    ground: 0xeeeeec, plate: 0xffffff, road: 0xe4e4e1, lane: 0xffffff,
+    accents: { "app-vps": 0x1a1a1a, "edge-vps": 0x1a1a1a, homeserver: 0x1a1a1a }, highway: 0x9a9a96,
+    facade: null, roof: null,
+    light: { healthy: 0xffffff, degraded: 0x8a8a8a, down: 0x111111, unknown: 0xffffff },
+    status: { healthy: 0x1a1a1a, degraded: 0x6e6e6e, down: 0x000000, unknown: 0xb4b4b0 },
+    smoke: 0x2a2a2a, labelBg: "rgba(255,255,255,.95)", labelFg: "#111111",
+    bloom: null, exposure: 1.0,
+  },
 };
 const S = STYLES[STYLE];
+const PAPER = STYLE === "diorama" || STYLE === "mono";
+const LIGHT_LEGEND = {
+  neon: "status: lit = healthy, amber = degraded, dark + red beacon = down, grey = unknown",
+  diorama: "status: plain = healthy, amber = degraded, dark + red ring and smoke = down, faded = unknown",
+  holo: "status: cyan = healthy, amber = degraded, red with smoke = down, dim = unknown",
+  mono: "status without colour: white = healthy, hatched = degraded, black + ring and smoke = down, faint = unknown",
+};
+document.querySelector("[data-light]").textContent = LIGHT_LEGEND[STYLE]; // light, matte themes with shadows
+const MONO = STYLE === "mono";
 for (const [k, v] of Object.entries(S.css)) document.documentElement.style.setProperty(k, v);
 const col = (hex) => new THREE.Color(hex);
 
@@ -74,9 +94,9 @@ const col = (hex) => new THREE.Color(hex);
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(1);
 renderer.setSize(WIDTH, HEIGHT);
-renderer.toneMapping = STYLE === "diorama" ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping;
+renderer.toneMapping = PAPER ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = S.exposure;
-if (STYLE === "diorama") {
+if (PAPER) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 }
@@ -172,6 +192,24 @@ function windowTexture(seed, lit, kind) {
   if (kind !== "emissive") t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
+function hatchTexture(seed) {
+  // windows plus diagonal hatching: "degraded" without colour
+  const c = document.createElement("canvas");
+  c.width = 128; c.height = 256;
+  const g = c.getContext("2d");
+  g.fillStyle = "#ffffff"; g.fillRect(0, 0, 128, 256);
+  g.strokeStyle = "#2e2e2e"; g.lineWidth = 9;
+  for (let k = -256; k < 256; k += 24) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k + 256, 256); g.stroke(); }
+  const r = rng(seed);
+  for (let y = 0; y < 10; y++) for (let x = 0; x < 4; x++) {
+    g.fillStyle = r() < 0.5 ? "#ffffff" : "#d9d9d6";
+    g.fillRect(10 + x * 29, 12 + y * 24, 19, 13);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
 function softDot() {
   const c = document.createElement("canvas");
   c.width = c.height = 128;
@@ -251,6 +289,18 @@ function facadeMaterials(r, accent, height) {
     const top = new THREE.MeshStandardMaterial({ color: S.roof, roughness: 0.7, metalness: 0.2 });
     return { side, top };
   }
+  if (MONO) {
+    // black and white: status from fill and pattern, never from colour
+    const map = status === "degraded" ? hatchTexture(seed) : windowTexture(seed, 0.6, "color");
+    map.repeat.set(1, reps);
+    const fill = { healthy: 0xffffff, degraded: 0xffffff, down: 0x161616, unknown: 0xffffff }[status];
+    const side = new THREE.MeshStandardMaterial({
+      color: fill, map: status === "down" ? null : map, roughness: 0.95,
+      transparent: status === "unknown", opacity: status === "unknown" ? 0.25 : 1,
+    });
+    const top = new THREE.MeshStandardMaterial({ color: status === "down" ? 0x0d0d0d : 0xffffff, roughness: 0.95, transparent: status === "unknown", opacity: status === "unknown" ? 0.25 : 1 });
+    return { side, top };
+  }
   // diorama: painted card models, windows as light glass
   const tint = col(accent).lerp(col(0xffffff), 0.55);
   if (status === "down") tint.lerp(col(0x55535a), 0.75);
@@ -274,7 +324,7 @@ function edges(mesh, color, opacity = 1) {
   return e;
 }
 function shadowed(o) {
-  if (STYLE === "diorama") o.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+  if (PAPER) o.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
   return o;
 }
 
@@ -294,6 +344,7 @@ function boxBuilding(r, w, h, dpt) {
   g.add(mesh);
   const status = r.stale ? "unknown" : r.status;
   if (STYLE === "holo") g.add(edges(mesh, S.status[status], status === "unknown" ? 0.35 : 0.95));
+  if (MONO) g.add(edges(mesh, status === "down" ? 0xffffff : 0x111111, status === "unknown" ? 0.45 : 0.9));
   if (STYLE === "neon" && status === "down") g.add(edges(mesh, S.status.down, 0.55));
   if (STYLE === "neon") {
     // neon roofline in the district colour
@@ -319,7 +370,7 @@ function silo(r, h) {
   for (let i = 1; i <= 3; i++) {
     const ring = new THREE.Mesh(
       new THREE.TorusGeometry(1.38, 0.06, 8, 48),
-      STYLE === "diorama"
+      PAPER
         ? new THREE.MeshStandardMaterial({ color: col(accentOf(r)).multiplyScalar(0.8), roughness: 0.6 })
         : new THREE.MeshBasicMaterial({ color: status === "down" ? S.status.down : STYLE === "holo" ? S.status[status] : accentOf(r) }),
     );
@@ -328,6 +379,7 @@ function silo(r, h) {
     g.add(ring);
   }
   if (STYLE === "holo" || (STYLE === "neon" && status === "down")) g.add(edges(body, S.status[status], 0.5));
+  if (MONO) g.add(edges(body, status === "down" ? 0xffffff : 0x111111, 0.7));
   return { group: g, top: h + 1.35 };
 }
 function gate(r) {
@@ -335,20 +387,22 @@ function gate(r) {
   const g = new THREE.Group();
   const mat = STYLE === "holo"
     ? new THREE.MeshBasicMaterial({ color: S.status[status], transparent: true, opacity: 0.16, depthWrite: false })
-    : new THREE.MeshStandardMaterial({ color: STYLE === "neon" ? S.facade : col(accentOf(r)).lerp(col(0xffffff), 0.4), roughness: 0.6, metalness: STYLE === "neon" ? 0.4 : 0 });
+    : new THREE.MeshStandardMaterial({ color: STYLE === "neon" ? S.facade : MONO ? 0xffffff : col(accentOf(r)).lerp(col(0xffffff), 0.4), roughness: 0.6, metalness: STYLE === "neon" ? 0.4 : 0 });
   for (const sx of [-1.65, 1.65]) {
     const p = new THREE.Mesh(new THREE.BoxGeometry(0.8, 4.2, 0.9), mat);
     p.position.set(sx, 2.1, 0);
     g.add(p);
     if (STYLE === "holo") g.add(edges(p, S.status[status]));
+    if (MONO) g.add(edges(p, 0x111111, 0.9));
   }
   const beam = new THREE.Mesh(new THREE.BoxGeometry(4.3, 0.8, 1.1), mat);
   beam.position.y = 4.4;
   g.add(beam);
   if (STYLE === "holo") g.add(edges(beam, S.status[status]));
+  if (MONO) g.add(edges(beam, 0x111111, 0.9));
   const sign = new THREE.Mesh(
     new THREE.BoxGeometry(3.2, 0.22, 1.16),
-    new THREE.MeshBasicMaterial({ color: STYLE === "diorama" ? col(accentOf(r)) : status === "healthy" ? accentOf(r) : S.status[status] }),
+    new THREE.MeshBasicMaterial({ color: PAPER ? col(accentOf(r)) : status === "healthy" ? accentOf(r) : S.status[status] }),
   );
   sign.position.y = 4.4;
   g.add(sign);
@@ -359,7 +413,7 @@ function hall(r) {
   const status = r.stale ? "unknown" : r.status;
   const mast = new THREE.Mesh(
     new THREE.CylinderGeometry(0.06, 0.09, 2.6, 8),
-    new THREE.MeshStandardMaterial({ color: STYLE === "diorama" ? 0x8a8277 : 0x8a93c0, metalness: 0.6, roughness: 0.4 }),
+    new THREE.MeshStandardMaterial({ color: PAPER ? 0x8a8277 : 0x8a93c0, metalness: 0.6, roughness: 0.4 }),
   );
   mast.position.set(1.1, 3.3, 0.6);
   res.group.add(mast);
@@ -376,6 +430,7 @@ function lighthouse(r, h) {
   body.position.y = h / 2;
   g.add(body);
   if (STYLE === "holo") g.add(edges(body, S.status[status]));
+  if (MONO) g.add(edges(body, status === "down" ? 0xffffff : 0x111111, 0.9));
   const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.07, 2.2, 6), new THREE.MeshBasicMaterial({ color: 0xb0b8d8 }));
   spire.position.y = h + 1.1;
   g.add(spire);
@@ -387,14 +442,14 @@ function lighthouse(r, h) {
 function mast(r, h) {
   const status = r.stale ? "unknown" : r.status;
   const g = new THREE.Group();
-  const m = STYLE === "diorama"
+  const m = PAPER
     ? new THREE.MeshStandardMaterial({ color: col(accentOf(r)).lerp(col(0x555555), 0.3), roughness: 0.5 })
     : new THREE.MeshBasicMaterial({ color: STYLE === "holo" ? S.status[status] : 0x6670a8, wireframe: true });
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.45, h, 4, 6), m);
   pole.position.y = h / 2;
   g.add(pole);
   for (let i = 1; i <= 3; i++) {
-    const dish = new THREE.Mesh(new THREE.TorusGeometry(0.35 - i * 0.07, 0.03, 6, 20), new THREE.MeshBasicMaterial({ color: STYLE === "diorama" ? 0x8a8277 : accentOf(r) }));
+    const dish = new THREE.Mesh(new THREE.TorusGeometry(0.35 - i * 0.07, 0.03, 6, 20), new THREE.MeshBasicMaterial({ color: PAPER ? 0x8a8277 : accentOf(r) }));
     dish.position.y = (h * i) / 3.6;
     g.add(dish);
   }
@@ -411,6 +466,7 @@ function pavilion(r) {
   body.position.y = 0.7;
   g.add(body);
   if (STYLE === "holo") g.add(edges(body, S.status[status]));
+  if (MONO) g.add(edges(body, 0x111111, 0.9));
   const band = new THREE.Mesh(new THREE.TorusGeometry(1.08, 0.07, 6, 6), new THREE.MeshBasicMaterial({ color: S.status[status] }));
   band.rotation.x = Math.PI / 2;
   band.position.y = 1.45;
@@ -451,14 +507,14 @@ function distress(x, top, z, origin) {
   const beacon = new THREE.Mesh(new THREE.SphereGeometry(origin ? 0.42 : 0.28, 20, 10), new THREE.MeshBasicMaterial({ color: red }));
   beacon.position.set(x, top + 0.35, z);
   city.add(beacon);
-  if (STYLE !== "diorama") {
+  if (!PAPER) {
     const glow = new THREE.PointLight(red, origin ? 22 : 8, origin ? 10 : 6, 2);
     glow.position.set(x, top + 0.8, z);
     city.add(glow);
   }
   const ring = new THREE.Mesh(
     new THREE.RingGeometry(origin ? 2.0 : 1.6, origin ? 2.25 : 1.75, 48),
-    new THREE.MeshBasicMaterial({ color: red, transparent: true, opacity: STYLE === "diorama" ? 0.75 : 0.9, side: THREE.DoubleSide }),
+    new THREE.MeshBasicMaterial({ color: red, transparent: true, opacity: PAPER ? 0.75 : 0.9, side: THREE.DoubleSide }),
   );
   ring.rotation.x = -Math.PI / 2;
   ring.position.set(x, 0.04, z);
@@ -467,7 +523,7 @@ function distress(x, top, z, origin) {
   for (let i = 0; i < puffs; i++) {
     const s = new THREE.Sprite(new THREE.SpriteMaterial({
       map: DOT, color: S.smoke, transparent: true, depthWrite: false,
-      opacity: (STYLE === "diorama" ? 0.55 : 0.4) * (1 - i / puffs),
+      opacity: (PAPER ? 0.55 : 0.4) * (1 - i / puffs),
       blending: STYLE === "holo" ? THREE.AdditiveBlending : THREE.NormalBlending,
     }));
     const sz = 1.1 + i * (origin ? 0.55 : 0.4);
@@ -478,7 +534,7 @@ function distress(x, top, z, origin) {
 }
 
 // --- ground, districts, streets ------------------------------------------------------------
-const groundMat = STYLE === "diorama"
+const groundMat = PAPER
   ? new THREE.MeshStandardMaterial({ color: S.ground, roughness: 0.95 })
   : new THREE.MeshStandardMaterial({ color: S.ground, roughness: 0.9, metalness: 0.1 });
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), groundMat);
@@ -496,12 +552,12 @@ for (const d of districts) {
   const accent = S.accents[d.zone];
   const plateMat = STYLE === "holo"
     ? new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.05, depthWrite: false })
-    : new THREE.MeshStandardMaterial({ color: S.plate, roughness: STYLE === "diorama" ? 0.95 : 0.8, metalness: STYLE === "neon" ? 0.2 : 0 });
+    : new THREE.MeshStandardMaterial({ color: S.plate, roughness: PAPER ? 0.95 : 0.8, metalness: STYLE === "neon" ? 0.2 : 0 });
   const plate = new THREE.Mesh(new THREE.BoxGeometry(d.width, 0.4, d.depth), plateMat);
   plate.position.set(d.x, -0.2, d.z);
   plate.receiveShadow = true;
   city.add(plate);
-  if (STYLE !== "diorama") city.add(edges(plate, accent, STYLE === "holo" ? 0.9 : 0.75));
+  if (!PAPER || MONO) city.add(edges(plate, accent, STYLE === "holo" ? 0.9 : 0.75));
   else {
     const curb = new THREE.Mesh(new THREE.BoxGeometry(d.width + 0.5, 0.22, d.depth + 0.5), new THREE.MeshStandardMaterial({ color: col(accent).lerp(col(0xffffff), 0.35), roughness: 0.9 }));
     curb.position.set(d.x, -0.32, d.z);
@@ -524,7 +580,7 @@ for (const d of districts) {
     const status = net.stale ? "unknown" : net.status;
     const street = new THREE.Mesh(
       new THREE.BoxGeometry(d.width - 1.2, 0.03, 1.5),
-      STYLE === "diorama"
+      PAPER
         ? new THREE.MeshStandardMaterial({ color: col(accent).lerp(col(0xffffff), 0.2), roughness: 0.8 })
         : new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: STYLE === "holo" ? 0.35 : 0.5 }),
     );
@@ -542,11 +598,11 @@ for (const d of districts) {
 // --- wg-mesh highway -----------------------------------------------------------------------
 const mesh = resources.find((r) => r.type === "network" && !r.zone);
 if (mesh) {
-  const hwMat = STYLE === "diorama"
-    ? new THREE.MeshStandardMaterial({ color: 0xd9cdb8, roughness: 0.9 })
+  const hwMat = PAPER
+    ? new THREE.MeshStandardMaterial({ color: MONO ? 0xd6d6d2 : 0xd9cdb8, roughness: 0.9 })
     : new THREE.MeshBasicMaterial({ color: S.highway, transparent: true, opacity: STYLE === "holo" ? 0.2 : 0.12 });
-  const laneMat = new THREE.MeshBasicMaterial({ color: STYLE === "diorama" ? 0xffffff : S.highway, transparent: true, opacity: STYLE === "diorama" ? 1 : 0.55 });
-  const carMat = new THREE.SpriteMaterial({ map: DOT, color: STYLE === "diorama" ? 0xfff6d8 : S.highway, transparent: true, depthWrite: false, blending: STYLE === "diorama" ? THREE.NormalBlending : THREE.AdditiveBlending });
+  const laneMat = new THREE.MeshBasicMaterial({ color: PAPER ? 0xffffff : S.highway, transparent: true, opacity: PAPER ? 1 : 0.55 });
+  const carMat = new THREE.SpriteMaterial({ map: DOT, color: MONO ? 0x3a3a3a : PAPER ? 0xfff6d8 : S.highway, transparent: true, depthWrite: false, blending: PAPER ? THREE.NormalBlending : THREE.AdditiveBlending });
   const r = rng(7);
   const segments = []; // [x1, z1, x2, z2]
   for (const z of avenuesZ) segments.push([-cityWidth / 2 - 6, z, cityWidth / 2 + 6, z]);
@@ -594,10 +650,10 @@ for (const e of data.topology.relations) {
   const mid = a.clone().lerp(b, 0.5);
   mid.y = Math.max(a.y, b.y) + 1.5 + dist * 0.28;
   const curve = new THREE.QuadraticBezierCurve3(a.clone().setY(a.y - 0.2), mid, b.clone().setY(b.y - 0.2));
-  const color = broken ? S.status[status] : STYLE === "diorama" ? col(accentOf(from)).multiplyScalar(0.75) : accentOf(from);
+  const color = MONO ? (broken ? 0x000000 : 0x8c8c88) : broken ? S.status[status] : PAPER ? col(accentOf(from)).multiplyScalar(0.75) : accentOf(from);
   const tube = new THREE.Mesh(
-    new THREE.TubeGeometry(curve, 64, STYLE === "diorama" ? 0.07 : 0.045, 6),
-    STYLE === "diorama"
+    new THREE.TubeGeometry(curve, 64, MONO ? (broken ? 0.11 : 0.045) : PAPER ? 0.07 : 0.045, 6),
+    PAPER
       ? new THREE.MeshStandardMaterial({ color, roughness: 0.6 })
       : new THREE.MeshBasicMaterial({ color, transparent: true, opacity: broken ? 0.95 : 0.55 }),
   );
@@ -606,11 +662,11 @@ for (const e of data.topology.relations) {
   const ts = broken ? [0.55, 0.66, 0.74, 0.8, 0.85] : [0.18, 0.42, 0.66, 0.9];
   for (const t of ts) {
     const s = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: DOT, color: broken ? S.status[status] : STYLE === "diorama" ? 0xffffff : 0xffffff,
+      map: DOT, color: MONO ? 0x111111 : broken ? S.status[status] : 0xffffff,
       transparent: true, depthWrite: false,
-      blending: STYLE === "diorama" ? THREE.NormalBlending : THREE.AdditiveBlending,
+      blending: PAPER ? THREE.NormalBlending : THREE.AdditiveBlending,
     }));
-    const sz = STYLE === "diorama" ? 0.32 : 0.5;
+    const sz = PAPER ? 0.32 : 0.5;
     s.scale.set(sz, sz, 1);
     s.position.copy(curve.getPoint(t));
     city.add(s);
@@ -628,9 +684,9 @@ if (STYLE === "neon") {
     l.position.set(d.x, 6, d.z + 2);
     scene.add(l);
   }
-} else if (STYLE === "diorama") {
-  scene.add(new THREE.HemisphereLight(0xfff8f0, 0xd8d0c4, 1.25));
-  const sun = new THREE.DirectionalLight(0xffe7c4, 2.4);
+} else if (PAPER) {
+  scene.add(new THREE.HemisphereLight(MONO ? 0xffffff : 0xfff8f0, MONO ? 0xd4d4d4 : 0xd8d0c4, 1.25));
+  const sun = new THREE.DirectionalLight(MONO ? 0xffffff : 0xffe7c4, 2.4);
   sun.position.set(28, 42, 26);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
