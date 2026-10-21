@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -23,6 +24,9 @@ class SourceView(BaseModel):
     capabilities: list[Capability]
     last_sync_at: datetime | None
     last_sync_error: SyncErrorCode | None
+    managed_by: Literal["console", "file", "server"] = "server"
+    """Where the source is configured: ``console`` can be edited in the console,
+    ``file`` in ``nexus.yaml``, ``server`` by the installation (e.g. the demo)."""
 
 
 class SignalView(BaseModel):

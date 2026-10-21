@@ -10,6 +10,7 @@ from nexus3d.api.v1 import (
     health,
     incidents,
     inventory,
+    manage,
     settings,
     simulation,
 )
@@ -26,4 +27,5 @@ protected.include_router(simulation.router)
 protected.include_router(audit.router)
 protected.include_router(diagnoses.router)
 protected.include_router(settings.router)
+protected.include_router(manage.router)
 router.include_router(protected)

@@ -4,17 +4,13 @@ What the operator fixed (environment variables, ``nexus.yaml``) is shown but can
 changed here. The AI provider's API key can be set and removed, never read back.
 """
 
-import asyncio
-from collections.abc import Callable
-from dataclasses import dataclass
-from typing import Literal
-
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
 from nexus3d.api.context import AppContext, ContextDep
 from nexus3d.api.problems import PROBLEM_RESPONSES
 from nexus3d.api.security import UserDep
+from nexus3d.api.v1.changes import Changed, apply_change, first_error, taken_names
 from nexus3d.audit.log import record
 from nexus3d.config import ProbeSourceConfig, SourceConfig
 from nexus3d.db import transaction
@@ -128,22 +124,13 @@ class ImportPreview(BaseModel):
     notes: list[str]
 
 
-@dataclass(frozen=True, slots=True)
-class _Changed:
-    preferences: Preferences
-    detail: str
-    """For the audit log; never contains the key."""
-    api_key: str | Literal[False] | None = False
-    """The key to store; None removes it, False leaves it."""
-
-
 def _view(context: AppContext, request: Request) -> SettingsView:
     with context.session_factory() as session:
         preferences = store.load(session)
         has_key = store.api_key(session) is not None
     pinned = context.pinned
     assistant = preferences.assistant
-    taken = _taken(context)
+    taken = taken_names(context)
     return SettingsView(
         demo=DemoSetting(enabled=context.live.demo, pinned=pinned.demo),
         sources=[s for s in preferences.sources if s.name not in taken],
@@ -167,52 +154,6 @@ def _view(context: AppContext, request: Request) -> SettingsView:
     )
 
 
-def _taken(context: AppContext) -> set[str]:
-    return {"demo"} | {s.name for s in context.pinned.file_sources}
-
-
-async def _change(
-    context: AppContext,
-    user: UserDep,
-    change: Callable[[Preferences, str | None], _Changed],
-    *,
-    reconfigure: bool = True,
-) -> None:
-    """Apply ``change`` to the stored settings and key, audit it, then rebuild what
-    depends on them. Changes are serialised, each on the latest stored state."""
-
-    def _save() -> None:
-        with store.WRITES, transaction(context.session_factory) as session:
-            now = context.clock.now()
-            try:
-                changed = change(store.load(session), store.api_key(session))
-            except ValidationError as exc:
-                raise HTTPException(422, _first_error(exc)) from None
-            store.save(session, changed.preferences, now)
-            if changed.api_key is not False:
-                store.set_api_key(session, changed.api_key, now)
-            record(
-                session,
-                at=now,
-                actor=user.username,
-                action=AuditAction.SETTINGS_CHANGED,
-                outcome=AuditOutcome.SUCCESS,
-                detail=changed.detail,
-            )
-
-    await asyncio.to_thread(_save)
-    if reconfigure:
-        await context.reconfigure()
-
-
-def _first_error(exc: ValidationError) -> str:
-    errors = exc.errors()
-    if not errors:
-        return "Invalid settings"
-    where = ".".join(str(part) for part in errors[0]["loc"])
-    return f"{errors[0]['msg']} ({where})" if where else str(errors[0]["msg"])
-
-
 def _summary(source: SourceConfig) -> str:
     if isinstance(source, ProbeSourceConfig):
         return f"{source.name} (websites: {len(source.endpoints)})"
@@ -230,10 +171,10 @@ async def set_demo(
 ) -> SettingsView:
     if context.pinned.demo:
         raise HTTPException(409, "The demo is set by the operator (NEXUS3D_DEMO)")
-    await _change(
+    await apply_change(
         context,
         user,
-        lambda p, _: _Changed(
+        lambda p, _: Changed(
             p.model_copy(update={"demo": body.enabled}),
             f"demo {'on' if body.enabled else 'off'}",
         ),
@@ -247,13 +188,13 @@ async def set_sources(
 ) -> SettingsView:
     """Replace the sources managed in the console. Their first check runs right away;
     follow it under ``/sources``."""
-    if clash := sorted(_taken(context) & {s.name for s in body.sources}):
+    if clash := sorted(taken_names(context) & {s.name for s in body.sources}):
         raise HTTPException(422, f"Source names already in use: {', '.join(clash)}")
     detail = "sources: " + (", ".join(_summary(s) for s in body.sources) or "none")
-    await _change(
+    await apply_change(
         context,
         user,
-        lambda p, _: _Changed(
+        lambda p, _: Changed(
             Preferences.model_validate({**p.model_dump(), "sources": body.sources}),
             detail[:500],
         ),
@@ -278,9 +219,9 @@ async def set_assistant(
             effort=body.effort,
         )
     except ValidationError as exc:
-        raise HTTPException(422, _first_error(exc)) from None
+        raise HTTPException(422, first_error(exc)) from None
 
-    def change(p: Preferences, stored: str | None) -> _Changed:
+    def change(p: Preferences, stored: str | None) -> Changed:
         same_target = (p.assistant.provider, p.assistant.base_url) == (
             preference.provider,
             preference.base_url,
@@ -306,13 +247,13 @@ async def set_assistant(
             detail += f" {preference.model}"
         if key != stored:
             detail += ", new key" if key else ", key removed"
-        return _Changed(
+        return Changed(
             p.model_copy(update={"assistant": preference}),
             detail,
             api_key=False if key == stored else key,
         )
 
-    await _change(context, user, change)
+    await apply_change(context, user, change)
     return _view(context, request)
 
 
@@ -324,10 +265,10 @@ async def set_proxy(
     on a private network can then choose the address Nexus3d sees for them."""
     if context.pinned.proxy:
         raise HTTPException(409, "Proxy trust is set by the operator (NEXUS3D_FORWARDED_ALLOW_IPS)")
-    await _change(
+    await apply_change(
         context,
         user,
-        lambda p, _: _Changed(
+        lambda p, _: Changed(
             p.model_copy(update={"behind_proxy": body.behind_proxy}),
             f"reverse proxy {'trusted' if body.behind_proxy else 'not trusted'}",
         ),
@@ -340,10 +281,10 @@ async def set_onboarding(
     body: OnboardingUpdate, context: ContextDep, user: UserDep, request: Request
 ) -> SettingsView:
     """Mark the setup assistant as finished (or show it again)."""
-    await _change(
+    await apply_change(
         context,
         user,
-        lambda p, _: _Changed(
+        lambda p, _: Changed(
             p.model_copy(update={"onboarding_done": body.done}),
             "setup assistant " + ("finished" if body.done else "reopened"),
         ),
@@ -383,7 +324,7 @@ def _plan(context: AppContext, current: Preferences, body: ImportRequest) -> Imp
         current,
         read_document(body.content),
         body.mode,
-        reserved=_taken(context),
+        reserved=taken_names(context),
         pinned_demo=pinned.demo,
         pinned_assistant=pinned.assistant,
         pinned_proxy=pinned.proxy,
@@ -426,7 +367,7 @@ async def import_settings(
 ) -> SettingsView:
     """Apply an exported configuration as a whole, or nothing (422 with the reasons)."""
 
-    def change(p: Preferences, stored: str | None) -> _Changed:
+    def change(p: Preferences, stored: str | None) -> Changed:
         try:
             plan = _plan(context, p, body)
         except InvalidDocumentError as exc:
@@ -434,9 +375,9 @@ async def import_settings(
         detail = f"configuration imported ({body.mode}): {plan.summary()}"
         if plan.drop_key and stored:
             detail += ", key removed"
-        return _Changed(
+        return Changed(
             plan.preferences, detail[:500], api_key=None if plan.drop_key and stored else False
         )
 
-    await _change(context, user, change)
+    await apply_change(context, user, change)
     return _view(context, request)

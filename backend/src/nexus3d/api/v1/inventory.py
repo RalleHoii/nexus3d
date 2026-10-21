@@ -1,5 +1,5 @@
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
@@ -15,6 +15,7 @@ from nexus3d.inventory.views import (
     SourceView,
     TopologyView,
 )
+from nexus3d.preferences import store
 
 router = APIRouter(tags=["inventory"], responses=PROBLEM_RESPONSES)
 
@@ -36,7 +37,18 @@ class RelationPage(BaseModel):
 
 @router.get("/sources", operation_id="listSources")
 def list_sources(session: SessionDep, context: ContextDep) -> list[SourceView]:
-    return queries.list_sources(session, context.live.capabilities)
+    console = {s.name for s in store.load(session).sources}
+    files = {s.name for s in context.pinned.file_sources}
+
+    def managed(name: str) -> Literal["console", "file", "server"]:
+        if name in files:
+            return "file"  # nexus.yaml wins over a console source of the same name
+        return "console" if name in console else "server"
+
+    return [
+        s.model_copy(update={"managed_by": managed(s.name)})
+        for s in queries.list_sources(session, context.live.capabilities)
+    ]
 
 
 @router.get("/resources", operation_id="listResources")

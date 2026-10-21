@@ -29,7 +29,7 @@ function stub(routes: Record<string, (body: unknown) => unknown> = {}) {
       const route = routes[url];
       if (route) return Promise.resolve(Response.json(route(body)));
       if (url === "/api/v1/sources") {
-        return Promise.resolve(Response.json([{ id: "s1", name: "demo", kind: "mock", capabilities: [], last_sync_at: null, last_sync_error: null }]));
+        return Promise.resolve(Response.json([{ id: "s1", name: "demo", kind: "mock", capabilities: [], last_sync_at: null, last_sync_error: null, managed_by: "server" }]));
       }
       if (url === "/api/v1/topology") {
         return Promise.resolve(
