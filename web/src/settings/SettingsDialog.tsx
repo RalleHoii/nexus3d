@@ -10,27 +10,29 @@ import {
   ProxyPanel,
   WebsitesPanel,
 } from "./panels";
+import { SETTINGS_TABS, type SettingsTab } from "./tabs";
 import { useSettings } from "./useSettings";
 
 interface Tab {
-  label: string;
+  label: SettingsTab;
   Panel: ComponentType<PanelProps>;
 }
 
+const PANELS: Record<SettingsTab, ComponentType<PanelProps>> = {
+  Websites: WebsitesPanel,
+  Docker: DockerPanel,
+  "By hand": InventoryPanel,
+  AI: AssistantPanel,
+  Demo: DemoPanel,
+  Proxy: ProxyPanel,
+  Backup: BackupPanel,
+};
+const TABS: Tab[] = SETTINGS_TABS.map((label) => ({ label, Panel: PANELS[label] }));
 const FIRST: Tab = { label: "Websites", Panel: WebsitesPanel };
-const TABS: Tab[] = [
-  FIRST,
-  { label: "Docker", Panel: DockerPanel },
-  { label: "By hand", Panel: InventoryPanel },
-  { label: "AI", Panel: AssistantPanel },
-  { label: "Demo", Panel: DemoPanel },
-  { label: "Proxy", Panel: ProxyPanel },
-  { label: "Backup", Panel: BackupPanel },
-];
 
-export function SettingsDialog({ onClose }: { onClose: () => void }) {
+export function SettingsDialog({ onClose, initialTab }: { onClose: () => void; initialTab?: string }) {
   const { data } = useSettings();
-  const [tab, setTab] = useState(0);
+  const [tab, setTab] = useState(() => Math.max(0, TABS.findIndex((t) => t.label === initialTab)));
   const close = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;

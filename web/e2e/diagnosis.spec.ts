@@ -5,7 +5,7 @@ import { apiCall } from "./helpers";
 test.beforeEach(async ({ page }) => {
   await apiCall(page, "DELETE", "/api/v1/simulation/faults");
   await page.goto("/");
-  await expect(page.getByRole("list", { name: "Resources" }).getByRole("button")).toHaveCount(25);
+  await expect(page.getByRole("list", { name: "Resources" }).locator("[data-resource-id]")).toHaveCount(25);
 });
 
 test.afterEach(async ({ page }) => {
@@ -51,7 +51,7 @@ test("investigating an incident names the cause with cited evidence", async ({
 });
 
 test("investigating a healthy resource finds no failure", async ({ page }) => {
-  await page.getByRole("list", { name: "Resources" }).getByRole("button", { name: /prometheus/ }).click();
+  await page.getByRole("list", { name: "Resources" }).locator("[data-resource-id]").filter({ has: page.getByText("prometheus", { exact: true }) }).click();
   await page
     .getByRole("complementary", { name: "Resource details" })
     .getByRole("button", { name: "Investigate this resource" })

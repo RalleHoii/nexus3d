@@ -95,8 +95,33 @@
   }
 }
 
+/* Toasts, menus and dialogs: a short rise and fade, never essential. */
+.toast-in {
+  animation: rise 180ms var(--ease-out-quint);
+}
+
+.pop-in {
+  animation: pop 120ms var(--ease-out-quint);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .caret {
+  .caret,
+  .toast-in,
+  .pop-in {
     animation: none;
   }
 }

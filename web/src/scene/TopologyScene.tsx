@@ -16,7 +16,11 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-function Zones({ layout, palette }: { layout: Layout; palette: Palette }) {
+function Zones({ layout, palette, onMenu }: {
+  layout: Layout;
+  palette: Palette;
+  onMenu?: (zone: string, at: { x: number; y: number }) => void;
+}) {
   return (
     <>
       {layout.zones.map((zone) => {
@@ -26,7 +30,13 @@ function Zones({ layout, palette }: { layout: Layout; palette: Palette }) {
         const cz = (zone.minZ + zone.maxZ) / 2;
         return (
           <group key={zone.name}>
-            <mesh position={[cx, -0.05, cz]}>
+            <mesh
+              position={[cx, -0.05, cz]}
+              onContextMenu={(e) => {
+                e.stopPropagation();
+                onMenu?.(zone.name, { x: e.nativeEvent.clientX, y: e.nativeEvent.clientY });
+              }}
+            >
               <boxGeometry args={[width, 0.1, depth]} />
               <meshStandardMaterial color={palette.raised} roughness={0.9} />
               <Outline color={palette.faint} />
@@ -293,11 +303,57 @@ function TestProbe({ layout }: { layout: Layout }) {
   return null;
 }
 
+type Point2 = { x: number; y: number };
+
+/** Pixels a right-button drag may move and still count as a click (it pans the view). */
+const CLICK_SLOP = 5;
+
+/**
+ * Right click opens a menu, a right-button drag pans the view. Browsers send the
+ * `contextmenu` event on pointer down (Linux, macOS) or up (Windows), so the menu
+ * waits for the button to come up and is dropped if the pointer moved in between.
+ */
+function useRightClick() {
+  const gesture = useRef<{ at: Point2; moved: boolean; up: boolean } | null>(null);
+  const pending = useRef<(() => void) | null>(null);
+  return {
+    open: (show: () => void) => {
+      const g = gesture.current;
+      if (!g) show(); // keyboard or a long press: no right button involved
+      else if (g.moved) return;
+      else if (g.up) show();
+      else pending.current = show;
+    },
+    handlers: {
+      onPointerDownCapture: (e: React.PointerEvent) => {
+        pending.current = null;
+        gesture.current = e.button === 2 ? { at: { x: e.clientX, y: e.clientY }, moved: false, up: false } : null;
+      },
+      onPointerMoveCapture: (e: React.PointerEvent) => {
+        const g = gesture.current;
+        if (g && !g.up && Math.hypot(e.clientX - g.at.x, e.clientY - g.at.y) > CLICK_SLOP) g.moved = true;
+      },
+      onPointerUpCapture: (e: React.PointerEvent) => {
+        const g = gesture.current;
+        if (e.button !== 2 || !g) return;
+        g.up = true;
+        if (!g.moved) pending.current?.();
+        pending.current = null;
+      },
+      onContextMenu: (e: React.MouseEvent) => {
+        e.preventDefault(); // never the browser's menu over the scene
+      },
+    },
+  };
+}
+
 export default function TopologyScene({
   topology,
   visibleIds,
   selectedId,
   onSelect,
+  onResourceMenu,
+  onZoneMenu,
   fitToken = 0,
   frameloop = "demand",
   focusIds = null,
@@ -306,6 +362,9 @@ export default function TopologyScene({
   visibleIds: ReadonlySet<string>;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
+  onResourceMenu?: (id: string, at: Point2) => void;
+  /** `null`: the floor outside any zone. */
+  onZoneMenu?: (zone: string | null, at: Point2) => void;
   fitToken?: number;
   /** Resources of a focused incident: everything else is dimmed, their edges highlighted. */
   focusIds?: ReadonlySet<string> | null;
@@ -317,6 +376,21 @@ export default function TopologyScene({
   const shownIds = focusIds ?? visibleIds;
   const layout = useMemo(() => computeLayout(topology.resources), [topology.resources]);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const rightClick = useRightClick();
+  const resourceMenu = onResourceMenu
+    ? (id: string, at: Point2) => {
+        rightClick.open(() => {
+          onResourceMenu(id, at);
+        });
+      }
+    : undefined;
+  const zoneMenu = onZoneMenu
+    ? (zone: string | null, at: Point2) => {
+        rightClick.open(() => {
+          onZoneMenu(zone, at);
+        });
+      }
+    : undefined;
 
   useEffect(() => {
     document.body.style.cursor = hoveredId ? "pointer" : "";
@@ -358,13 +432,14 @@ export default function TopologyScene({
   }, [layout, topology.resources, showAllLabels, focus, shownIds]);
 
   return (
-    <div className="relative h-full w-full">
+    <div className="relative h-full w-full" {...rightClick.handlers}>
       <Canvas
         frameloop={frameloop}
         camera={{ position: [0, 20, 16], fov: 35, near: 0.1, far: 5000 }}
         dpr={[1, 2]}
-        onPointerMissed={() => {
-          onSelect(null);
+        onPointerMissed={(event) => {
+          if (event.type === "contextmenu") zoneMenu?.(null, { x: event.clientX, y: event.clientY });
+          else onSelect(null);
         }}
         style={{ background: palette.bg }}
         aria-label="3D topology"
@@ -372,7 +447,7 @@ export default function TopologyScene({
         <ambientLight intensity={0.55} />
         <directionalLight position={[8, 14, 10]} intensity={1.1} />
         <directionalLight position={[-10, 6, -6]} intensity={0.3} color={palette.steel} />
-        <Zones layout={layout} palette={palette} />
+        <Zones layout={layout} palette={palette} onMenu={zoneMenu} />
         <Edges
           relations={topology.relations}
           layout={layout}
@@ -398,6 +473,7 @@ export default function TopologyScene({
               animate={animate}
               onSelect={onSelect}
               onHover={setHoveredId}
+              onMenu={resourceMenu}
             />
           );
         })}

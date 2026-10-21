@@ -34,6 +34,11 @@ export type SourceConfig = ProbeSource | DockerSource | ManualSource;
 export type AssistantUpdate = Schemas["AssistantUpdate"];
 export type ImportPreview = Schemas["ImportPreview"];
 export type ImportMode = Schemas["ImportRequest"]["mode"];
+export type Endpoint = Schemas["EndpointConfig"];
+export type ManualResult = Schemas["ManualResult"];
+export type DeletedManual = Schemas["DeletedManualResource"];
+export type WebsiteResult = Schemas["WebsiteResult"];
+export type DeletedWebsite = Schemas["DeletedWebsite"];
 
 export class ApiError extends Error {
   constructor(
@@ -113,6 +118,10 @@ async function getSimulation(signal?: AbortSignal): Promise<Simulation | null> {
   }
 }
 
+/** `/api/v1/inventory/{kind}/{source}/{name}`; names may contain slashes (websites). */
+const managed = (kind: "manual" | "websites", source: string, name: string) =>
+  `/api/v1/inventory/${kind}/${encodeURIComponent(source)}/${name.split("/").map(encodeURIComponent).join("/")}`;
+
 const fault = (name: string) => `/api/v1/simulation/faults/${encodeURIComponent(name)}`;
 
 export const api = {
@@ -178,6 +187,29 @@ export const api = {
     request<ConsoleSettings>("POST", "/api/v1/settings/import", undefined, { content, mode }),
   setOnboarding: (done: boolean) =>
     request<ConsoleSettings>("PUT", "/api/v1/settings/onboarding", undefined, { done }),
+  /** Resources declared by hand; `source` defaults to the console's inventory. */
+  addManual: (resource: ManualResource, source?: string) =>
+    request<ManualResult>("POST", "/api/v1/inventory/manual", undefined, {
+      resource,
+      ...(source ? { source } : {}),
+    }),
+  updateManual: (source: string, name: string, resource: ManualResource) =>
+    request<ManualResult>("PUT", managed("manual", source, name), undefined, resource),
+  deleteManual: (source: string, name: string) =>
+    request<DeletedManual>("DELETE", managed("manual", source, name)),
+  restoreManual: (deleted: DeletedManual) =>
+    request<ManualResult>("POST", "/api/v1/inventory/manual/restore", undefined, deleted),
+  addWebsite: (url: string, name?: string) =>
+    request<WebsiteResult>("POST", "/api/v1/inventory/websites", undefined, {
+      url,
+      ...(name ? { name } : {}),
+    }),
+  updateWebsite: (source: string, name: string, endpoint: Endpoint) =>
+    request<WebsiteResult>("PUT", managed("websites", source, name), undefined, endpoint),
+  deleteWebsite: (source: string, name: string) =>
+    request<DeletedWebsite>("DELETE", managed("websites", source, name)),
+  restoreWebsite: (deleted: DeletedWebsite) =>
+    request<WebsiteResult>("POST", "/api/v1/inventory/websites/restore", undefined, deleted),
   audit: (cursor: string | null, signal?: AbortSignal) =>
     getJson<AuditPage>(
       `/api/v1/audit?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,

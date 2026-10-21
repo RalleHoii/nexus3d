@@ -19,10 +19,9 @@ test("a device added by hand is checked, linked and survives export and import",
     await dialog.getByRole("button", { name: "+ Add resource" }).click();
     const editor = dialog.getByRole("form", { name: "Resource" });
     await editor.getByLabel("Name").fill("gateway");
-    await editor.getByLabel("Check").selectOption("tcp");
     // The e2e backend's own port: open, so the check is healthy.
-    await editor.getByLabel("Host").fill("127.0.0.1");
-    await editor.getByLabel("Port").fill("8765");
+    await editor.getByLabel("Address").fill("127.0.0.1:8765");
+    await editor.getByRole("button", { name: /Dependencies and attributes/ }).click();
     await editor.getByLabel("Add dependency").fill("demo/postgres");
     await editor.getByRole("button", { name: "Add" }).click();
     await editor.getByRole("button", { name: "Done" }).click();

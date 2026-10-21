@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 
 import type { Relation, Resource } from "../api/client";
 import { useResource } from "../api/queries";
@@ -46,19 +46,38 @@ function RelationList({ relations, direction, byId, onSelect }: {
   );
 }
 
-export function DetailPanel({ resourceId, byId, onSelect, onInvestigation, onClose }: {
+/** What the console can do with the resource shown (M7c). */
+export interface DetailActions {
+  /** null when it can be changed; otherwise why not. */
+  locked: string | null;
+  edit: () => void;
+  remove: () => void;
+  openMenu: (at: { x: number; y: number }) => void;
+  /** The edit form while editing, shown instead of the details. */
+  editor: ReactNode;
+  stopEditing: () => void;
+  /** "Investigate" was chosen from a menu, the palette or the I key. */
+  investigateRequested: boolean;
+  investigateHandled: () => void;
+}
+
+const TOOL =
+  "mono-label rounded-md border border-line px-2 py-1 text-muted hover:border-line-strong hover:text-fg";
+
+export function DetailPanel({ resourceId, byId, onSelect, onInvestigation, onClose, actions }: {
   resourceId: string;
   byId: ReadonlyMap<string, Resource>;
   onSelect: (id: string) => void;
   onInvestigation: (runId: string) => void;
   onClose: () => void;
+  actions?: DetailActions;
 }) {
   const { data, isError } = useResource(resourceId);
   const heading = useRef<HTMLHeadingElement>(null);
   const focusHeading = useRef(false);
   const loaded = data?.id === resourceId;
 
-  useEscape(onClose);
+  useEscape(actions?.editor ? actions.stopEditing : onClose);
 
   // Following a relation link replaces the clicked button; move focus to the new
   // heading instead of losing it.
@@ -101,6 +120,33 @@ export function DetailPanel({ resourceId, byId, onSelect, onInvestigation, onClo
                 </span>
               )}
             </p>
+            {actions && !actions.editor ? (
+              <div role="toolbar" aria-label="Resource actions" className="mt-3 flex flex-wrap items-center gap-1.5">
+                {actions.locked ? null : (
+                  <>
+                    <button type="button" onClick={actions.edit} className={TOOL}>
+                      Edit
+                    </button>
+                    <button type="button" onClick={actions.remove} className={`${TOOL} hover:text-down`}>
+                      Delete
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  aria-label="More actions"
+                  aria-haspopup="menu"
+                  onClick={(event) => {
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    actions.openMenu({ x: rect.left, y: rect.bottom + 4 });
+                  }}
+                  className={TOOL}
+                >
+                  ⋯
+                </button>
+                {actions.locked ? <p className="w-full pt-1 text-xs text-faint">{actions.locked}</p> : null}
+              </div>
+            ) : null}
           </div>
         ) : (
           <p className="text-sm text-muted">{isError ? "Could not load resource." : "Loading…"}</p>
@@ -115,9 +161,16 @@ export function DetailPanel({ resourceId, byId, onSelect, onInvestigation, onClo
         </button>
       </div>
 
-      {data && (
+      {data && actions?.editor ? <div className="border-t border-line p-4">{actions.editor}</div> : null}
+      {data && !actions?.editor && (
         <>
-          <InvestigateSection kind="resource" targetId={data.id} onOpen={onInvestigation} />
+          <InvestigateSection
+            kind="resource"
+            targetId={data.id}
+            onOpen={onInvestigation}
+            startRequested={actions?.investigateRequested}
+            onStartHandled={actions?.investigateHandled}
+          />
           <Section title="Signals">
             {data.signals.length === 0 ? (
               <p className="text-sm text-muted">

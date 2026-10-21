@@ -8,7 +8,7 @@ const timeline = (page: Page) => page.getByRole("region", { name: "Timeline" });
 test.beforeEach(async ({ page }) => {
   await apiCall(page, "DELETE", "/api/v1/simulation/faults");
   await page.goto("/");
-  await expect(page.getByRole("list", { name: "Resources" }).getByRole("button")).toHaveCount(25);
+  await expect(page.getByRole("list", { name: "Resources" }).locator("[data-resource-id]")).toHaveCount(25);
 });
 
 test.afterEach(async ({ page }) => {
@@ -25,7 +25,7 @@ test("a simulated outage appears as an incident without reloading", async ({ pag
   await expect(card).toBeVisible({ timeout: 3_000 });
   await expect(page.getByText(/Simulation active: Database outage/)).toBeVisible();
   await expect(
-    page.getByRole("list", { name: "Resources" }).getByRole("button", { name: /postgres/ }),
+    page.getByRole("list", { name: "Resources" }).locator("[data-resource-id]").filter({ has: page.getByText("postgres", { exact: true }) }),
   ).toContainText("Database");
   // Newest first; earlier specs may have run the same fault.
   await expect(timeline(page).getByText("postgres: healthy → down").first()).toBeVisible();

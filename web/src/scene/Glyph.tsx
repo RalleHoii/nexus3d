@@ -68,6 +68,7 @@ export function Glyph({
   animate,
   onSelect,
   onHover,
+  onMenu,
 }: {
   id: string;
   type: ResourceType;
@@ -80,6 +81,8 @@ export function Glyph({
   animate: boolean;
   onSelect: (id: string) => void;
   onHover: (id: string | null) => void;
+  /** Right click (or a long press): the resource's actions at that point. */
+  onMenu?: (id: string, at: { x: number; y: number }) => void;
 }) {
   const mesh = useRef<Mesh>(null);
 
@@ -102,6 +105,10 @@ export function Glyph({
         onClick={(e) => {
           e.stopPropagation();
           onSelect(id);
+        }}
+        onContextMenu={(e) => {
+          e.stopPropagation();
+          onMenu?.(id, { x: e.nativeEvent.clientX, y: e.nativeEvent.clientY });
         }}
         onPointerOver={(e) => {
           e.stopPropagation();

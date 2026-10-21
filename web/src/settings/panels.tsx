@@ -16,7 +16,7 @@ import { inputClass, useSave } from "./save";
 export type { PanelProps } from "./kit";
 
 const WEBSITES = "websites";
-const DEFAULT_PROXY_URL = "http://socket-proxy:2375";
+export const DEFAULT_PROXY_URL = "http://socket-proxy:2375";
 
 export function DemoPanel({ settings, submitLabel, onSaved }: PanelProps) {
   const [enabled, setEnabled] = useState(settings.demo.enabled);

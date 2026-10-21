@@ -1,9 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
 
 import { api } from "../api/client";
 import { useSources } from "../api/queries";
-import { SettingsDialog } from "../settings/SettingsDialog";
+import { MOD } from "../ui/keys";
 import { SimulationMenu } from "./Simulation";
 import { timeAgo } from "../ui/time";
 
@@ -28,9 +27,19 @@ function SourcesStatus() {
   }
   if (!data) return <span className="mono-label text-faint">Connecting…</span>;
   return (
-    <ul className="flex items-center gap-4" aria-label="Sources">
+    <ul className="flex min-w-0 items-center gap-4 overflow-hidden" aria-label="Sources">
       {data.map((source) => (
-        <li key={source.id} className="mono-label flex items-center gap-2 text-muted">
+        <li
+          key={source.id}
+          title={
+            source.last_sync_error
+              ? `${source.name}: sync failed`
+              : source.last_sync_at
+                ? `${source.name}: synced ${timeAgo(source.last_sync_at)}`
+                : `${source.name}: never synced`
+          }
+          className="mono-label flex items-center gap-2 whitespace-nowrap text-muted"
+        >
           <span
             aria-hidden
             className={`h-1.5 w-1.5 rounded-full ${source.last_sync_error ? "bg-down" : "bg-healthy"}`}
@@ -39,9 +48,9 @@ function SourcesStatus() {
           {source.last_sync_error ? (
             <span className="text-down">sync failed: {source.last_sync_error}</span>
           ) : source.last_sync_at ? (
-            <span>synced {timeAgo(source.last_sync_at)}</span>
+            <span className="hidden 2xl:inline">synced {timeAgo(source.last_sync_at)}</span>
           ) : (
-            <span>never synced</span>
+            <span className="hidden 2xl:inline">never synced</span>
           )}
         </li>
       ))}
@@ -49,28 +58,18 @@ function SourcesStatus() {
   );
 }
 
-function UserMenu() {
+function UserMenu({ onSettings }: { onSettings: () => void }) {
   const client = useQueryClient();
   const session = client.getQueryData<{ username?: string | null }>(["session"]);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   return (
     <div className="flex items-center gap-2 border-l border-line pl-4">
       <button
         type="button"
-        onClick={() => {
-          setSettingsOpen(true);
-        }}
+        onClick={onSettings}
         className="mono-label rounded-md border border-line px-2 py-1 text-muted hover:border-line-strong hover:text-fg"
       >
         Settings
       </button>
-      {settingsOpen ? (
-        <SettingsDialog
-          onClose={() => {
-            setSettingsOpen(false);
-          }}
-        />
-      ) : null}
       <span className="mono-label normal-case text-muted">{session?.username}</span>
       <button
         type="button"
@@ -84,7 +83,7 @@ function UserMenu() {
               client.setQueryData(["session"], { authenticated: false, setup_required: false });
             });
         }}
-        className="mono-label rounded-md border border-line px-2 py-1 text-muted hover:border-line-strong hover:text-fg"
+        className="mono-label whitespace-nowrap rounded-md border border-line px-2 py-1 text-muted hover:border-line-strong hover:text-fg"
       >
         Sign out
       </button>
@@ -96,10 +95,13 @@ export type View = "3d" | "list" | "audit";
 
 const VIEW_LABEL: Record<View, string> = { "3d": "Topology", list: "List", audit: "Audit" };
 
-export function Header({ view, onView, canRender3d }: {
+export function Header({ view, onView, canRender3d, onAdd, onPalette, onSettings }: {
   view: View;
   onView: (view: View) => void;
   canRender3d: boolean;
+  onAdd: () => void;
+  onPalette: () => void;
+  onSettings: () => void;
 }) {
   return (
     <header className="flex h-12 shrink-0 items-center gap-6 border-b border-line px-4">
@@ -120,10 +122,27 @@ export function Header({ view, onView, canRender3d }: {
           </button>
         ))}
       </div>
+      <button
+        type="button"
+        onClick={onAdd}
+        aria-keyshortcuts="N"
+        className="flex items-center gap-1.5 rounded-md bg-ember px-2.5 py-1 text-sm font-medium text-bg hover:brightness-110"
+      >
+        <span aria-hidden>+</span> Add
+      </button>
+      <button
+        type="button"
+        onClick={onPalette}
+        aria-keyshortcuts="Control+K Meta+K"
+        className="flex w-56 items-center gap-2 rounded-md border border-line px-2.5 py-1 text-left text-sm text-faint hover:border-line-strong hover:text-muted"
+      >
+        <span className="flex-1">Search or run…</span>
+        <kbd className="font-mono text-[11px]">{MOD}K</kbd>
+      </button>
       <SimulationMenu />
       <div className="ml-auto flex items-center gap-4">
         <SourcesStatus />
-        <UserMenu />
+        <UserMenu onSettings={onSettings} />
       </div>
     </header>
   );

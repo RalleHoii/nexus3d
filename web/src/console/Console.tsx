@@ -1,10 +1,27 @@
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useMemo, useState } from "react";
 
-import type { Resource, Status } from "../api/client";
-import { useDiagnosis, useIncident, useTopology } from "../api/queries";
+import { api, type Resource, type Status, type Topology } from "../api/client";
+import { useDiagnosis, useIncident, useSources, useTopology } from "../api/queries";
 import { useEventStream } from "../api/stream";
+import { AddDialog } from "../manage/AddDialog";
+import { buildCommands } from "../manage/commands";
+import { CommandPalette } from "../manage/CommandPalette";
+import { EditResource } from "../manage/EditResource";
+import { type AddPreset, resourceMenu, zoneMenu } from "../manage/menus";
+import { defaultManualSource, dependencyOptions, zonesOf } from "../manage/options";
+import { ShortcutHelp } from "../manage/ShortcutHelp";
+import { useShortcuts } from "../manage/shortcuts";
+import { useToasts } from "../manage/toast";
+import { ToastProvider } from "../manage/Toasts";
+import { findTarget, type Target, useResourceActions, type ViewChanges } from "../manage/useResourceActions";
+import { errorText } from "../settings/save";
+import { SettingsDialog } from "../settings/SettingsDialog";
+import { SETTINGS_TABS } from "../settings/tabs";
+import { useSettings } from "../settings/useSettings";
 import { type Filters, isFiltering, matches, NO_FILTERS } from "../topology/filters";
 import { supportsWebGL } from "../scene/webgl";
+import { download } from "../ui/download";
+import { Menu } from "../ui/Menu";
 import { AuditLog } from "./AuditLog";
 import { DetailPanel } from "./DetailPanel";
 import { DiagnosisPanel } from "./DiagnosisPanel";
@@ -33,18 +50,75 @@ function focusElement(selector: string) {
 
 type Selection = { kind: "resource" | "incident" | "diagnosis"; id: string } | null;
 
+type OpenMenu =
+  | { kind: "resource"; id: string; at: { x: number; y: number } }
+  | { kind: "zone"; zone: string | null; at: { x: number; y: number } }
+  | null;
+
+/** Leave out what was just deleted, until a refresh no longer reports it. */
+function withoutHidden(topology: Topology, hidden: ReadonlySet<string>): Topology {
+  if (hidden.size === 0) return topology;
+  return {
+    ...topology,
+    resources: topology.resources.filter((r) => !hidden.has(r.id)),
+    relations: topology.relations.filter((r) => !hidden.has(r.from_id) && !hidden.has(r.to_id)),
+  };
+}
+
+function EmptyInventory({ onAdd }: { onAdd: (preset: AddPreset) => void }) {
+  return (
+    <div className="space-y-3">
+      <p className="text-fg">Nothing to watch yet.</p>
+      <p>Add what Nexus3d should keep an eye on. It only reads, never changes anything.</p>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={() => { onAdd({ kind: "website" }); }} className="rounded-md bg-ember px-3 py-1.5 text-sm font-medium text-bg">
+          + Website
+        </button>
+        <button type="button" onClick={() => { onAdd({ kind: "device" }); }} className="rounded-md border border-line-strong px-3 py-1.5 text-sm text-fg hover:border-ember">
+          + Device or service
+        </button>
+        <button type="button" onClick={() => { onAdd({ kind: "import" }); }} className="mono-label px-2 py-1.5 text-muted hover:text-fg">
+          Import a configuration
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function Console() {
+  return (
+    <ToastProvider>
+      <ConsoleView />
+    </ToastProvider>
+  );
+}
+
+function ConsoleView() {
   useEventStream();
   const query = useTopology();
-  const topology = query.data;
+  const sourcesQuery = useSources();
+  const settings = useSettings().data;
+  const toasts = useToasts();
   const canRender3d = useMemo(() => supportsWebGL(), []);
   const [view, setView] = useState<View>(canRender3d ? "3d" : "list");
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [selection, setSelection] = useState<Selection>(null);
   const [fitToken, setFitToken] = useState(0);
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
+  const [pending, setPending] = useState<Target | null>(null);
+  const [adding, setAdding] = useState<AddPreset | null>(null);
+  const [menu, setMenu] = useState<OpenMenu>(null);
+  const [palette, setPalette] = useState(false);
+  const [help, setHelp] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ id: string; focus: "name" | "dependency" } | null>(null);
+  const [investigate, setInvestigate] = useState<string | null>(null);
 
+  const raw = query.data;
+  const topology = useMemo(() => (raw ? withoutHidden(raw, hidden) : undefined), [raw, hidden]);
   const resources = useMemo(() => topology?.resources ?? [], [topology]);
   const byId = useMemo(() => new Map(resources.map((r) => [r.id, r])), [resources]);
+  const sourceById = useMemo(() => new Map((sourcesQuery.data ?? []).map((s) => [s.id, s])), [sourcesQuery.data]);
   const visible = useMemo(
     () => resources.filter((r) => matches(r, filters)).sort(byAttention),
     [resources, filters],
@@ -57,6 +131,20 @@ export function Console() {
     return c;
   }, [resources]);
 
+  // Forget hidden resources once a refresh no longer reports them.
+  if (raw && hidden.size > 0) {
+    const present = new Set(raw.resources.map((r) => r.id));
+    const still = [...hidden].filter((id) => present.has(id));
+    if (still.length !== hidden.size) setHidden(new Set(still));
+  }
+  // Select what was just added or renamed as soon as a refresh shows it.
+  if (pending) {
+    const found = findTarget(pending, resources, sourceById);
+    if (found) {
+      setPending(null);
+      setSelection({ kind: "resource", id: found.id });
+    }
+  }
   // A resource that disappears on refresh drops the selection for good, so the
   // panel does not reopen by itself if it comes back later.
   if (selection?.kind === "resource" && topology && !byId.has(selection.id)) setSelection(null);
@@ -64,6 +152,7 @@ export function Console() {
     selection?.kind === "resource" && byId.has(selection.id) ? selection.id : null;
   const selectedIncident = selection?.kind === "incident" ? selection.id : null;
   const selectedRun = selection?.kind === "diagnosis" ? selection.id : null;
+  const selected = selectedResource ? byId.get(selectedResource) : undefined;
 
   // A focused incident highlights its failing members and what depends on them;
   // a finished investigation highlights what it examined as affected and its causes.
@@ -84,21 +173,141 @@ export function Console() {
     return null;
   }, [incident.data, selectedIncident, run.data, selectedRun]);
 
-  const selectResource = (id: string) => {
+  const selectResource = useCallback((id: string) => {
     setSelection({ kind: "resource", id });
-  };
+  }, []);
   const selectIncident = (id: string) => {
     setSelection({ kind: "incident", id });
   };
   const openRun = (id: string) => {
     setSelection({ kind: "diagnosis", id });
   };
+
+  const changes = useMemo<ViewChanges>(
+    () => ({
+      hide: (id) => {
+        setHidden((h) => new Set(h).add(id));
+      },
+      unhide: (id) => {
+        setHidden((h) => {
+          const next = new Set(h);
+          next.delete(id);
+          return next;
+        });
+      },
+      select: selectResource,
+      reveal: setPending,
+    }),
+    [selectResource],
+  );
+  const actions = useResourceActions({ sourceById, settings }, changes);
+
+  const intents = useMemo(
+    () => ({
+      investigate: (r: Resource) => {
+        setSelection({ kind: "resource", id: r.id });
+        setInvestigate(r.id);
+      },
+      edit: (r: Resource, focus: "name" | "dependency" = "name") => {
+        const { handle, reason } = actions.managed(r);
+        if (!handle) {
+          toasts.show({ message: reason, tone: "error" });
+          return;
+        }
+        setSelection({ kind: "resource", id: r.id });
+        setEditing({ id: r.id, focus });
+      },
+    }),
+    [actions, toasts],
+  );
+
+  /** Delete, then keep the keyboard where it was: on the next row of the list. */
+  const remove = (r: Resource) => {
+    const at = visible.findIndex((x) => x.id === r.id);
+    const next = visible[at + 1] ?? visible[at - 1];
+    const fromList = document.activeElement?.closest('[aria-label="Resources"]') !== null;
+    actions.remove(r);
+    if (fromList || document.activeElement === document.body) {
+      requestAnimationFrame(() => {
+        focusElement(next ? `[data-resource-id="${CSS.escape(next.id)}"]` : "main");
+      });
+    }
+  };
+  const removeAction = { ...actions, remove };
+
   const show3d = view === "3d" && canRender3d;
   const shownView: View = view === "audit" ? "audit" : show3d ? "3d" : "list";
+  const fit = () => {
+    setFitToken((n) => n + 1);
+  };
+  const investigateHandled = useCallback(() => {
+    setInvestigate(null);
+  }, []);
+  const editedSource = editing && selected ? actions.managed(selected).handle?.source : undefined;
+  const options = editedSource ? dependencyOptions(resources, sourceById, editedSource) : [];
+  const zones = useMemo(() => zonesOf(resources), [resources]);
+
+  useShortcuts({
+    n: () => {
+      setAdding({});
+      return true;
+    },
+    e: () => {
+      if (!selected) return false;
+      intents.edit(selected);
+      return true;
+    },
+    delete: () => {
+      if (!selected || editing) return false;
+      remove(selected);
+      return true;
+    },
+    i: () => {
+      if (!selected) return false;
+      intents.investigate(selected);
+      return true;
+    },
+    "/": () => {
+      const search = document.querySelector<HTMLInputElement>('input[aria-label="Search resources"]');
+      if (!search) return false;
+      search.focus();
+      return true;
+    },
+    "?": () => {
+      setHelp(true);
+      return true;
+    },
+    "mod+k": () => {
+      setMenu(null);
+      setPalette(true);
+      return true;
+    },
+    "mod+z": () => toasts.undo(),
+  });
+
+  const menuResource = menu?.kind === "resource" ? byId.get(menu.id) : undefined;
+  const openMenu = menuResource ? resourceMenu(menuResource, removeAction, intents) : null;
+  const closeMenu = useCallback(() => {
+    setMenu(null);
+  }, []);
+  const filtering = isFiltering(filters);
 
   return (
     <div className="flex h-svh flex-col">
-      <Header view={shownView} onView={setView} canRender3d={canRender3d} />
+      <Header
+        view={shownView}
+        onView={setView}
+        canRender3d={canRender3d}
+        onAdd={() => {
+          setAdding({});
+        }}
+        onPalette={() => {
+          setPalette(true);
+        }}
+        onSettings={() => {
+          setSettingsTab("");
+        }}
+      />
       <SimulationBanner />
       {!canRender3d && (
         <p role="status" className="border-b border-line bg-raised px-4 py-2 text-sm text-muted">
@@ -129,7 +338,7 @@ export function Console() {
               counts={counts}
             />
             <p className="mono-label px-4 py-2 text-faint">
-              {isFiltering(filters)
+              {filtering
                 ? `${String(visible.length)} of ${String(resources.length)} resources`
                 : `${String(resources.length)} resources`}
             </p>
@@ -139,7 +348,11 @@ export function Console() {
                   resources={visible}
                   selectedId={selectedResource}
                   onSelect={selectResource}
+                  onMenu={(id, at) => {
+                    setMenu({ kind: "resource", id, at });
+                  }}
                   wide={!show3d}
+                  empty={resources.length === 0 && !filtering ? <EmptyInventory onAdd={setAdding} /> : undefined}
                 />
               ) : (
                 <p className="p-4 text-sm text-muted">
@@ -160,16 +373,27 @@ export function Console() {
                       onSelect={(id) => {
                         setSelection(id === null ? null : { kind: "resource", id });
                       }}
+                      onResourceMenu={(id, at) => {
+                        setMenu({ kind: "resource", id, at });
+                      }}
+                      onZoneMenu={(zone, at) => {
+                        setMenu({ kind: "zone", zone, at });
+                      }}
                       fitToken={fitToken}
                       focusIds={focusIds}
                     />
                   </Suspense>
                 )}
+                {topology && resources.length === 0 ? (
+                  <div className="pointer-events-none absolute inset-0 grid place-items-center">
+                    <p className="pointer-events-auto rounded-lg border border-line bg-raised/90 px-4 py-3 text-sm text-muted">
+                      Empty so far. Press <kbd className="font-mono text-fg">N</kbd> or right-click here to add something.
+                    </p>
+                  </div>
+                ) : null}
                 <button
                   type="button"
-                  onClick={() => {
-                    setFitToken((n) => n + 1);
-                  }}
+                  onClick={fit}
                   className="mono-label absolute bottom-4 right-4 rounded-md border border-line bg-raised px-3 py-1.5 text-muted hover:border-line-strong hover:text-fg"
                 >
                   Fit view
@@ -182,16 +406,52 @@ export function Console() {
               className={show3d ? "h-44 shrink-0 border-t border-line" : "min-h-0 flex-1"}
             />
           </div>
-          {selectedResource && (
+          {selectedResource && selected && (
             <DetailPanel
+              key={selectedResource}
               resourceId={selectedResource}
               byId={byId}
               onSelect={selectResource}
               onInvestigation={openRun}
               onClose={() => {
                 setSelection(null);
+                setEditing(null);
                 focusElement(`[data-resource-id="${CSS.escape(selectedResource)}"]`);
               }}
+              actions={(() => {
+                const { handle, reason } = actions.managed(selected);
+                return {
+                  locked: reason,
+                  edit: () => {
+                    intents.edit(selected);
+                  },
+                  remove: () => {
+                    remove(selected);
+                  },
+                  openMenu: (at) => {
+                    setMenu({ kind: "resource", id: selected.id, at });
+                  },
+                  editor:
+                    editing?.id === selected.id && handle ? (
+                      <EditResource
+                        resource={selected}
+                        handle={handle}
+                        actions={actions}
+                        options={options}
+                        zones={zones}
+                        focus={editing.focus}
+                        onDone={() => {
+                          setEditing(null);
+                        }}
+                      />
+                    ) : null,
+                  stopEditing: () => {
+                    setEditing(null);
+                  },
+                  investigateRequested: investigate === selected.id,
+                  investigateHandled,
+                };
+              })()}
             />
           )}
           {selectedIncident && (
@@ -219,6 +479,81 @@ export function Console() {
           )}
         </main>
       )}
+
+      {openMenu && menu ? (
+        <Menu label={`Actions for ${menuResource?.name ?? ""}`} entries={openMenu.entries} note={openMenu.note} at={menu.at} onClose={closeMenu} />
+      ) : null}
+      {menu?.kind === "zone" ? (
+        <Menu
+          label={menu.zone ? `Zone ${menu.zone}` : "Topology"}
+          entries={zoneMenu(menu.zone, { add: setAdding, fit })}
+          at={menu.at}
+          onClose={closeMenu}
+        />
+      ) : null}
+      {adding ? (
+        <AddDialog
+          preset={adding}
+          settings={settings}
+          actions={actions}
+          options={dependencyOptions(resources, sourceById, defaultManualSource(settings))}
+          zones={zones}
+          onClose={() => {
+            setAdding(null);
+          }}
+        />
+      ) : null}
+      {palette ? (
+        <CommandPalette
+          commands={buildCommands({
+            resources,
+            selected,
+            actions: removeAction,
+            intents: {
+              ...intents,
+              add: setAdding,
+              select: selectResource,
+              view: setView,
+              fit: show3d ? fit : null,
+              settings: (tab) => {
+                setSettingsTab(tab ?? "");
+              },
+              exportConfiguration: () => {
+                api.exportSettings().then(
+                  (text) => {
+                    download(text, "nexus3d-config.yaml");
+                  },
+                  (error: unknown) => {
+                    toasts.show({ message: errorText(error), tone: "error" });
+                  },
+                );
+              },
+              help: () => {
+                setHelp(true);
+              },
+            },
+            settingsTabs: [...SETTINGS_TABS],
+          })}
+          onClose={() => {
+            setPalette(false);
+          }}
+        />
+      ) : null}
+      {help ? (
+        <ShortcutHelp
+          onClose={() => {
+            setHelp(false);
+          }}
+        />
+      ) : null}
+      {settingsTab !== null ? (
+        <SettingsDialog
+          initialTab={settingsTab || undefined}
+          onClose={() => {
+            setSettingsTab(null);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

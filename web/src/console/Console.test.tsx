@@ -16,6 +16,16 @@ import type {
 } from "../api/client";
 import { Console } from "./Console";
 
+/** A resource's row in the list (not its "⋯" button). */
+async function row(name: string): Promise<HTMLElement> {
+  const list = await screen.findByRole("list", { name: "Resources" });
+  return within(list).getByRole("button", { name: new RegExp(`^(?!Actions for).*${name}`) });
+}
+
+function rows(list: HTMLElement): HTMLElement[] {
+  return within(list).getAllByRole("button").filter((b) => b.hasAttribute("data-resource-id"));
+}
+
 function resource(id: string, name: string, overrides: Partial<Resource> = {}): Resource {
   return {
     id,
@@ -308,9 +318,7 @@ describe("Console", () => {
     renderConsole();
 
     const list = await screen.findByRole("list", { name: "Resources" });
-    const names = within(list)
-      .getAllByRole("button")
-      .map((b) => b.textContent);
+    const names = rows(list).map((b) => b.textContent);
     expect(names[0]).toContain("postgres");
     expect(names[1]).toContain("grafana");
     expect(names[1]).toContain("stale");
@@ -327,13 +335,13 @@ describe("Console", () => {
     );
 
     const list = screen.getByRole("list", { name: "Resources" });
-    expect(within(list).getAllByRole("button")).toHaveLength(1);
+    expect(rows(list)).toHaveLength(1);
     expect(screen.getByText("1 of 3 resources")).toBeDefined();
   });
 
   it("shows details, signals and relations of the selected resource", async () => {
     renderConsole();
-    fireEvent.click(await screen.findByRole("button", { name: /shop-api/ }));
+    fireEvent.click(await row("shop-api"));
 
     const panel = await screen.findByRole("complementary", { name: "Resource details" });
     expect(await within(panel).findByText("HTTP 200")).toBeDefined();
@@ -343,7 +351,7 @@ describe("Console", () => {
 
   it("renders untrusted attribute values as text, not HTML", async () => {
     renderConsole();
-    fireEvent.click(await screen.findByRole("button", { name: /shop-api/ }));
+    fireEvent.click(await row("shop-api"));
 
     const panel = await screen.findByRole("complementary", { name: "Resource details" });
     expect(await within(panel).findByText("<img src=x onerror=alert(1)>")).toBeDefined();
@@ -352,7 +360,7 @@ describe("Console", () => {
 
   it("closes the details with Escape and returns focus to the list", async () => {
     renderConsole();
-    const item = await screen.findByRole("button", { name: /shop-api/ });
+    const item = await row("shop-api");
     fireEvent.click(item);
     await screen.findByRole("complementary", { name: "Resource details" });
 
@@ -371,7 +379,7 @@ describe("Console", () => {
 
   it("drops the selection when the resource disappears", async () => {
     const client = renderConsole();
-    fireEvent.click(await screen.findByRole("button", { name: /shop-api/ }));
+    fireEvent.click(await row("shop-api"));
     await screen.findByRole("complementary", { name: "Resource details" });
 
     act(() => {
@@ -384,7 +392,7 @@ describe("Console", () => {
     act(() => {
       client.setQueryData(["topology"], baseTopology);
     });
-    expect(await screen.findByRole("button", { name: /shop-api/ })).toBeDefined();
+    expect(await row("shop-api")).toBeDefined();
     expect(details()).toBeNull();
   });
 
@@ -439,7 +447,7 @@ describe("Console", () => {
       ],
     };
     renderConsole();
-    fireEvent.click(await screen.findByRole("button", { name: /shop-api/ }));
+    fireEvent.click(await row("shop-api"));
     await screen.findByRole("complementary", { name: "Resource details" });
     const trigger = await screen.findByRole("button", { name: "Simulate" });
     fireEvent.click(trigger);
@@ -454,7 +462,7 @@ describe("Console", () => {
 
   it("investigates a resource and shows the cited report", async () => {
     renderConsole();
-    fireEvent.click(await screen.findByRole("button", { name: /shop-api/ }));
+    fireEvent.click(await row("shop-api"));
     const details = await screen.findByRole("complementary", { name: "Resource details" });
     fireEvent.click(await within(details).findByRole("button", { name: "Investigate this resource" }));
 
@@ -468,7 +476,7 @@ describe("Console", () => {
 
   it("shows evidence as text and returns focus to its chip", async () => {
     renderConsole();
-    fireEvent.click(await screen.findByRole("button", { name: /shop-api/ }));
+    fireEvent.click(await row("shop-api"));
     const details = await screen.findByRole("complementary", { name: "Resource details" });
     fireEvent.click(await within(details).findByRole("button", { name: "Investigate this resource" }));
     const panel = await screen.findByRole("complementary", { name: "Investigation" });
@@ -503,7 +511,7 @@ describe("Console", () => {
   it("cancels a running investigation", async () => {
     started = running;
     renderConsole();
-    fireEvent.click(await screen.findByRole("button", { name: /shop-api/ }));
+    fireEvent.click(await row("shop-api"));
     const details = await screen.findByRole("complementary", { name: "Resource details" });
     fireEvent.click(await within(details).findByRole("button", { name: "Investigate this resource" }));
     const panel = await screen.findByRole("complementary", { name: "Investigation" });
@@ -517,7 +525,7 @@ describe("Console", () => {
 
   it("says that nothing leaves the server without an AI assistant", async () => {
     renderConsole();
-    fireEvent.click(await screen.findByRole("button", { name: /shop-api/ }));
+    fireEvent.click(await row("shop-api"));
     const details = await screen.findByRole("complementary", { name: "Resource details" });
 
     expect(await within(details).findByText(/no data leaves this server/)).toBeDefined();
@@ -537,7 +545,7 @@ describe("Console", () => {
       sends: ["Collected evidence after redaction"],
     };
     renderConsole();
-    fireEvent.click(await screen.findByRole("button", { name: /shop-api/ }));
+    fireEvent.click(await row("shop-api"));
     const details = await screen.findByRole("complementary", { name: "Resource details" });
 
     const box = await within(details).findByRole("checkbox", { name: /AI assistant/ });
@@ -567,7 +575,7 @@ describe("Console", () => {
       report: run.report && { ...run.report, author: "anthropic:claude-opus-5-5" },
     };
     renderConsole();
-    fireEvent.click(await screen.findByRole("button", { name: /shop-api/ }));
+    fireEvent.click(await row("shop-api"));
     const details = await screen.findByRole("complementary", { name: "Resource details" });
     fireEvent.click(await within(details).findByRole("button", { name: "Investigate this resource" }));
     const panel = await screen.findByRole("complementary", { name: "Investigation" });

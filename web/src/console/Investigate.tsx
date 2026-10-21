@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import type { AssistantInfo, Run, TargetKind } from "../api/client";
 import { useAssistant, useDiagnosesFor, useStartDiagnosis } from "../api/queries";
@@ -65,22 +65,41 @@ function AssistantChoice({ info, use, onUse }: {
   );
 }
 
-/** Start a read-only investigation of a resource or incident and list recent ones. */
-export function InvestigateSection({ kind, targetId, onOpen }: {
+/**
+ * Start a read-only investigation of a resource or incident and list recent ones.
+ * `startRequested` (menu, palette, I key) starts it at once when no AI assistant is
+ * configured; with one, it moves focus here first, where it says what would be sent.
+ */
+export function InvestigateSection({ kind, targetId, onOpen, startRequested = false, onStartHandled }: {
   kind: TargetKind;
   targetId: string;
   onOpen: (runId: string) => void;
+  startRequested?: boolean;
+  onStartHandled?: () => void;
 }) {
   const start = useStartDiagnosis(onOpen);
   const recent = useDiagnosesFor(targetId);
   const assistant = useAssistant();
   const [useAi, setUseAi] = useState(true);
   const withAi = useAi && assistant.data?.enabled === true;
+  const button = useRef<HTMLButtonElement>(null);
+  const enabled = assistant.data?.enabled;
+  const { mutate } = start;
+  useEffect(() => {
+    if (!startRequested || enabled === undefined) return;
+    onStartHandled?.();
+    if (enabled) {
+      button.current?.focus(); // also scrolls it into view
+    } else {
+      mutate({ kind, id: targetId, useAssistant: false });
+    }
+  }, [startRequested, enabled, mutate, kind, targetId, onStartHandled]);
   const runs = recent.data ?? [];
 
   return (
     <Section title="Investigate">
       <button
+        ref={button}
         type="button"
         disabled={start.isPending}
         onClick={() => {

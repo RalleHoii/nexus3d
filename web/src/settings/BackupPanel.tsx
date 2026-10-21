@@ -1,17 +1,9 @@
 import { useRef, useState } from "react";
 
 import { api, type ImportMode, type ImportPreview } from "../api/client";
+import { download } from "../ui/download";
 import { Choice, Panel, type PanelProps, Submit } from "./kit";
 import { errorText, inputClass, useSave } from "./save";
-
-function download(text: string, filename: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "application/yaml" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  link.click();
-  URL.revokeObjectURL(url);
-}
 
 function Names({ label, names, tone }: { label: string; names: string[]; tone: string }) {
   if (!names.length) return null;
@@ -22,11 +14,15 @@ function Names({ label, names, tone }: { label: string; names: string[]; tone: s
   );
 }
 
-/** Export and import of the configuration (ADR 0016). `importOnly` for the setup assistant. */
-export function BackupPanel({ submitLabel, onSaved, importOnly = false }: PanelProps & { importOnly?: boolean }) {
+/** Export and import of the configuration (ADR 0016). `importOnly` for the setup assistant
+ * and the Add dialog. */
+export function BackupPanel({ submitLabel, onSaved, importOnly = false, defaultMode }: PanelProps & {
+  importOnly?: boolean;
+  defaultMode?: ImportMode;
+}) {
   const [exportError, setExportError] = useState<string | null>(null);
   const [content, setContent] = useState("");
-  const [mode, setMode] = useState<ImportMode>(importOnly ? "replace" : "merge");
+  const [mode, setMode] = useState<ImportMode>(defaultMode ?? (importOnly ? "replace" : "merge"));
   // The preview and what it was made for: Import applies exactly that, and only while
   // the text and mode are still the same.
   const [shown, setShown] = useState<{ text: string; how: ImportMode; result: ImportPreview } | null>(null);

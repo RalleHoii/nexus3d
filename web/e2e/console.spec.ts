@@ -51,15 +51,18 @@ async function brightness(page: Page, point: { x: number; y: number }): Promise<
 
 const details = (page: Page) => page.getByRole("complementary", { name: "Resource details" });
 const list = (page: Page) => page.getByRole("list", { name: "Resources" });
+/** The resources' rows, without their "⋯" buttons. */
+const rows = (page: Page) => list(page).locator("[data-resource-id]");
+const row = (page: Page, name: string) => rows(page).filter({ has: page.getByText(name, { exact: true }) });
 
 test.beforeEach(async ({ page }) => {
   await apiCall(page, "DELETE", "/api/v1/simulation/faults"); // start from the plain demo
   await page.goto("/");
-  await expect(list(page).getByRole("button")).toHaveCount(25);
+  await expect(rows(page)).toHaveCount(25);
 });
 
 test("selecting a resource in the list shows its details", async ({ page }) => {
-  await list(page).getByRole("button", { name: /postgres/ }).click();
+  await row(page, "postgres").click();
 
   await expect(details(page).getByRole("heading", { name: "postgres" })).toBeVisible();
   await expect(details(page).getByText("42 of 200")).toBeVisible();
@@ -71,7 +74,7 @@ test("selecting a resource in the 3D view shows its details", async ({ page }, t
 
   await expect(details(page).getByRole("heading", { name: "backup" })).toBeVisible();
   await expect(details(page).getByText(/26 hours ago/)).toBeVisible();
-  await expect(list(page).getByRole("button", { name: /backup/ })).toHaveAttribute(
+  await expect(row(page, "backup")).toHaveAttribute(
     "aria-current",
     "true",
   );
@@ -92,16 +95,16 @@ test("clicking empty space in the 3D view clears the selection", async ({ page }
 
 test("status and type filters narrow the list", async ({ page }) => {
   await page.getByRole("group", { name: "Filter by status" }).getByRole("button", { name: /Degraded/ }).click();
-  await expect(list(page).getByRole("button")).toHaveCount(1);
+  await expect(rows(page)).toHaveCount(1);
   await expect(page.getByText("1 of 25 resources")).toBeVisible();
 
   await page.getByRole("group", { name: "Filter by status" }).getByRole("button", { name: /Degraded/ }).click();
   await page.getByRole("group", { name: "Filter by type" }).getByRole("button", { name: "Host" }).click();
-  await expect(list(page).getByRole("button")).toHaveCount(4);
+  await expect(rows(page)).toHaveCount(4);
 });
 
 test("stale data is shown as unknown", async ({ page }) => {
-  const grafana = list(page).getByRole("button", { name: /grafana/ });
+  const grafana = row(page, "grafana");
   await expect(grafana).toContainText("stale");
   await grafana.click();
   await expect(details(page).getByText(/last reported healthy/)).toBeVisible();
@@ -111,7 +114,7 @@ test("the list view works without the 3D canvas", async ({ page }) => {
   await page.getByRole("group", { name: "View" }).getByRole("button", { name: "List" }).click();
 
   await expect(page.locator("canvas")).toHaveCount(0);
-  await list(page).getByRole("button", { name: /redis/ }).click();
+  await row(page, "redis").click();
   await expect(details(page).getByRole("heading", { name: "redis" })).toBeVisible();
 });
 
@@ -129,7 +132,7 @@ test("filtering dims resources in the 3D view", async ({ page }) => {
     .getByRole("group", { name: "Filter by status" })
     .getByRole("button", { name: /Degraded/ })
     .click();
-  await expect(list(page).getByRole("button")).toHaveCount(1);
+  await expect(rows(page)).toHaveCount(1);
 
   await expect.poll(() => brightness(page, point)).toBeLessThan(before * 0.6);
 });

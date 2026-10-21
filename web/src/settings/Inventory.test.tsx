@@ -113,9 +113,9 @@ describe("inventory", () => {
     fireEvent.click(screen.getByRole("button", { name: "+ Add resource" }));
     const editor = screen.getByRole("form", { name: "Resource" });
     fireEvent.change(within(editor).getByLabelText("Name"), { target: { value: "router" } });
-    fireEvent.change(within(editor).getByLabelText("Check"), { target: { value: "tcp" } });
-    fireEvent.change(within(editor).getByLabelText("Host"), { target: { value: "192.0.2.1" } });
-    fireEvent.change(within(editor).getByLabelText("Port"), { target: { value: "443" } });
+    fireEvent.change(within(editor).getByLabelText("Address"), { target: { value: "192.0.2.1:443" } });
+    expect(within(editor).getByText(/connecting to port 443/)).toBeDefined();
+    fireEvent.click(within(editor).getByRole("button", { name: /Dependencies and attributes/ }));
     fireEvent.change(within(editor).getByLabelText("Add dependency"), { target: { value: "demo/postgres" } });
     fireEvent.click(within(editor).getByRole("button", { name: "Add" }));
     fireEvent.change(within(editor).getByLabelText("Attributes"), { target: { value: "ip=192.0.2.1\nrole = gateway" } });

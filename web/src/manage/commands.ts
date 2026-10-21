@@ -1,0 +1,82 @@
+import type { Resource } from "../api/client";
+import type { View } from "../console/Header";
+import { SHARED_ZONE } from "../topology/layout";
+import { TYPE_LABEL } from "../topology/vocabulary";
+import type { Command } from "./CommandPalette";
+import type { AddPreset, ResourceIntents } from "./menus";
+import type { ResourceActions } from "./useResourceActions";
+
+export interface CommandContext {
+  resources: readonly Resource[];
+  selected: Resource | undefined;
+  actions: ResourceActions;
+  intents: ResourceIntents & {
+    add: (preset: AddPreset) => void;
+    select: (id: string) => void;
+    view: (view: View) => void;
+    fit: (() => void) | null;
+    settings: (tab?: string) => void;
+    exportConfiguration: () => void;
+    help: () => void;
+  };
+  settingsTabs: string[];
+}
+
+/** Everything the command palette offers, built from the same actions as the menus. */
+export function buildCommands({ resources, selected, actions, intents, settingsTabs }: CommandContext): Command[] {
+  const commands: Command[] = [];
+  if (selected) {
+    const { handle } = actions.managed(selected);
+    commands.push({
+      id: "sel-investigate",
+      group: "Selected",
+      label: `Investigate ${selected.name}`,
+      hint: "I",
+      run: () => { intents.investigate(selected); },
+    });
+    if (handle) {
+      commands.push(
+        { id: "sel-edit", group: "Selected", label: `Edit ${selected.name}`, hint: "E", run: () => { intents.edit(selected); } },
+        { id: "sel-delete", group: "Selected", label: `Delete ${selected.name}`, hint: "Del", keywords: "remove", run: () => { actions.remove(selected); } },
+      );
+    }
+    if (handle?.kind === "manual") {
+      commands.push({
+        id: "sel-dependency",
+        group: "Selected",
+        label: `Add a dependency to ${selected.name}`,
+        run: () => { intents.edit(selected, "dependency"); },
+      });
+    }
+    commands.push({ id: "sel-copy", group: "Selected", label: `Copy the name ${selected.name}`, run: () => { actions.copyName(selected); } });
+  }
+  commands.push(
+    { id: "add-website", group: "Actions", label: "Add website", hint: "N", keywords: "new url http probe", run: () => { intents.add({ kind: "website" }); } },
+    { id: "add-device", group: "Actions", label: "Add device or service", keywords: "new router nas switch by hand manual", run: () => { intents.add({ kind: "device" }); } },
+    { id: "add-docker", group: "Actions", label: "Add Docker host", keywords: "new containers socket proxy", run: () => { intents.add({ kind: "docker" }); } },
+    { id: "import", group: "Actions", label: "Import configuration", keywords: "restore backup yaml", run: () => { intents.add({ kind: "import" }); } },
+    { id: "export", group: "Actions", label: "Export configuration", keywords: "download backup yaml", run: intents.exportConfiguration },
+    { id: "help", group: "Actions", label: "Keyboard shortcuts", hint: "?", keywords: "help keys", run: intents.help },
+    { id: "view-3d", group: "Views", label: "Show topology (3D)", run: () => { intents.view("3d"); } },
+    { id: "view-list", group: "Views", label: "Show list", run: () => { intents.view("list"); } },
+    { id: "view-audit", group: "Views", label: "Show audit log", keywords: "history who", run: () => { intents.view("audit"); } },
+  );
+  if (intents.fit) {
+    const fit = intents.fit;
+    commands.push({ id: "fit", group: "Views", label: "Fit view", keywords: "camera zoom", run: fit });
+  }
+  for (const tab of settingsTabs) {
+    commands.push({ id: `settings-${tab}`, group: "Settings", label: `Settings: ${tab}`, keywords: "preferences configure", run: () => { intents.settings(tab); } });
+  }
+  for (const r of resources) {
+    commands.push({
+      id: `resource-${r.id}`,
+      group: "Resources",
+      label: r.name,
+      hint: `${TYPE_LABEL[r.type]} · ${r.zone ?? SHARED_ZONE}`,
+      keywords: `${r.external_id} ${r.zone ?? ""} ${r.status}`,
+      run: () => { intents.select(r.id); },
+    });
+  }
+  return commands;
+}

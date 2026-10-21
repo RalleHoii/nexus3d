@@ -1,0 +1,49 @@
+import type { Resource, Source } from "../api/client";
+
+/** A resource the console can change, and how to address it in the API. */
+export type Handle =
+  | { kind: "manual"; source: string; name: string }
+  | { kind: "website"; source: string; name: string };
+
+export type Managed = { handle: Handle; reason: null } | { handle: null; reason: string };
+
+const SITE = "site:";
+
+function locked(reason: string): Managed {
+  return { handle: null, reason };
+}
+
+/**
+ * Whether and how the console can change `resource`. Everything else says why not,
+ * so menus can show the reason instead of hiding the action.
+ */
+export function managedOf(resource: Resource, source: Source | undefined): Managed {
+  if (!source) return locked("Its source is not known yet.");
+  if (source.managed_by === "file") return locked("Declared in nexus.yaml: change it there.");
+  if (source.managed_by === "server") {
+    return locked(
+      source.kind === "mock"
+        ? "Part of the demo: switch the demo off in Settings."
+        : "Set by the server's configuration.",
+    );
+  }
+  if (source.kind === "manual") {
+    return { handle: { kind: "manual", source: source.name, name: resource.external_id }, reason: null };
+  }
+  if (source.kind === "probe") {
+    if (resource.external_id.startsWith(SITE)) {
+      const name = resource.external_id.slice(SITE.length);
+      return { handle: { kind: "website", source: source.name, name }, reason: null };
+    }
+    return locked("Follows from a website: change or delete the website.");
+  }
+  if (source.kind === "docker") {
+    return locked(`Discovered by Docker (${source.name}): remove the host in Settings to drop it.`);
+  }
+  return locked(`Discovered by ${source.name}.`);
+}
+
+/** `<source>/<external id>`: how a hand-made resource refers to any other. */
+export function reference(resource: Resource, source: Source | undefined): string | null {
+  return source ? `${source.name}/${resource.external_id}` : null;
+}
