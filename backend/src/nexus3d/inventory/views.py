@@ -49,6 +49,7 @@ class ResourceView(BaseModel):
     name: str
     zone: str | None
     attributes: dict[str, AttributeValue]
+    tags: list[str] = Field(default_factory=list)
     status: Status = Field(description="Worst current status over all signals.")
     stale: bool = Field(description="True if any signal is stale.")
     simulated: bool = Field(description="True if any current signal is simulated.")

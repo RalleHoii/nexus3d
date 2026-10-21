@@ -240,6 +240,7 @@ let assistantInfo: AssistantInfo = {
   model: null,
   endpoint: null,
   sends: [],
+  zero_retention: false,
 };
 let startBody: Record<string, unknown> | null = null;
 let simulation: Simulation | null = null;
@@ -256,7 +257,7 @@ beforeEach(() => {
   started = run;
   cancelled = false;
   startBody = null;
-  assistantInfo = { enabled: false, provider: "none", model: null, endpoint: null, sends: [] };
+  assistantInfo = { enabled: false, provider: "none", model: null, endpoint: null, sends: [], zero_retention: false };
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string, init?: RequestInit) => {
@@ -543,6 +544,7 @@ describe("Console", () => {
       provider: "anthropic",
       model: "claude-opus-5-5",
       endpoint: "api.anthropic.com",
+      zero_retention: false,
       sends: ["Collected evidence after redaction"],
     };
     renderConsole();

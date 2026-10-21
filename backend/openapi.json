@@ -40,6 +40,11 @@
             },
             "title": "Sends",
             "type": "array"
+          },
+          "zero_retention": {
+            "default": false,
+            "title": "Zero Retention",
+            "type": "boolean"
           }
         },
         "required": [
@@ -99,6 +104,17 @@
             "title": "Pinned",
             "type": "boolean"
           },
+          "preset": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preset"
+          },
           "provider": {
             "enum": [
               "none",
@@ -107,6 +123,10 @@
             ],
             "title": "Provider",
             "type": "string"
+          },
+          "require_zdr": {
+            "title": "Require Zdr",
+            "type": "boolean"
           }
         },
         "required": [
@@ -114,6 +134,8 @@
           "model",
           "base_url",
           "effort",
+          "preset",
+          "require_zdr",
           "api_key_set",
           "pinned",
           "active"
@@ -174,6 +196,18 @@
             ],
             "title": "Model"
           },
+          "preset": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preset"
+          },
           "provider": {
             "enum": [
               "none",
@@ -186,6 +220,11 @@
           "remove_api_key": {
             "default": false,
             "title": "Remove Api Key",
+            "type": "boolean"
+          },
+          "require_zdr": {
+            "default": false,
+            "title": "Require Zdr",
             "type": "boolean"
           }
         },
@@ -374,6 +413,125 @@
           "next_cursor"
         ],
         "title": "AuditPage",
+        "type": "object"
+      },
+      "BatchRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "zone",
+              "tag",
+              "untag",
+              "delete"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Item"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          },
+          "tag": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag"
+          },
+          "zone": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zone"
+          }
+        },
+        "required": [
+          "items",
+          "action"
+        ],
+        "title": "BatchRequest",
+        "type": "object"
+      },
+      "BatchResult": {
+        "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "integer"
+          },
+          "skipped": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Skipped",
+            "type": "array"
+          },
+          "undo": {
+            "$ref": "#/components/schemas/BatchUndo"
+          }
+        },
+        "required": [
+          "changed",
+          "skipped",
+          "undo"
+        ],
+        "title": "BatchResult",
+        "type": "object"
+      },
+      "BatchUndo": {
+        "additionalProperties": false,
+        "description": "What a bulk action changed, to be sent back as is to undo it.",
+        "properties": {
+          "manual": {
+            "items": {
+              "$ref": "#/components/schemas/DeletedManualResource"
+            },
+            "maxItems": 1000,
+            "title": "Manual",
+            "type": "array"
+          },
+          "tags": {
+            "items": {
+              "$ref": "#/components/schemas/ItemTags"
+            },
+            "maxItems": 1000,
+            "title": "Tags",
+            "type": "array"
+          },
+          "websites": {
+            "items": {
+              "$ref": "#/components/schemas/DeletedWebsite"
+            },
+            "maxItems": 1000,
+            "title": "Websites",
+            "type": "array"
+          },
+          "zones": {
+            "items": {
+              "$ref": "#/components/schemas/ItemZone"
+            },
+            "maxItems": 1000,
+            "title": "Zones",
+            "type": "array"
+          }
+        },
+        "title": "BatchUndo",
         "type": "object"
       },
       "Capability": {
@@ -593,6 +751,38 @@
         "title": "DeletedWebsite",
         "type": "object"
       },
+      "DeletedZone": {
+        "properties": {
+          "kept": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Kept",
+            "type": "array"
+          },
+          "moved": {
+            "title": "Moved",
+            "type": "integer"
+          },
+          "zone": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ZoneConfig"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "zone",
+          "moved",
+          "kept"
+        ],
+        "title": "DeletedZone",
+        "type": "object"
+      },
       "DemoSetting": {
         "properties": {
           "enabled": {
@@ -651,6 +841,10 @@
             "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
             "title": "Source",
             "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/RelationType",
+            "default": "depends_on"
           }
         },
         "required": [
@@ -717,6 +911,15 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "tags": {
+            "items": {
+              "maxLength": 40,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Tags",
+            "type": "array"
           },
           "url": {
             "maxLength": 2000,
@@ -1393,6 +1596,84 @@
         "title": "IncidentView",
         "type": "object"
       },
+      "Item": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "manual",
+              "website"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "source": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "source",
+          "name"
+        ],
+        "title": "Item",
+        "type": "object"
+      },
+      "ItemTags": {
+        "additionalProperties": false,
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/Item"
+          },
+          "tags": {
+            "items": {
+              "maxLength": 40,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Tags",
+            "type": "array"
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "title": "ItemTags",
+        "type": "object"
+      },
+      "ItemZone": {
+        "additionalProperties": false,
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/Item"
+          },
+          "zone": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zone"
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "title": "ItemZone",
+        "type": "object"
+      },
       "LoginRequest": {
         "properties": {
           "password": {
@@ -1465,6 +1746,16 @@
             ],
             "title": "Check"
           },
+          "connects_to": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Connects To",
+            "type": "array"
+          },
           "depends_on": {
             "items": {
               "maxLength": 200,
@@ -1475,9 +1766,41 @@
             "title": "Depends On",
             "type": "array"
           },
+          "member_of": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Member Of",
+            "type": "array"
+          },
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "runs_on": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runs On"
+          },
+          "tags": {
+            "items": {
+              "maxLength": 40,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Tags",
+            "type": "array"
           },
           "type": {
             "$ref": "#/components/schemas/ResourceType"
@@ -1517,6 +1840,27 @@
           "resource"
         ],
         "title": "ManualResult",
+        "type": "object"
+      },
+      "ManualResults": {
+        "properties": {
+          "resources": {
+            "items": {
+              "$ref": "#/components/schemas/ManualResource"
+            },
+            "title": "Resources",
+            "type": "array"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "resources"
+        ],
+        "title": "ManualResults",
         "type": "object"
       },
       "ManualSourceConfig": {
@@ -1591,6 +1935,37 @@
           "resource"
         ],
         "title": "NewManualResource",
+        "type": "object"
+      },
+      "NewManualResources": {
+        "additionalProperties": false,
+        "properties": {
+          "resources": {
+            "items": {
+              "$ref": "#/components/schemas/ManualResource"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Resources",
+            "type": "array"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          }
+        },
+        "required": [
+          "resources"
+        ],
+        "title": "NewManualResources",
         "type": "object"
       },
       "NewWebsite": {
@@ -1776,6 +2151,59 @@
         "title": "ProxyUpdate",
         "type": "object"
       },
+      "RelationChange": {
+        "additionalProperties": false,
+        "description": "A relation from a resource declared by hand to any resource, also a discovered\none: the relation is stored with the resource it starts at, never with the other.",
+        "properties": {
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "maximum": 50.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "source": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "title": "Source",
+            "type": "string"
+          },
+          "to_id": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "To Id",
+            "type": "string"
+          },
+          "to_source": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "title": "To Source",
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/RelationType"
+          }
+        },
+        "required": [
+          "source",
+          "name",
+          "type",
+          "to_source",
+          "to_id"
+        ],
+        "title": "RelationChange",
+        "type": "object"
+      },
       "RelationOrigin": {
         "enum": [
           "discovered",
@@ -1810,6 +2238,49 @@
           "next_cursor"
         ],
         "title": "RelationPage",
+        "type": "object"
+      },
+      "RelationResult": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "replaced": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replaced"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/RelationType"
+          }
+        },
+        "required": [
+          "source",
+          "name",
+          "type",
+          "ref",
+          "position"
+        ],
+        "title": "RelationResult",
         "type": "object"
       },
       "RelationType": {
@@ -2036,6 +2507,13 @@
             "$ref": "#/components/schemas/Status",
             "description": "Worst current status over all signals."
           },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
           "type": {
             "$ref": "#/components/schemas/ResourceType"
           },
@@ -2173,6 +2651,13 @@
           "status": {
             "$ref": "#/components/schemas/Status",
             "description": "Worst current status over all signals."
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
           },
           "type": {
             "$ref": "#/components/schemas/ResourceType"
@@ -3096,6 +3581,171 @@
           "endpoint"
         ],
         "title": "WebsiteResult",
+        "type": "object"
+      },
+      "ZoneChange": {
+        "properties": {
+          "kept": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Kept",
+            "type": "array"
+          },
+          "moved": {
+            "title": "Moved",
+            "type": "integer"
+          },
+          "zone": {
+            "$ref": "#/components/schemas/ZoneConfig"
+          }
+        },
+        "required": [
+          "zone",
+          "moved",
+          "kept"
+        ],
+        "title": "ZoneChange",
+        "type": "object"
+      },
+      "ZoneConfig": {
+        "additionalProperties": false,
+        "description": "A zone as an object of its own (ADR 0017). Resources name their zone; a zone\nthat no resource names yet can exist, and one that is not declared still works.",
+        "properties": {
+          "color": {
+            "anyOf": [
+              {
+                "pattern": "^#[0-9a-f]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "ZoneConfig",
+        "type": "object"
+      },
+      "ZoneUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "zone": {
+            "$ref": "#/components/schemas/ZoneConfig"
+          }
+        },
+        "required": [
+          "name",
+          "zone"
+        ],
+        "title": "ZoneUpdate",
+        "type": "object"
+      },
+      "ZoneView": {
+        "properties": {
+          "color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "declared": {
+            "title": "Declared",
+            "type": "boolean"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "fixed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fixed",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent"
+          },
+          "resources": {
+            "title": "Resources",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "color",
+          "description",
+          "parent",
+          "declared",
+          "resources",
+          "fixed"
+        ],
+        "title": "ZoneView",
         "type": "object"
       }
     }
@@ -4114,6 +4764,158 @@
         ]
       }
     },
+    "/api/v1/inventory/batch": {
+      "post": {
+        "description": "One action on many resources of the console, as one change; the answer undoes it.",
+        "operationId": "batchInventory",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Batch",
+        "tags": [
+          "manage"
+        ]
+      }
+    },
+    "/api/v1/inventory/batch/undo": {
+      "post": {
+        "description": "Undo a bulk action: previous zones and tags back, deleted resources restored at\ntheir places with the references to them. What is gone since is skipped.",
+        "operationId": "undoBatchInventory",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchUndo"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Undo Batch",
+        "tags": [
+          "manage"
+        ]
+      }
+    },
     "/api/v1/inventory/manual": {
       "post": {
         "operationId": "addManualResource",
@@ -4184,6 +4986,82 @@
           }
         },
         "summary": "Add Manual",
+        "tags": [
+          "manage"
+        ]
+      }
+    },
+    "/api/v1/inventory/manual/many": {
+      "post": {
+        "description": "Add several resources as one change: all of them or none.",
+        "operationId": "addManualResources",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewManualResources"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManualResults"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Add Manual Many",
         "tags": [
           "manage"
         ]
@@ -4440,6 +5318,194 @@
           }
         },
         "summary": "Update Manual",
+        "tags": [
+          "manage"
+        ]
+      }
+    },
+    "/api/v1/inventory/relations": {
+      "delete": {
+        "description": "Remove a relation declared by hand; the answer can add it back at its place.",
+        "operationId": "removeRelation",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "source",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "title": "Source",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RelationType"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to_source",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "title": "To Source",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to_id",
+            "required": true,
+            "schema": {
+              "title": "To Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelationResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Remove Relation",
+        "tags": [
+          "manage"
+        ]
+      },
+      "post": {
+        "description": "Connect a resource declared by hand to another resource. ``runs_on`` replaces\nwhat it ran on before (a resource runs on one host).",
+        "operationId": "addRelation",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RelationChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelationResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Add Relation",
         "tags": [
           "manage"
         ]
@@ -6062,6 +7128,318 @@
         "summary": "Get Topology",
         "tags": [
           "inventory"
+        ]
+      }
+    },
+    "/api/v1/zones": {
+      "delete": {
+        "description": "Delete a zone that is empty, or move what is in it to ``move_to`` first.",
+        "operationId": "deleteZone",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "move_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Move To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletedZone"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Remove Zone",
+        "tags": [
+          "zones"
+        ]
+      },
+      "get": {
+        "description": "Declared zones and zones named by resources, by name.",
+        "operationId": "listZones",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ZoneView"
+                  },
+                  "title": "Response Listzones",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "List Zones",
+        "tags": [
+          "zones"
+        ]
+      },
+      "post": {
+        "operationId": "addZone",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ZoneConfig"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZoneConfig"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Add Zone",
+        "tags": [
+          "zones"
+        ]
+      },
+      "put": {
+        "description": "Change a zone: colour, description, parent, or its name everywhere in the\nconsole (resources, websites, sources, child zones).",
+        "operationId": "updateZone",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ZoneUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZoneChange"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Update Zone",
+        "tags": [
+          "zones"
         ]
       }
     }

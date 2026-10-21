@@ -30,6 +30,8 @@ class AssistantInfo(BaseModel):
     endpoint: str | None
     """Host that receives the data."""
     sends: list[str]
+    zero_retention: bool = False
+    """OpenRouter routes the requests only to endpoints without data retention."""
 
 
 SENT_DATA = [
@@ -73,7 +75,12 @@ def get_assistant(context: ContextDep) -> AssistantInfo:
         return AssistantInfo(enabled=False, provider="none", model=None, endpoint=None, sends=[])
     d = provider.disclosure
     return AssistantInfo(
-        enabled=True, provider=d.provider, model=d.model, endpoint=d.endpoint, sends=SENT_DATA
+        enabled=True,
+        provider=d.provider,
+        model=d.model,
+        endpoint=d.endpoint,
+        sends=SENT_DATA,
+        zero_retention=d.zero_retention,
     )
 
 

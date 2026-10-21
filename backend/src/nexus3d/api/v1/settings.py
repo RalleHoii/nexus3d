@@ -46,6 +46,8 @@ class AssistantSetting(BaseModel):
     model: str | None
     base_url: str | None
     effort: Effort
+    preset: str | None
+    require_zdr: bool
     api_key_set: bool
     """Whether a key is stored; the key itself is never returned."""
     pinned: bool
@@ -103,6 +105,10 @@ class AssistantUpdate(_Update):
     model: str | None = Field(default=None, max_length=200)
     base_url: str | None = Field(default=None, max_length=500)
     effort: Effort = "high"
+    preset: str | None = Field(default=None, max_length=40)
+    """The console's preset (e.g. ``openrouter``), for display only."""
+    require_zdr: bool = False
+    """OpenRouter only: route only to endpoints without data retention (ADR 0019)."""
     api_key: SecretStr | None = Field(default=None, max_length=500)
     """A new key. Omitted, the stored one is kept as long as provider and server address
     stay the same; a key is never sent anywhere but where it was entered for."""
@@ -153,6 +159,8 @@ def _view(context: AppContext, request: Request) -> SettingsView:
             model=assistant.model,
             base_url=assistant.base_url,
             effort=assistant.effort,
+            preset=assistant.preset,
+            require_zdr=assistant.require_zdr,
             api_key_set=has_key,
             pinned=pinned.assistant,
             active=context.diagnosis.assistant is not None,
@@ -234,6 +242,8 @@ async def set_assistant(
             model=body.model or None,
             base_url=body.base_url or None,
             effort=body.effort,
+            preset=body.preset or None,
+            require_zdr=body.require_zdr,
         )
     except ValidationError as exc:
         raise HTTPException(422, first_error(exc)) from None
@@ -262,6 +272,8 @@ async def set_assistant(
         detail = f"assistant: {preference.provider}"
         if preference.model:
             detail += f" {preference.model}"
+        if preference.require_zdr:
+            detail += ", zero data retention required"
         if key != stored:
             detail += ", new key" if key else ", key removed"
         return Changed(

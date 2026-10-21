@@ -13,6 +13,7 @@ from nexus3d.api.v1 import (
     manage,
     settings,
     simulation,
+    zones,
 )
 
 router = APIRouter(prefix="/api/v1")
@@ -28,4 +29,5 @@ protected.include_router(audit.router)
 protected.include_router(diagnoses.router)
 protected.include_router(settings.router)
 protected.include_router(manage.router)
+protected.include_router(zones.router)
 router.include_router(protected)

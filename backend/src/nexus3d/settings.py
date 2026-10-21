@@ -3,11 +3,12 @@
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Self
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from nexus3d.llm.openai_compatible import validate_base_url
+from nexus3d.llm.openai_compatible import ZDR_HOSTS, validate_base_url
 
 
 class Settings(BaseSettings):
@@ -62,6 +63,8 @@ class Settings(BaseSettings):
     """``openai-compatible`` only, e.g. ``http://127.0.0.1:11434/v1`` for Ollama."""
     llm_effort: Literal["low", "medium", "high", "xhigh", "max"] | None = "high"
     """``anthropic`` only: reasoning effort."""
+    llm_require_zdr: bool = False
+    """OpenRouter only: route requests only to endpoints without data retention."""
     llm_refusal_fallback: bool = True
     """``anthropic`` only: retry a request declined by a safety classifier on
     Anthropic's recommended fallback model (supported models only)."""
@@ -82,6 +85,11 @@ class Settings(BaseSettings):
                     "openai-compatible provider"
                 )
             validate_base_url(self.llm_base_url)
+        if self.llm_require_zdr and (
+            self.llm_provider != "openai-compatible"
+            or urlsplit(self.llm_base_url or "").hostname not in ZDR_HOSTS
+        ):
+            raise ValueError("NEXUS3D_LLM_REQUIRE_ZDR works only with OpenRouter")
         return self
 
 

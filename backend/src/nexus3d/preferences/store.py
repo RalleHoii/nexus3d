@@ -7,6 +7,7 @@ import logging
 import threading
 from datetime import datetime
 from typing import Any, Literal, Self
+from urllib.parse import urlsplit
 
 from pydantic import (
     BaseModel,
@@ -19,8 +20,15 @@ from pydantic import (
 )
 from sqlalchemy.orm import Session
 
-from nexus3d.config import RESERVED_SOURCE_NAMES, SourceConfig, check_declared
-from nexus3d.llm.openai_compatible import validate_base_url
+from nexus3d.config import (
+    MAX_ZONES,
+    RESERVED_SOURCE_NAMES,
+    SourceConfig,
+    ZoneConfig,
+    check_declared,
+    check_zones,
+)
+from nexus3d.llm.openai_compatible import ZDR_HOSTS, validate_base_url
 from nexus3d.preferences.models import SettingRow
 
 log = logging.getLogger(__name__)
@@ -50,6 +58,11 @@ class AssistantPreference(_Strict):
     """``openai-compatible`` only."""
     effort: Effort = "high"
     """``anthropic`` only."""
+    preset: str | None = Field(default=None, pattern=r"^[a-z0-9-]{1,40}$")
+    """Which preset of the console the settings came from (e.g. ``openrouter``); for
+    display only, the provider, address and model decide what happens (ADR 0019)."""
+    require_zdr: bool = False
+    """OpenRouter only: route requests only to endpoints without data retention."""
 
     @field_validator("base_url")
     @classmethod
@@ -60,6 +73,11 @@ class AssistantPreference(_Strict):
     def _complete(self) -> Self:
         if self.provider == "openai-compatible" and not (self.base_url and self.model):
             raise ValueError("an OpenAI-compatible server needs a base URL and a model")
+        if self.require_zdr and (
+            self.provider != "openai-compatible"
+            or urlsplit(self.base_url or "").hostname not in ZDR_HOSTS
+        ):
+            raise ValueError("zero data retention can only be required from OpenRouter")
         return self
 
 
@@ -67,6 +85,8 @@ class Preferences(_Strict):
     demo: bool | None = None
     """None: the default of the installation (on)."""
     sources: list[SourceConfig] = Field(default_factory=list, max_length=50)
+    zones: list[ZoneConfig] = Field(default_factory=list, max_length=MAX_ZONES)
+    """Zones declared as objects (ADR 0017): colour, description, parent."""
     assistant: AssistantPreference = Field(default_factory=AssistantPreference)
     behind_proxy: bool = False
     """Trust forwarded headers from reverse proxies on private networks."""
@@ -80,6 +100,7 @@ class Preferences(_Strict):
         if reserved := RESERVED_SOURCE_NAMES & set(names):
             raise ValueError(f"source names reserved for the demo: {sorted(reserved)}")
         check_declared(self.sources)
+        check_zones(self.zones)
         return self
 
 

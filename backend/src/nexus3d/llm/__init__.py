@@ -93,6 +93,8 @@ class Disclosure:
     model: str
     endpoint: str
     """Host the data is sent to, e.g. ``api.anthropic.com``."""
+    zero_retention: bool = False
+    """Requests ask the provider to route only to endpoints without data retention."""
 
 
 class LLMProvider(Protocol):

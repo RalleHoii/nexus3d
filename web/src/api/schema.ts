@@ -268,6 +268,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/inventory/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Batch
+         * @description One action on many resources of the console, as one change; the answer undoes it.
+         */
+        post: operations["batchInventory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inventory/batch/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo Batch
+         * @description Undo a bulk action: previous zones and tags back, deleted resources restored at
+         *     their places with the references to them. What is gone since is skipped.
+         */
+        post: operations["undoBatchInventory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/inventory/manual": {
         parameters: {
             query?: never;
@@ -279,6 +320,26 @@ export interface paths {
         put?: never;
         /** Add Manual */
         post: operations["addManualResource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inventory/manual/many": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Manual Many
+         * @description Add several resources as one change: all of them or none.
+         */
+        post: operations["addManualResources"];
         delete?: never;
         options?: never;
         head?: never;
@@ -325,6 +386,31 @@ export interface paths {
          * @description Delete a resource and the dependencies on it; the answer restores it exactly.
          */
         delete: operations["deleteManualResource"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inventory/relations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Relation
+         * @description Connect a resource declared by hand to another resource. ``runs_on`` replaces
+         *     what it ran on before (a resource runs on one host).
+         */
+        post: operations["addRelation"];
+        /**
+         * Remove Relation
+         * @description Remove a relation declared by hand; the answer can add it back at its place.
+         */
+        delete: operations["removeRelation"];
         options?: never;
         head?: never;
         patch?: never;
@@ -711,6 +797,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/zones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Zones
+         * @description Declared zones and zones named by resources, by name.
+         */
+        get: operations["listZones"];
+        /**
+         * Update Zone
+         * @description Change a zone: colour, description, parent, or its name everywhere in the
+         *     console (resources, websites, sources, child zones).
+         */
+        put: operations["updateZone"];
+        /** Add Zone */
+        post: operations["addZone"];
+        /**
+         * Remove Zone
+         * @description Delete a zone that is empty, or move what is in it to ``move_to`` first.
+         */
+        delete: operations["deleteZone"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -730,6 +846,11 @@ export interface components {
             provider: string;
             /** Sends */
             sends: string[];
+            /**
+             * Zero Retention
+             * @default false
+             */
+            zero_retention: boolean;
         };
         /** AssistantSetting */
         AssistantSetting: {
@@ -748,11 +869,15 @@ export interface components {
             model: string | null;
             /** Pinned */
             pinned: boolean;
+            /** Preset */
+            preset: string | null;
             /**
              * Provider
              * @enum {string}
              */
             provider: "none" | "anthropic" | "openai-compatible";
+            /** Require Zdr */
+            require_zdr: boolean;
         };
         /** AssistantUpdate */
         AssistantUpdate: {
@@ -768,6 +893,8 @@ export interface components {
             effort: "low" | "medium" | "high" | "xhigh" | "max";
             /** Model */
             model?: string | null;
+            /** Preset */
+            preset?: string | null;
             /**
              * Provider
              * @enum {string}
@@ -778,6 +905,11 @@ export interface components {
              * @default false
              */
             remove_api_key: boolean;
+            /**
+             * Require Zdr
+             * @default false
+             */
+            require_zdr: boolean;
         };
         /** AssistantView */
         AssistantView: {
@@ -837,6 +969,42 @@ export interface components {
             items: components["schemas"]["AuditEventView"][];
             /** Next Cursor */
             next_cursor: string | null;
+        };
+        /** BatchRequest */
+        BatchRequest: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "zone" | "tag" | "untag" | "delete";
+            /** Items */
+            items: components["schemas"]["Item"][];
+            /** Tag */
+            tag?: string | null;
+            /** Zone */
+            zone?: string | null;
+        };
+        /** BatchResult */
+        BatchResult: {
+            /** Changed */
+            changed: number;
+            /** Skipped */
+            skipped: string[];
+            undo: components["schemas"]["BatchUndo"];
+        };
+        /**
+         * BatchUndo
+         * @description What a bulk action changed, to be sent back as is to undo it.
+         */
+        BatchUndo: {
+            /** Manual */
+            manual?: components["schemas"]["DeletedManualResource"][];
+            /** Tags */
+            tags?: components["schemas"]["ItemTags"][];
+            /** Websites */
+            websites?: components["schemas"]["DeletedWebsite"][];
+            /** Zones */
+            zones?: components["schemas"]["ItemZone"][];
         };
         /**
          * Capability
@@ -902,6 +1070,14 @@ export interface components {
             /** Source Zone */
             source_zone?: string | null;
         };
+        /** DeletedZone */
+        DeletedZone: {
+            /** Kept */
+            kept: string[];
+            /** Moved */
+            moved: number;
+            zone: components["schemas"]["ZoneConfig"] | null;
+        };
         /** DemoSetting */
         DemoSetting: {
             /** Enabled */
@@ -927,6 +1103,8 @@ export interface components {
             ref: string;
             /** Source */
             source: string;
+            /** @default depends_on */
+            type: components["schemas"]["RelationType"];
         };
         /** DockerSourceConfig */
         DockerSourceConfig: {
@@ -948,6 +1126,8 @@ export interface components {
             expect_status?: number[];
             /** Name */
             name: string;
+            /** Tags */
+            tags?: string[];
             /** Url */
             url: string;
             /** Zone */
@@ -1203,6 +1383,30 @@ export interface components {
              */
             updated_at: string;
         };
+        /** Item */
+        Item: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "manual" | "website";
+            /** Name */
+            name: string;
+            /** Source */
+            source: string;
+        };
+        /** ItemTags */
+        ItemTags: {
+            item: components["schemas"]["Item"];
+            /** Tags */
+            tags?: string[];
+        };
+        /** ItemZone */
+        ItemZone: {
+            item: components["schemas"]["Item"];
+            /** Zone */
+            zone?: string | null;
+        };
         /** LoginRequest */
         LoginRequest: {
             /** Password */
@@ -1218,10 +1422,18 @@ export interface components {
             };
             /** Check */
             check?: (components["schemas"]["HttpCheck"] | components["schemas"]["TcpCheck"]) | null;
+            /** Connects To */
+            connects_to?: string[];
             /** Depends On */
             depends_on?: string[];
+            /** Member Of */
+            member_of?: string[];
             /** Name */
             name: string;
+            /** Runs On */
+            runs_on?: string | null;
+            /** Tags */
+            tags?: string[];
             type: components["schemas"]["ResourceType"];
             /** Zone */
             zone?: string | null;
@@ -1229,6 +1441,13 @@ export interface components {
         /** ManualResult */
         ManualResult: {
             resource: components["schemas"]["ManualResource"];
+            /** Source */
+            source: string;
+        };
+        /** ManualResults */
+        ManualResults: {
+            /** Resources */
+            resources: components["schemas"]["ManualResource"][];
             /** Source */
             source: string;
         };
@@ -1254,6 +1473,13 @@ export interface components {
         /** NewManualResource */
         NewManualResource: {
             resource: components["schemas"]["ManualResource"];
+            /** Source */
+            source?: string | null;
+        };
+        /** NewManualResources */
+        NewManualResources: {
+            /** Resources */
+            resources: components["schemas"]["ManualResource"][];
             /** Source */
             source?: string | null;
         };
@@ -1318,6 +1544,24 @@ export interface components {
             behind_proxy: boolean;
         };
         /**
+         * RelationChange
+         * @description A relation from a resource declared by hand to any resource, also a discovered
+         *     one: the relation is stored with the resource it starts at, never with the other.
+         */
+        RelationChange: {
+            /** Name */
+            name: string;
+            /** Position */
+            position?: number | null;
+            /** Source */
+            source: string;
+            /** To Id */
+            to_id: string;
+            /** To Source */
+            to_source: string;
+            type: components["schemas"]["RelationType"];
+        };
+        /**
          * RelationOrigin
          * @enum {string}
          */
@@ -1328,6 +1572,20 @@ export interface components {
             items: components["schemas"]["RelationView"][];
             /** Next Cursor */
             next_cursor: string | null;
+        };
+        /** RelationResult */
+        RelationResult: {
+            /** Name */
+            name: string;
+            /** Position */
+            position: number;
+            /** Ref */
+            ref: string;
+            /** Replaced */
+            replaced?: string | null;
+            /** Source */
+            source: string;
+            type: components["schemas"]["RelationType"];
         };
         /**
          * RelationType
@@ -1442,6 +1700,8 @@ export interface components {
             stale: boolean;
             /** @description Worst current status over all signals. */
             status: components["schemas"]["Status"];
+            /** Tags */
+            tags?: string[];
             type: components["schemas"]["ResourceType"];
             /** Zone */
             zone: string | null;
@@ -1495,6 +1755,8 @@ export interface components {
             stale: boolean;
             /** @description Worst current status over all signals. */
             status: components["schemas"]["Status"];
+            /** Tags */
+            tags?: string[];
             type: components["schemas"]["ResourceType"];
             /** Zone */
             zone: string | null;
@@ -1817,6 +2079,52 @@ export interface components {
             endpoint: components["schemas"]["EndpointConfig"];
             /** Source */
             source: string;
+        };
+        /** ZoneChange */
+        ZoneChange: {
+            /** Kept */
+            kept: string[];
+            /** Moved */
+            moved: number;
+            zone: components["schemas"]["ZoneConfig"];
+        };
+        /**
+         * ZoneConfig
+         * @description A zone as an object of its own (ADR 0017). Resources name their zone; a zone
+         *     that no resource names yet can exist, and one that is not declared still works.
+         */
+        ZoneConfig: {
+            /** Color */
+            color?: string | null;
+            /** Description */
+            description?: string | null;
+            /** Name */
+            name: string;
+            /** Parent */
+            parent?: string | null;
+        };
+        /** ZoneUpdate */
+        ZoneUpdate: {
+            /** Name */
+            name: string;
+            zone: components["schemas"]["ZoneConfig"];
+        };
+        /** ZoneView */
+        ZoneView: {
+            /** Color */
+            color: string | null;
+            /** Declared */
+            declared: boolean;
+            /** Description */
+            description: string | null;
+            /** Fixed */
+            fixed: string[];
+            /** Name */
+            name: string;
+            /** Parent */
+            parent: string | null;
+            /** Resources */
+            resources: number;
         };
     };
     responses: never;
@@ -2590,6 +2898,134 @@ export interface operations {
             };
         };
     };
+    batchInventory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchResult"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    undoBatchInventory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchUndo"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchResult"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
     addManualResource: {
         parameters: {
             query?: never;
@@ -2610,6 +3046,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ManualResult"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    addManualResources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewManualResources"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManualResults"];
                 };
             };
             /** @description Not Found */
@@ -2804,6 +3304,136 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DeletedManualResource"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    addRelation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RelationChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RelationResult"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    removeRelation: {
+        parameters: {
+            query: {
+                source: string;
+                name: string;
+                type: components["schemas"]["RelationType"];
+                to_source: string;
+                to_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RelationResult"];
                 };
             };
             /** @description Not Found */
@@ -4111,6 +4741,257 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    listZones: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ZoneView"][];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    updateZone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ZoneUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ZoneChange"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    addZone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ZoneConfig"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ZoneConfig"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    deleteZone: {
+        parameters: {
+            query: {
+                name: string;
+                move_to?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletedZone"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

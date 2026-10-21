@@ -360,6 +360,8 @@ export function AssistantPanel({ settings, submitLabel, onSaved }: PanelProps) {
         model: model.trim() || null,
         base_url: provider === "openai-compatible" ? baseUrl.trim() || null : null,
         effort: a.effort,
+        preset: a.preset,
+        require_zdr: false,
         api_key: key.trim() || null,
         remove_api_key: removeKey && keyKept && !key.trim(),
       },

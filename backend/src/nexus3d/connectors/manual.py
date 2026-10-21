@@ -2,7 +2,7 @@
 
 Status comes only from an optional check per resource, an HTTP ``GET`` (status line
 only) or a TCP connect that closes at once. Without a check the resource has no
-observation and its status stays unknown; nothing is assumed. Dependencies are not
+observation and its status stays unknown; nothing is assumed. Relations are not
 part of the snapshot: they are declared relations, applied across sources.
 """
 
@@ -52,6 +52,7 @@ class ManualEntry:
     zone: str | None = None
     attributes: dict[str, AttributeValue] = field(default_factory=dict)
     check: ManualCheck | None = None
+    tags: tuple[str, ...] = ()
 
 
 class ManualConnector(Connector):
@@ -81,7 +82,9 @@ class ManualConnector(Connector):
             attributes = dict(e.attributes)
             if e.check is not None:
                 attributes["check"] = e.check.describe()
-            resources.append(ResourceRecord(e.name, e.type, e.name, e.zone, attributes))
+            resources.append(
+                ResourceRecord(e.name, e.type, e.name, e.zone, attributes, tags=e.tags)
+            )
         return InventorySnapshot(resources=resources, relations=[])
 
     async def get_status(self) -> Sequence[StatusObservation]:

@@ -14,6 +14,8 @@ const fresh: ConsoleSettings = {
     model: null,
     base_url: null,
     effort: "high",
+    preset: null,
+    require_zdr: false,
     api_key_set: false,
     pinned: false,
     active: false,

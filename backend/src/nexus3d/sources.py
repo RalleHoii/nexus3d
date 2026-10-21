@@ -89,6 +89,7 @@ def build_connector(source: SourceConfig, clock: Clock, ttl: int) -> Connector:
                 url=e.url,
                 zone=e.zone or source.zone,
                 expect_status=tuple(e.expect_status),
+                tags=tuple(e.tags),
             )
             for e in source.endpoints
         ]
@@ -109,6 +110,7 @@ def build_connector(source: SourceConfig, clock: Clock, ttl: int) -> Connector:
                     host=getattr(r.check, "host", ""),
                     port=getattr(r.check, "port", 0),
                 ),
+                tags=tuple(r.tags),
             )
             for r in source.resources
         ]
@@ -117,16 +119,16 @@ def build_connector(source: SourceConfig, clock: Clock, ttl: int) -> Connector:
 
 
 def declared_relations(sources: Sequence[SourceConfig]) -> list[DeclaredRelation]:
-    """Dependencies declared by hand: ``name`` in the same source, or
-    ``<source>/<external id>`` in another one."""
+    """Relations declared by hand (ADR 0016, ADR 0017): ``name`` in the same source,
+    or ``<source>/<external id>`` in another one."""
     declared: list[DeclaredRelation] = []
     for source in sources:
         if not isinstance(source, ManualSourceConfig):
             continue
         for r in source.resources:
-            for ref in r.depends_on:
+            for kind, ref in r.relations():
                 to_source, _, to_id = ref.partition("/") if "/" in ref else (source.name, "", ref)
-                declared.append(DeclaredRelation(source.name, r.name, to_source, to_id))
+                declared.append(DeclaredRelation(source.name, r.name, to_source, to_id, kind))
     return declared
 
 

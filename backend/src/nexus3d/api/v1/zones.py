@@ -1,0 +1,186 @@
+"""Zones as objects (ADR 0017): list, declare, rename everywhere, delete.
+
+A zone is a name resources share; declaring it adds colour, a description and a
+parent zone. Zone names travel in the body or the query, never in the path: they may
+contain ``/`` and ``.``.
+"""
+
+from collections import Counter
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Query, status
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+
+from nexus3d.api.context import AppContext, ContextDep, SessionDep
+from nexus3d.api.problems import PROBLEM_RESPONSES
+from nexus3d.api.security import UserDep
+from nexus3d.api.v1.changes import Changed, apply_change, taken_names
+from nexus3d.config import ZoneConfig
+from nexus3d.inventory.models import ResourceRow, SourceRow
+from nexus3d.preferences import store
+from nexus3d.preferences.store import Preferences
+from nexus3d.preferences.zones import delete_zone, rename_zone, zone_names
+
+router = APIRouter(
+    prefix="/zones",
+    tags=["zones"],
+    responses={**PROBLEM_RESPONSES, 409: PROBLEM_RESPONSES[404]},
+)
+
+ZoneName = Annotated[str, Query(min_length=1, max_length=100)]
+
+
+class ZoneView(BaseModel):
+    name: str
+    color: str | None
+    description: str | None
+    parent: str | None
+    declared: bool
+    """Declared as an object; otherwise only named by resources."""
+    resources: int
+    """Resources currently in the zone."""
+    fixed: list[str]
+    """Sources whose resources keep this zone whatever the console does (the demo,
+    ``nexus.yaml``): renaming leaves them, deleting the zone keeps it for them."""
+
+
+class ZoneUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=100)
+    """The zone's current name."""
+    zone: ZoneConfig
+    """The zone as it should be, possibly with a new name."""
+
+
+class ZoneChange(BaseModel):
+    zone: ZoneConfig
+    moved: int
+    """Entries of the console that now name the new zone."""
+    kept: list[str]
+    """Sources that keep the old name (see ``ZoneView.fixed``)."""
+
+
+class DeletedZone(BaseModel):
+    zone: ZoneConfig | None
+    """The declaration that was removed, to undo the deletion."""
+    moved: int
+    kept: list[str]
+
+
+def _present(context: AppContext) -> tuple[Counter[str], dict[str, set[str]]]:
+    """Resources per zone in the inventory, and the sources outside the console's
+    reach that name each zone."""
+    with context.session_factory() as session:
+        rows = session.execute(
+            select(ResourceRow.zone, SourceRow.name)
+            .join(SourceRow, SourceRow.id == ResourceRow.source_id)
+            .where(ResourceRow.removed_at.is_(None), ResourceRow.zone.is_not(None))
+        ).all()
+        console = {s.name for s in store.load(session).sources} - taken_names(context)
+    counts: Counter[str] = Counter()
+    fixed: dict[str, set[str]] = {}
+    for zone, source in rows:
+        if zone is None:
+            continue
+        counts[zone] += 1
+        if source not in console:
+            fixed.setdefault(zone, set()).add(source)
+    return counts, fixed
+
+
+def _views(context: AppContext, p: Preferences) -> list[ZoneView]:
+    counts, fixed = _present(context)
+    declared = {z.name: z for z in p.zones}
+    named = zone_names(p, taken_names(context))
+    names = sorted(set(declared) | set(counts) | set(named), key=str.casefold)
+    return [
+        ZoneView(
+            name=n,
+            color=declared[n].color if n in declared else None,
+            description=declared[n].description if n in declared else None,
+            parent=declared[n].parent if n in declared else None,
+            declared=n in declared,
+            resources=counts.get(n, 0),
+            fixed=sorted(fixed.get(n, set())),
+        )
+        for n in names
+    ]
+
+
+@router.get("", operation_id="listZones")
+def list_zones(session: SessionDep, context: ContextDep) -> list[ZoneView]:
+    """Declared zones and zones named by resources, by name."""
+    return _views(context, store.load(session))
+
+
+@router.post("", operation_id="addZone", status_code=status.HTTP_201_CREATED)
+async def add_zone(body: ZoneConfig, context: ContextDep, user: UserDep) -> ZoneConfig:
+    def change(p: Preferences, _key: str | None) -> Changed:
+        if body.name in {z.name for z in p.zones}:
+            raise HTTPException(409, f"Zone {body.name!r} exists already")
+        zones = [*p.zones, body]
+        return Changed(
+            Preferences.model_validate({**p.model_dump(), "zones": zones}),
+            f"zone added {body.name}",
+        )
+
+    await apply_change(context, user, change, reconfigure=False)
+    return body
+
+
+@router.put("", operation_id="updateZone")
+async def update_zone(body: ZoneUpdate, context: ContextDep, user: UserDep) -> ZoneChange:
+    """Change a zone: colour, description, parent, or its name everywhere in the
+    console (resources, websites, sources, child zones)."""
+    _, fixed = _present(context)
+    result: dict[str, int] = {}
+
+    def change(p: Preferences, _key: str | None) -> Changed:
+        new = body.zone.name
+        if new != body.name and (
+            new in {z.name for z in p.zones} or new in zone_names(p, taken_names(context))
+        ):
+            raise HTTPException(409, f"Zone {new!r} exists already")
+        updated, moved = rename_zone(p, body.name, body.zone, taken_names(context))
+        result["moved"] = moved
+        detail = f"zone changed {body.name}" + (
+            f" (now {new}, {moved} moved)" if new != body.name else ""
+        )
+        return Changed(updated, detail)
+
+    await apply_change(context, user, change, reconfigure=body.zone.name != body.name)
+    kept = sorted(fixed.get(body.name, set())) if body.zone.name != body.name else []
+    return ZoneChange(zone=body.zone, moved=result["moved"], kept=kept)
+
+
+@router.delete("", operation_id="deleteZone")
+async def remove_zone(
+    context: ContextDep,
+    user: UserDep,
+    name: ZoneName,
+    move_to: Annotated[str | None, Query(min_length=1, max_length=100)] = None,
+) -> DeletedZone:
+    """Delete a zone that is empty, or move what is in it to ``move_to`` first."""
+    counts, fixed = _present(context)
+    result: dict[str, DeletedZone] = {}
+
+    def change(p: Preferences, _key: str | None) -> Changed:
+        if move_to == name:
+            raise HTTPException(422, "Choose another zone to move the resources to")
+        named = zone_names(p, taken_names(context)).get(name, 0)
+        if move_to is None and (named or counts.get(name, 0)):
+            raise HTTPException(
+                409, f"Zone {name!r} is not empty: choose a zone to move its resources to"
+            )
+        if name not in {z.name for z in p.zones} and not named:
+            raise HTTPException(404, f"No zone {name!r} in the console")
+        updated, removed, moved = delete_zone(p, name, move_to, taken_names(context))
+        result["value"] = DeletedZone(
+            zone=removed, moved=moved, kept=sorted(fixed.get(name, set()))
+        )
+        detail = f"zone deleted {name}" + (f", {moved} moved to {move_to}" if move_to else "")
+        return Changed(updated, detail)
+
+    await apply_change(context, user, change, reconfigure=move_to is not None)
+    return result["value"]

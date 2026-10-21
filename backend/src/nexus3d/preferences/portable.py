@@ -41,11 +41,21 @@ def export_text(preferences: Preferences, *, skip: Collection[str] = ()) -> str:
         settings["demo"] = preferences.demo
     a = preferences.assistant
     settings["assistant"] = ExportedAssistant(
-        provider=a.provider, model=a.model, base_url=a.base_url, effort=a.effort
+        provider=a.provider,
+        model=a.model,
+        base_url=a.base_url,
+        effort=a.effort,
+        preset=a.preset,
+        require_zdr=a.require_zdr,
     ).model_dump(mode="json", exclude_none=True)
-    document = {
-        "version": FORMAT_VERSION,
-        "settings": settings,
+    if not a.require_zdr:  # an older server would refuse the unknown field
+        del settings["assistant"]["require_zdr"]
+    document: dict[str, Any] = {"version": FORMAT_VERSION, "settings": settings}
+    if preferences.zones:
+        document["zones"] = [
+            z.model_dump(mode="json", exclude_none=True) for z in preferences.zones
+        ]
+    document |= {
         "sources": [
             s.model_dump(mode="json", exclude_defaults=True)
             for s in preferences.sources
@@ -140,6 +150,20 @@ def plan_import(
     update: dict[str, Any] = {"sources": sources, "onboarding_done": True}
     replace = mode == "replace"
 
+    zones_before = {z.name: z for z in current.zones}
+    zones_in = {z.name: z for z in document.zones}
+    if replace:
+        update["zones"] = list(document.zones)
+    else:
+        update["zones"] = [zones_in.get(z.name, z) for z in current.zones] + [
+            z for z in document.zones if z.name not in zones_before
+        ]
+    new = [n for n in zones_in if n not in zones_before]
+    changed = [n for n, z in zones_in.items() if n in zones_before and zones_before[n] != z]
+    gone = [n for n in zones_before if n not in zones_in] if replace else []
+    if new or changed or gone:
+        plan.settings.append(f"zones: +{len(new)} ~{len(changed)} -{len(gone)}")
+
     demo = exported.demo if exported.demo is not None or replace else current.demo
     if demo != current.demo:
         if pinned_demo:
@@ -166,7 +190,12 @@ def plan_import(
         e = exported.assistant or ExportedAssistant()
         try:
             assistant = AssistantPreference(
-                provider=e.provider, model=e.model, base_url=e.base_url, effort=e.effort
+                provider=e.provider,
+                model=e.model,
+                base_url=e.base_url,
+                effort=e.effort,
+                preset=e.preset,
+                require_zdr=e.require_zdr,
             )
         except ValidationError as exc:
             raise InvalidDocumentError(

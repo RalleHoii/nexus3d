@@ -19,11 +19,16 @@ Docker connector talks to a socket proxy without credentials (ADR 0013).
         zone: homelab
         resources:
           - { name: router, type: device, check: { kind: tcp, host: 192.0.2.1, port: 443 } }
-          - { name: nas, type: host, depends_on: [router] }
-          - { name: photos, type: service, depends_on: [nas, "websites/site:shop.example"] }
+          - { name: switch, type: device, connects_to: [router] }
+          - { name: lan, type: network, attributes: { subnet: 192.0.2.0/24, vlan: 10 } }
+          - { name: nas, type: host, connects_to: [switch], member_of: [lan], tags: [storage] }
+          - name: photos
+            type: service
+            runs_on: nas
+            depends_on: ["websites/site:shop.example"]
 
-The same format is the console's export (``version``, ``settings``; ADR 0016); in this
-file only ``sources`` apply.
+The same format is the console's export (``version``, ``settings``, ``zones``; ADR 0016,
+ADR 0017); in this file only ``sources`` apply.
 """
 
 import ipaddress
@@ -36,7 +41,7 @@ from urllib.parse import parse_qsl, urlsplit
 import yaml
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from nexus3d.domain import ResourceType
+from nexus3d.domain import RelationType, ResourceType
 
 NAME = r"^[a-z0-9][a-z0-9-]{0,62}$"
 # Query parameters that usually carry credentials; the file must not hold secrets.
@@ -52,7 +57,20 @@ HOSTNAME = re.compile(
     re.I,
 )
 MAX_DECLARED = 5000
-"""Dependencies declared by hand over all sources; each refresh resolves them."""
+"""Relations declared by hand over all sources; each refresh resolves them."""
+TAG = re.compile(r"^[a-z0-9][a-z0-9_.:-]{0,39}$")
+MAX_TAGS = 20
+COLOR = r"^#[0-9a-f]{6}$"
+MAX_ZONES = 500
+MAX_ZONE_DEPTH = 4
+"""Zones nested in zones, e.g. site > room > rack > shelf."""
+HAND_RELATIONS = (
+    RelationType.DEPENDS_ON,
+    RelationType.RUNS_ON,
+    RelationType.CONNECTS_TO,
+    RelationType.MEMBER_OF,
+)
+"""Relation types a resource declared by hand can have (ADR 0017)."""
 # Control and invisible characters (including bidirectional overrides) would make a
 # name look like another one, or break lines in logs and reports.
 _UNSAFE_TEXT = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]")
@@ -112,6 +130,25 @@ DisplayText = Annotated[str, AfterValidator(_display_text)]
 """Names and zones shown in the console: one line, no look-alike tricks."""
 
 
+def _tags(tags: list[str]) -> list[str]:
+    out: list[str] = []
+    for tag in tags:
+        tag = tag.strip().lower()
+        if not TAG.match(tag):
+            raise ValueError(
+                f"a tag has 1 to 40 lowercase letters, digits, '-', '_', '.' or ':', not {tag!r}"
+            )
+        if tag not in out:
+            out.append(tag)
+    return out
+
+
+Tags = Annotated[
+    list[Annotated[str, Field(max_length=40)]], Field(max_length=MAX_TAGS), AfterValidator(_tags)
+]
+"""For grouping and, later, alert rules: lowercase, unique, in the order given."""
+
+
 def secret_key(key: str) -> bool:
     words = re.split(r"[_.-]", key.lower())
     return any(w in _SECRET_WORDS or w.endswith(_SECRET_SUFFIXES) for w in words)
@@ -137,6 +174,7 @@ class EndpointConfig(_Strict):
     zone: DisplayText | None = Field(default=None, max_length=100)
     expect_status: list[Annotated[int, Field(ge=100, le=599)]] = Field(default_factory=list)
     """Accepted HTTP status codes; empty means 200 to 399."""
+    tags: Tags = Field(default_factory=list)
 
     @field_validator("name")
     @classmethod
@@ -227,6 +265,28 @@ AttributeValue = (
 )
 
 
+Reference = Annotated[DisplayText, Field(min_length=1, max_length=200)]
+"""A name in the same source, or ``<source>/<external id>`` of a resource of another
+source (e.g. ``websites/site:shop.example``)."""
+
+
+def _network_attributes(attributes: dict[str, Any]) -> dict[str, Any]:
+    """``subnet`` and ``vlan`` describe networks; they are checked and written one way."""
+    out = dict(attributes)
+    if "subnet" in out:
+        try:
+            out["subnet"] = str(ipaddress.ip_network(str(out["subnet"]).strip(), strict=False))
+        except ValueError:
+            raise ValueError("subnet must be a network such as 192.0.2.0/24") from None
+    if "vlan" in out:
+        vlan = out["vlan"]
+        text = str(vlan).strip()
+        if isinstance(vlan, bool) or not text.isdigit() or not 1 <= int(text) <= 4094:
+            raise ValueError("vlan must be a number from 1 to 4094")
+        out["vlan"] = int(text)
+    return out
+
+
 class ManualResource(_Strict):
     name: DisplayText
     type: ResourceType
@@ -237,11 +297,15 @@ class ManualResource(_Strict):
     )
     check: Check | None = None
     """Without a check the status is unknown, never assumed."""
-    depends_on: list[Annotated[DisplayText, Field(min_length=1, max_length=200)]] = Field(
-        default_factory=list, max_length=50
-    )
-    """Names in this source, or ``<source>/<external id>`` of a resource of another
-    source (e.g. ``websites/site:shop.example``)."""
+    depends_on: list[Reference] = Field(default_factory=list, max_length=50)
+    """What fails when this fails: names in this source, or ``<source>/<external id>``."""
+    runs_on: Reference | None = None
+    """The host or hypervisor this runs on (a container on a host, a VM on Proxmox)."""
+    connects_to: list[Reference] = Field(default_factory=list, max_length=50)
+    """Where it is plugged in: a switch, a router, an access point."""
+    member_of: list[Reference] = Field(default_factory=list, max_length=50)
+    """Networks it belongs to; informational, a network's failure is not propagated."""
+    tags: Tags = Field(default_factory=list)
 
     @field_validator("attributes")
     @classmethod
@@ -252,7 +316,7 @@ class ManualResource(_Strict):
             k for k, v in attributes.items() if isinstance(v, str) and _SECRET_VALUE.search(v)
         ]:
             raise ValueError(f"attribute values must not hold credentials: {', '.join(secret)}")
-        return attributes
+        return _network_attributes(attributes)
 
     @field_validator("name")
     @classmethod
@@ -264,14 +328,30 @@ class ManualResource(_Strict):
             )
         return name
 
-    @field_validator("depends_on")
+    @field_validator("depends_on", "connects_to", "member_of")
     @classmethod
     def _references(cls, refs: list[str]) -> list[str]:
         if bad := [r for r in refs if not REFERENCE.match(r)]:
-            raise ValueError(f"write a dependency as a name or as <source>/<id>, not {bad[0]!r}")
+            raise ValueError(f"write a reference as a name or as <source>/<id>, not {bad[0]!r}")
         if len(refs) != len(set(refs)):
-            raise ValueError("dependencies must be unique")
+            raise ValueError("references must be unique")
         return refs
+
+    @field_validator("runs_on")
+    @classmethod
+    def _runs_on(cls, ref: str | None) -> str | None:
+        if ref is not None and not REFERENCE.match(ref):
+            raise ValueError(f"write a reference as a name or as <source>/<id>, not {ref!r}")
+        return ref
+
+    def relations(self) -> list[tuple[RelationType, str]]:
+        """Every relation this resource declares, as (type, reference)."""
+        out = [(RelationType.DEPENDS_ON, r) for r in self.depends_on]
+        if self.runs_on is not None:
+            out.append((RelationType.RUNS_ON, self.runs_on))
+        out += [(RelationType.CONNECTS_TO, r) for r in self.connects_to]
+        out += [(RelationType.MEMBER_OF, r) for r in self.member_of]
+        return out
 
 
 class ManualSourceConfig(_Strict):
@@ -288,22 +368,65 @@ class ManualSourceConfig(_Strict):
         known = set(names)
         own = f"{self.name}/"
         for r in self.resources:
-            for ref in r.depends_on:
+            for kind, ref in r.relations():
                 local = ref.removeprefix(own)  # the explicit form of a name in this source
                 if local == r.name:
-                    raise ValueError(f"{r.name!r} cannot depend on itself")
+                    raise ValueError(f"{r.name!r} cannot refer to itself ({kind.value})")
                 if "/" not in local and local not in known:
-                    raise ValueError(f"{r.name!r} depends on unknown resource {ref!r}")
+                    raise ValueError(
+                        f"{r.name!r} refers to unknown resource {ref!r} ({kind.value})"
+                    )
         return self
 
 
 def check_declared(sources: list[Any]) -> None:
-    """Bounds the dependencies declared by hand over all sources."""
+    """Bounds the relations declared by hand over all sources."""
     total = sum(
-        len(r.depends_on) for s in sources if isinstance(s, ManualSourceConfig) for r in s.resources
+        len(r.relations())
+        for s in sources
+        if isinstance(s, ManualSourceConfig)
+        for r in s.resources
     )
     if total > MAX_DECLARED:
-        raise ValueError(f"more than {MAX_DECLARED} dependencies declared by hand ({total})")
+        raise ValueError(f"more than {MAX_DECLARED} relations declared by hand ({total})")
+
+
+class ZoneConfig(_Strict):
+    """A zone as an object of its own (ADR 0017). Resources name their zone; a zone
+    that no resource names yet can exist, and one that is not declared still works."""
+
+    name: DisplayText = Field(min_length=1, max_length=100)
+    color: str | None = Field(default=None, pattern=COLOR)
+    description: DisplayText | None = Field(default=None, max_length=200)
+    parent: DisplayText | None = Field(default=None, max_length=100)
+    """The zone this one is part of, e.g. a rack in a site."""
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, name: str) -> str:
+        if name != name.strip():
+            raise ValueError("a zone name has no space at the start or end")
+        return name
+
+
+def check_zones(zones: list[ZoneConfig]) -> None:
+    """Unique names; parents are declared zones, without cycles, at most four deep."""
+    names = [z.name for z in zones]
+    if len(names) != len(set(names)):
+        raise ValueError("zone names must be unique")
+    parent = {z.name: z.parent for z in zones}
+    for z in zones:
+        if z.parent is not None and z.parent not in parent:
+            raise ValueError(f"zone {z.name!r}: unknown parent zone {z.parent!r}")
+        seen = [z.name]
+        at = z.parent
+        while at is not None:
+            if at in seen:
+                raise ValueError(f"zone {z.name!r} is nested in itself")
+            seen.append(at)
+            at = parent.get(at)
+        if len(seen) > MAX_ZONE_DEPTH:
+            raise ValueError(f"zone {z.name!r} is nested deeper than {MAX_ZONE_DEPTH} levels")
 
 
 SourceConfig = Annotated[
@@ -316,6 +439,8 @@ class ExportedAssistant(_Strict):
     model: str | None = Field(default=None, max_length=200)
     base_url: str | None = Field(default=None, max_length=500)
     effort: Literal["low", "medium", "high", "xhigh", "max"] = "high"
+    preset: str | None = Field(default=None, max_length=40)
+    require_zdr: bool = False
 
 
 class ExportedSettings(_Strict):
@@ -329,6 +454,8 @@ class ExportedSettings(_Strict):
 class NexusConfig(_Strict):
     version: Literal[1] = 1
     settings: ExportedSettings | None = None
+    """Only used when imported in the console; ignored in ``nexus.yaml``."""
+    zones: list[ZoneConfig] = Field(default_factory=list, max_length=MAX_ZONES)
     """Only used when imported in the console; ignored in ``nexus.yaml``."""
     sources: list[SourceConfig] = Field(default_factory=list)
 
@@ -348,6 +475,7 @@ class NexusConfig(_Strict):
         if reserved:
             raise ValueError(f"source names reserved for the demo: {sorted(reserved)}")
         check_declared(self.sources)
+        check_zones(self.zones)
         return self
 
 

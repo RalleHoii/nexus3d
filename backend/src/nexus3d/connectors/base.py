@@ -29,6 +29,8 @@ class ResourceRecord:
     zone: str | None = None
     attributes: Mapping[str, AttributeValue] = field(default_factory=dict)
     """Non-secret descriptive metadata only (never credentials or env vars)."""
+    tags: tuple[str, ...] = ()
+    """Labels the user gave the resource (ADR 0017)."""
 
 
 @dataclass(frozen=True, slots=True)

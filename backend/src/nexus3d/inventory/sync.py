@@ -88,6 +88,7 @@ def _apply_resources(
         row.name = record.name
         row.zone = record.zone
         row.attributes = dict(record.attributes)
+        row.tags = list(record.tags)
         row.last_seen_at = now
         row.removed_at = None
         by_external[record.external_id] = row

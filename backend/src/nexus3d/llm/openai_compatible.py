@@ -33,6 +33,9 @@ log = logging.getLogger(__name__)
 
 
 _LOOPBACK = ("127.0.0.1", "::1", "localhost")
+ZDR_HOSTS = frozenset({"openrouter.ai"})
+"""Hosts that understand ``provider.zdr``: route only to endpoints without data
+retention (OpenRouter, ADR 0019). Other servers could reject the unknown field."""
 
 
 def validate_base_url(url: str) -> str:
@@ -76,9 +79,13 @@ class OpenAICompatibleProvider:
         max_output_tokens: int = 16000,
         timeout_seconds: float = 120,
         http_client: httpx2.AsyncClient | None = None,
+        require_zdr: bool = False,
     ) -> None:
         self._base_url = validate_base_url(base_url)
         host = urlsplit(self._base_url).hostname
+        if require_zdr and host not in ZDR_HOSTS:
+            raise ValueError("zero data retention can only be required from OpenRouter")
+        self._zdr = require_zdr
         if api_key and urlsplit(self._base_url).scheme == "http" and host not in _LOOPBACK:
             log.warning("the LLM API key is sent over plain HTTP to %s", host)
         self._model = model
@@ -93,6 +100,7 @@ class OpenAICompatibleProvider:
             provider="openai-compatible",
             model=self._model,
             endpoint=urlsplit(self._base_url).netloc,
+            zero_retention=self._zdr,
         )
 
     def start(
@@ -174,6 +182,8 @@ class _ChatConversation:
             "messages": self._messages,
             "max_tokens": self._p._max_tokens,
         }
+        if self._p._zdr:
+            body["provider"] = {"zdr": True}
         if structured:
             body["response_format"] = {
                 "type": "json_schema",

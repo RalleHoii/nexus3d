@@ -58,7 +58,7 @@ const settings: ConsoleSettings = {
   ],
   file_sources: [],
   shadowed_sources: [],
-  assistant: { provider: "none", model: null, base_url: null, effort: "high", api_key_set: false, pinned: false, active: false },
+  assistant: { provider: "none", model: null, base_url: null, effort: "high", preset: null, require_zdr: false, api_key_set: false, pinned: false, active: false },
   proxy: { behind_proxy: false, pinned: false, detected: false },
   onboarding_done: true,
   revision: "r1",

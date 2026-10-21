@@ -84,6 +84,7 @@ class ProbeEndpoint:
     zone: str | None = None
     expect_status: tuple[int, ...] = ()
     """Accepted HTTP status codes; empty means 200 to 399."""
+    tags: tuple[str, ...] = ()
 
     @property
     def host(self) -> str:
@@ -174,6 +175,7 @@ class ProbeConnector(Connector):
                 zone=e.zone,
                 # Without the query: it is shown in the console and stored.
                 attributes={"url": e.url.split("?", 1)[0]},
+                tags=e.tags,
             )
             if e.host and not _is_ip(e.host):
                 resources.setdefault(

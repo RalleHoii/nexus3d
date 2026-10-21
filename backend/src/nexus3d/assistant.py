@@ -24,9 +24,11 @@ def build_assistant(
         provider, model = settings.llm_provider, settings.llm_model
         url, effort = settings.llm_base_url, settings.llm_effort
         key = settings.llm_api_key.get_secret_value() if settings.llm_api_key else None
+        zdr = settings.llm_require_zdr
     else:
         provider, model = preference.provider, preference.model
         url, effort, key = preference.base_url, preference.effort, api_key
+        zdr = preference.require_zdr
     if provider == "anthropic" and key:
         return AnthropicProvider(
             key,
@@ -43,5 +45,6 @@ def build_assistant(
             key,
             max_output_tokens=settings.llm_max_output_tokens,
             timeout_seconds=timeout,
+            require_zdr=zdr,
         )
     return None

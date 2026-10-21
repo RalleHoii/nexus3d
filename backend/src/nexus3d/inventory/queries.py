@@ -110,6 +110,7 @@ def _resource_view(row: ResourceRow, signals: list[SignalView]) -> ResourceView:
         name=row.name,
         zone=row.zone,
         attributes=row.attributes,
+        tags=list(row.tags or []),
         status=overall_status(s.status for s in signals),
         stale=any(s.stale for s in signals),
         simulated=any(s.simulated and not s.stale for s in signals),
