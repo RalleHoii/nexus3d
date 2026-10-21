@@ -48,6 +48,22 @@ sources:
 Every endpoint becomes a website, its DNS record and (for HTTPS) its certificate.
 Probes only send `GET`, never follow redirects and never read response bodies.
 
+## 2b. Devices and services by hand
+
+Routers, switches, a NAS or services without an API go under **Settings → By hand**
+(or a `kind: manual` source in `nexus.yaml`). Each can get an HTTP or TCP check;
+without one its status shows as unknown. Dependencies may point to resources of other
+sources, e.g. `websites/site:shop.example`:
+
+```yaml
+  - name: homelab
+    kind: manual
+    zone: homelab
+    resources:
+      - { name: router, type: device, check: { kind: tcp, host: 192.0.2.1, port: 443 } }
+      - { name: nas, type: host, depends_on: [router] }
+```
+
 ## 3. Read a Docker host
 
 ```yaml
@@ -111,5 +127,12 @@ allowlist, on a network only Nexus3d shares.
 
 ## Updating, backups
 
-`git pull && docker compose up -d --build`; migrations run at start. To back up,
-stop the container and copy the `nexus3d-data` volume (one SQLite database).
+`git pull && docker compose up -d --build`; migrations run at start.
+
+- **Configuration:** **Settings → Backup** downloads it as YAML (no secrets) and
+  imports it with a preview, merging or replacing; the setup assistant can start from
+  such a file. From the command line: `nexus3d export -o config.yaml` and
+  `nexus3d import config.yaml [--replace] [--dry-run]` (a running server applies a
+  command-line import at its next start).
+- **Everything** (accounts, settings, inventory, audit log): stop the container and
+  copy the `nexus3d-data` volume (one SQLite database).

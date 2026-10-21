@@ -13,3 +13,6 @@ First version for self-hosters.
 - Sources: HTTP/DNS/TLS probes of declared endpoints; Docker hosts through a socket
   proxy with an exact read allowlist.
 - One container and a `docker compose` setup.
+- Setup assistant and settings in the console (ADR 0015).
+- Inventory by hand with HTTP/TCP checks and dependencies across sources; export and
+  import of the configuration, also from the command line (ADR 0016).

@@ -3,7 +3,7 @@
 Scope: one Nexus3d instance as shipped (container, `docker-compose.yml`), its
 connectors, the diagnosis and the optional AI assistant. Decisions referenced:
 ADR 0004 (read-only layers), 0010 (authentication), 0011 (tools and diagnosis),
-0012 (AI assistant), 0013 (connectors), 0014 (Docker proxy), 0015 (console settings).
+0012 (AI assistant), 0013 (connectors), 0014 (Docker proxy), 0015 (console settings), 0016 (inventory by hand, export and import).
 
 ## Assets
 
@@ -43,7 +43,7 @@ browser ──(session cookie, CSRF)── Nexus3d API ──(GET only)── pr
 | # | Threat | Mitigation | Verified by |
 |---|---|---|---|
 | T1 | A diagnosis or connector modifies infrastructure | Connector interface has no writes; the Docker client only sends `GET` to list, info, network and log endpoints; probes send `GET` only; the proxy passes only `GET` on the five paths Nexus3d uses (ADR 0014) | `test_docker_integration` (allowlist passes, inspect/archive/export/attach/writes get 403), `test_docker`/`test_probe` (only `GET` seen) |
-| T2 | Tool arguments reach other targets (SSRF, command injection) | Tools take only resource ids in the run's scope and bounded integers; registration refuses other argument types; URLs come only from the operator's file | `test_tools` |
+| T2 | Tool arguments reach other targets (SSRF, command injection) | Tools take only resource ids in the run's scope and bounded integers; registration refuses other argument types; URLs, hosts and ports come only from the operator's file or a console administrator, never from a tool argument | `test_tools` |
 | T3 | Prompt injection makes the model run other tools or claim a cause | Model only proposes calls; registry enforces allowlist, scope, budget and audit; references instead of ids; at most 10 proposals per answer; the citation check removes causes without own evidence and uncited facts; healthy causes cannot be identified | `test_assist`, `test_evaluation` (injection scenarios) |
 | T4 | Secrets end up in evidence, the UI or model requests | Docker: no container inspect (no env), command lines and labels dropped; logs and tool results redacted (known secret formats) and truncated; provider errors reduced to codes; keys never logged or returned | `test_docker`, `test_tools` (redaction), `test_assist` (disclosure) |
 | T5 | Logs or metadata execute in the browser (XSS) | Untrusted text rendered only as React text (lint rule), evidence as escaped JSON; CSP `script-src 'self'` | web tests, `test_api_inventory` (headers) |
@@ -53,6 +53,7 @@ browser ──(session cookie, CSRF)── Nexus3d API ──(GET only)── pr
 | T9 | Tampering with the audit trail through the UI or API | Append-only from the application's view: the API only lists entries (`GET /audit`) | API review (OpenAPI document) |
 | T10 | Compromised container gains host access | Non-root user, read-only root filesystem, no capabilities, `no-new-privileges`; no Docker socket in the Nexus3d container | `docker-compose.yml` review |
 | T11 | Console settings widen what Nexus3d reads or leak the provider key | Sources declared in the console pass the same validation as `nexus.yaml` (http(s), no credentials, Docker only through a proxy); operator settings win; settings routes need a session and CSRF token and are audited; the API key is write-only and bound to the provider and address it was entered for | `test_console_settings` |
+| T12 | A configuration file to import attacks the server or smuggles in settings | Bounded parser (1 MiB, depth 12, no YAML anchors or aliases, safe tags only); the same validation as every source; preview, then applied as a whole or not at all; names of the server's own sources refused; operator-fixed settings untouched; a stored key only kept for the same provider and address; audited | `test_portable`, `test_manual` |
 
 ## Residual risks (accepted for v0.1)
 
@@ -75,6 +76,11 @@ browser ──(session cookie, CSRF)── Nexus3d API ──(GET only)── pr
   (ADR 0015).
 - The AI provider key set in the console is stored unencrypted in the database
   volume.
+- Console administrators can declare TCP checks to any host and port, so Nexus3d can
+  be used to see which ports answer on networks it reaches (nothing is sent over such
+  a connection; ADR 0016).
+- An export describes the infrastructure (names, addresses, ports) without secrets;
+  whoever holds it knows the topology.
 - With reverse-proxy trust switched on, a client on a private network (directly or
   through the proxy) can choose the address Nexus3d sees for it, and evade sign-in
   throttling per address; the per-username limit remains.

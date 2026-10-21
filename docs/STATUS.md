@@ -186,7 +186,10 @@ image on ghcr.io) → M8b city view.
 - M8a done: four directions rendered from the demo (`docs/phase-1/02-stadt-entwurf.md`,
   prototype in `docs/phase-1/design/spike/`). Decision: all four become user-selectable
   themes (neon night default, miniature, holographic, black and white); built in M8b.
-- Next: M7a manual inventory and export/import.
+- M7a built: manual sources with the new `device` type, HTTP/TCP checks, declared
+  dependencies across sources, export/import (preview, merge/replace, CLI), UI under
+  Settings → By hand / Backup and in the setup assistant (ADR 0016). Under independent
+  review before the report.
 
 ## Open (maintainer)
 

@@ -1,6 +1,6 @@
 # 0013: Declared sources, probe and Docker connectors
 
-Status: accepted (2026-10-21)
+Status: accepted (2026-10-21); for relations across sources see ADR 0016 (declared dependencies)
 
 ## Context
 
