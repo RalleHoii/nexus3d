@@ -23,6 +23,15 @@ class Settings(BaseSettings):
 
     database_url: str = "sqlite:///data/nexus3d.db"
 
+    secret_key: SecretStr | None = None
+    """Encrypts secrets at rest (ADR 0022): base64 of 32 random bytes. Default: the
+    key file ``secret.key`` next to the database, created at the first start."""
+    secret_key_file: Path | None = None
+    """A file holding the secret key (e.g. a Docker secret) instead of the variable."""
+    secret_key_old: SecretStr | None = None
+    """Previous keys (comma separated) during a rotation: secrets are sealed again with
+    the current key at start."""
+
     web_dir: Path | None = None
     """Built web console (``web/dist``) to serve at ``/``; the container image sets it."""
     config: Path | None = None

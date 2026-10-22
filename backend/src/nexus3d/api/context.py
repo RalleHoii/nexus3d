@@ -14,6 +14,7 @@ from nexus3d.domain import Capability
 from nexus3d.domain.clock import Clock
 from nexus3d.incidents.broadcast import Broadcaster
 from nexus3d.simulation import SimulationController
+from nexus3d.vault import Vault
 
 
 @dataclass(slots=True)
@@ -53,6 +54,8 @@ class AppContext:
     cookie_secure: bool
     allowed_origins: frozenset[str]
     diagnosis: DiagnosisService
+    vault: Vault
+    """Seals and opens secrets at rest (ADR 0022)."""
     writes: asyncio.Lock = field(default_factory=asyncio.Lock)
     """Settings changes wait here, not in a worker thread holding a connection."""
 

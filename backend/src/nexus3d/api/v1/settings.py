@@ -145,7 +145,7 @@ class ImportPreview(BaseModel):
 def _view(context: AppContext, request: Request) -> SettingsView:
     with context.session_factory() as session:
         preferences = store.load(session)
-        has_key = store.api_key(session) is not None
+        has_key = store.has_api_key(session)
     pinned = context.pinned
     assistant = preferences.assistant
     taken = taken_names(context)

@@ -31,6 +31,7 @@ from nexus3d.sources import (
     retire_unconfigured,
     source_ttl,
 )
+from nexus3d.vault import Vault
 
 log = logging.getLogger(__name__)
 
@@ -57,6 +58,7 @@ class Wiring:
         runtime: Runtime,
         diagnosis: DiagnosisService,
         live: LiveState,
+        vault: Vault,
         *,
         assistant: LLMProvider | None = None,
     ) -> None:
@@ -67,6 +69,7 @@ class Wiring:
         self._runtime = runtime
         self._diagnosis = diagnosis
         self._live = live
+        self._vault = vault
         self._assistant_override = assistant
         self.pinned = pinned(settings)
         self._built: dict[str, tuple[str, ConfiguredSource]] = {}
@@ -77,7 +80,7 @@ class Wiring:
 
     def _load(self) -> tuple[store.Preferences, str | None]:
         with self._factory() as session:
-            return store.load(session), store.api_key(session)
+            return store.load(session), store.api_key(session, self._vault)
 
     async def apply(self, *, refresh: bool = True) -> None:
         """Rebuild from the stored settings; with ``refresh``, sync in the background."""

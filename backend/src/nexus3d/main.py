@@ -5,11 +5,13 @@ import contextlib
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import datetime
 from typing import Any, ClassVar, cast
 
 import uvicorn
 from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.orm import Session
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
@@ -18,18 +20,25 @@ from nexus3d.api import v1
 from nexus3d.api.context import AppContext, LiveState
 from nexus3d.api.problems import install_problem_handlers
 from nexus3d.auth.service import SETUP_WINDOW_SECONDS, LoginThrottle, SetupToken, has_users
-from nexus3d.db import create_db_engine, create_session_factory, run_migrations
+from nexus3d.db import create_db_engine, create_session_factory, run_migrations, transaction
 from nexus3d.diagnosis.service import DiagnosisService
 from nexus3d.domain.clock import Clock, SystemClock
 from nexus3d.incidents.broadcast import Broadcaster
 from nexus3d.llm import LLMProvider
+from nexus3d.preferences import store
 from nexus3d.settings import Settings, get_settings
 from nexus3d.sources import ConnectorGateway, Runtime
 from nexus3d.tools.builtin import BUILTIN_TOOLS
 from nexus3d.tools.registry import ToolEnv, ToolRegistry
+from nexus3d.vault import Vault, load_vault
 from nexus3d.wiring import Wiring
 
 log = logging.getLogger("nexus3d")
+
+
+def reseal_secrets(session: Session, vault: Vault, now: datetime) -> int:
+    """Every secret at rest sealed with the current key (ADR 0022)."""
+    return store.reseal(session, vault, now)
 
 
 def create_app(
@@ -61,8 +70,19 @@ def create_app(
         )
         if interrupted := diagnosis.recover():
             log.warning("marked %d interrupted diagnosis run(s) as failed", interrupted)
+        vault = load_vault(
+            settings.secret_key.get_secret_value() if settings.secret_key else None,
+            settings.secret_key_file,
+            settings.secret_key_old.get_secret_value() if settings.secret_key_old else None,
+            settings.database_url,
+        )
+        with transaction(factory) as session:
+            if resealed := reseal_secrets(session, vault, clock.now()):
+                log.info("sealed %d secret(s) with the current key", resealed)
         live = LiveState()
-        wiring = Wiring(settings, clock, factory, runtime, diagnosis, live, assistant=assistant)
+        wiring = Wiring(
+            settings, clock, factory, runtime, diagnosis, live, vault, assistant=assistant
+        )
         await wiring.apply(refresh=False)
         setup_token = SetupToken(settings.setup_token)
         with factory() as session:
@@ -85,6 +105,7 @@ def create_app(
             cookie_secure=settings.cookie_secure,
             allowed_origins=frozenset(o.rstrip("/") for o in settings.allowed_origins),
             diagnosis=diagnosis,
+            vault=vault,
         )
         app.state.wiring = wiring
         await runtime.refresh()

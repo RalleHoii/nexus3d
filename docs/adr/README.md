@@ -25,3 +25,6 @@ To change a decision, add a new ADR that supersedes the old one.
 | [0017](0017-modelling-by-hand.md) | Modelling by hand: typed relations, zones as objects, tags | proposed |
 | 0018 | reserved: city view (M8b) | – |
 | [0019](0019-ai-provider-presets.md) | AI provider presets and OpenRouter's zero data retention | proposed |
+| [0020](0020-roles-groups-and-zone-scope.md) | Roles, groups scoped to zones, and accounts | proposed |
+| [0021](0021-two-factor-authentication.md) | Two-factor authentication: TOTP, recovery codes, passkeys | proposed |
+| [0022](0022-encrypted-secrets.md) | Secrets encrypted at rest | proposed |

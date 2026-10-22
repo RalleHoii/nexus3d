@@ -30,6 +30,7 @@ from nexus3d.config import (
 )
 from nexus3d.llm.openai_compatible import ZDR_HOSTS, validate_base_url
 from nexus3d.preferences.models import SettingRow
+from nexus3d.vault import Vault
 
 log = logging.getLogger(__name__)
 
@@ -174,17 +175,41 @@ def save(session: Session, preferences: Preferences, now: datetime) -> None:
     _put(session, PREFERENCES, preferences.model_dump_json(), now)
 
 
-def api_key(session: Session) -> str | None:
+def has_api_key(session: Session) -> bool:
+    return session.get(SettingRow, ASSISTANT_KEY) is not None
+
+
+def api_key(session: Session, vault: Vault) -> str | None:
+    """The stored key, opened; None when there is none or it cannot be opened (another
+    secret key, ADR 0022)."""
     row = session.get(SettingRow, ASSISTANT_KEY)
-    return row.value if row else None
+    return vault.open(ASSISTANT_KEY, row.value) if row else None
 
 
-def set_api_key(session: Session, key: str | None, now: datetime) -> None:
+def set_api_key(session: Session, key: str | None, now: datetime, vault: Vault | None) -> None:
     if key is None:
         if row := session.get(SettingRow, ASSISTANT_KEY):
             session.delete(row)
         return
-    _put(session, ASSISTANT_KEY, key, now)
+    if vault is None:
+        raise ValueError("a key is stored only encrypted")
+    _put(session, ASSISTANT_KEY, vault.seal(ASSISTANT_KEY, key), now)
+
+
+SECRET_ROWS = (ASSISTANT_KEY,)
+"""Settings rows that hold secrets (sealed by the vault)."""
+
+
+def reseal(session: Session, vault: Vault, now: datetime) -> int:
+    """Seal plain-text secrets of older versions and secrets of an old key with the
+    current one. Returns how many were written again."""
+    count = 0
+    for name in SECRET_ROWS:
+        row = session.get(SettingRow, name)
+        if row is not None and (sealed := vault.reseal(name, row.value)) is not None:
+            row.value, row.updated_at = sealed, now
+            count += 1
+    return count
 
 
 def _put(session: Session, key: str, value: str, now: datetime) -> None:

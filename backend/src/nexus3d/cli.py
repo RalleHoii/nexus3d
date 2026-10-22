@@ -143,8 +143,8 @@ def import_(settings: Settings, path: Path, *, replace: bool, dry_run: bool) -> 
                 return 0
             now = SystemClock().now()
             store.save(session, plan.preferences, now)
-            if plan.drop_key and store.api_key(session):
-                store.set_api_key(session, None, now)
+            if plan.drop_key and store.has_api_key(session):
+                store.set_api_key(session, None, now, None)
             record(
                 session,
                 at=now,
