@@ -46,6 +46,36 @@ The port is bound to `127.0.0.1` only. For access from other machines, put a rev
 proxy with TLS in front (and, if it rewrites the `Host` header, set
 `NEXUS3D_ALLOWED_ORIGINS` in `.env`).
 
+## Accounts, roles and two-factor sign-in
+
+The first account is an administrator. Others join by invitation: **Settings → Users
+→ Invite someone** creates a one-time link (72 hours) with a role and groups; the
+invited person chooses a username and a password (ADR 0020).
+
+| Role | Can |
+|---|---|
+| Viewer | look at the zones of its groups |
+| Operator | also add, change and delete in those zones, investigate, simulate faults |
+| Administrator | everything: settings, sources, AI, accounts, groups, invitations |
+
+A **group** is a set of zones (a zone includes the zones inside it), or all zones.
+Viewers and operators see only what is in their groups' zones, also in incidents,
+the timeline, investigations and the audit log; a relation to something outside
+reads "outside your area". Without a group they see nothing.
+
+Everyone can turn on a second factor under their name at the top right →
+**Two-factor**: an authenticator app (QR code) with ten recovery codes, and passkeys
+(a fingerprint, face or security key). **Settings → Security** requires one of
+administrators (or `NEXUS3D_REQUIRE_2FA_ADMINS=true`). Lost phone and recovery codes:
+another administrator resets it under **Users**, or on the host:
+
+```sh
+docker compose exec nexus3d nexus3d reset-2fa <username>
+```
+
+Passkeys belong to the host name the console is opened under; set
+`NEXUS3D_WEBAUTHN_RP_ID` if it is reached under several names of one domain.
+
 ## 2. Watch your own endpoints
 
 Add them with **+ Add → Website**, in the setup assistant or under
@@ -145,11 +175,12 @@ that builds a Dockerfile from Git (a PaaS, Portainer, plain Docker) runs it:
 | Build | `Dockerfile` in the repository root |
 | Port | `8000`, plain HTTP; let the platform's proxy terminate TLS |
 | Volume | `/data`: accounts, settings, inventory, audit log. Without it, a redeploy loses them |
+| Secret key (recommended) | `NEXUS3D_SECRET_KEY`: base64 of 32 random bytes (`openssl rand -base64 32`), kept outside the volume. Without it, Nexus3d creates `/data/secret.key` |
 
 Nothing else is required: open the address and the setup assistant takes over,
 including the question whether a reverse proxy is in front. Optional, for operators
 who want to fix settings outside the console: `NEXUS3D_SETUP_TOKEN`,
-`NEXUS3D_FORWARDED_ALLOW_IPS`, `NEXUS3D_CONFIG` (a mounted `nexus.yaml`),
+`NEXUS3D_SECRET_KEY`, `NEXUS3D_REQUIRE_2FA_ADMINS`, `NEXUS3D_FORWARDED_ALLOW_IPS`, `NEXUS3D_CONFIG` (a mounted `nexus.yaml`),
 `NEXUS3D_DEMO`, `NEXUS3D_LLM_*` (see `.env.example`).
 
 With plain Docker:
@@ -182,4 +213,9 @@ allowlist, on a network only Nexus3d shares.
   Add `--replace` to remove sources the file does not mention. A running server
   applies a command-line import at its next start or settings change.
 - **Everything** (accounts, settings, inventory, audit log): stop the container and
-  copy the `nexus3d-data` volume (one SQLite database).
+  copy the `nexus3d-data` volume (one SQLite database). The AI key and the
+  authenticator secrets in it are encrypted (ADR 0022): keep the secret key too
+  (`NEXUS3D_SECRET_KEY`, or `secret.key` in the volume). Without it the AI key must
+  be entered again and two-factor accounts need `nexus3d reset-2fa`. To change the
+  key, start once with the new one in `NEXUS3D_SECRET_KEY` and the old one in
+  `NEXUS3D_SECRET_KEY_OLD`.

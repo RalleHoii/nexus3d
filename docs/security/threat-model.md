@@ -3,7 +3,7 @@
 Scope: one Nexus3d instance as shipped (container, `docker-compose.yml`), its
 connectors, the diagnosis and the optional AI assistant. Decisions referenced:
 ADR 0004 (read-only layers), 0010 (authentication), 0011 (tools and diagnosis),
-0012 (AI assistant), 0013 (connectors), 0014 (Docker proxy), 0015 (console settings), 0016 (inventory by hand, export and import).
+0012 (AI assistant), 0013 (connectors), 0014 (Docker proxy), 0015 (console settings), 0016 (inventory by hand, export and import), 0020 (roles and zone scope), 0021 (two-factor authentication), 0022 (encrypted secrets).
 
 ## Assets
 
@@ -14,13 +14,19 @@ ADR 0004 (read-only layers), 0010 (authentication), 0011 (tools and diagnosis),
    attacker could use.
 4. **Accounts and sessions** of the console.
 5. **The AI provider key** and the data sent to the provider.
+6. **Second factors** (TOTP secrets, recovery codes, passkeys) and the **secret key**
+   that encrypts secrets at rest.
 
 ## Actors
 
 - **Operator** (trusted): writes the configuration, runs the container, holds the
   host.
-- **Console user** (authenticated, currently every user is an administrator): can
-  also declare sources and choose the AI assistant in the console (ADR 0015).
+- **Console administrator** (authenticated, role `admin`): declares sources, chooses
+  the AI assistant, manages accounts, groups and invitations (ADR 0015, ADR 0020).
+- **Operator and viewer** (authenticated, scoped to the zones of their groups):
+  operators change the inventory of their zones and start investigations, viewers
+  only look. Not trusted beyond their zones (ADR 0020).
+- **Invited person**: holds a one-time link until it is used or expires.
 - **Network attacker**: reaches the console port (if exposed) or sits between
   Nexus3d and a probed endpoint.
 - **Content attacker**: controls text that ends up in logs, names or labels (a form
@@ -55,13 +61,24 @@ browser ──(session cookie, CSRF)── Nexus3d API ──(GET only)── pr
 | T11 | Console settings widen what Nexus3d reads or leak the provider key | Sources declared in the console pass the same validation as `nexus.yaml` (http(s), no credentials, Docker only through a proxy); operator settings win; settings routes need a session and CSRF token and are audited; the API key is write-only and bound to the provider and address it was entered for; single resources are changed by name only in the console's own sources (names with `.` or `..` parts refused, so a URL cannot reach another one); whole-list saves carry the settings revision and are refused (409) when the settings changed since | `test_console_settings`, `test_manage` |
 | T12 | A configuration file to import attacks the server or smuggles in settings | Bounded parser, checked on events before anything is built (1 MiB, depth 12, 100,000 values, one document, no anchors, aliases or tags; only plain decimal numbers, so nothing is slow to convert), read outside the settings lock; bounded integers and text without control characters; the same validation as every source; preview, then applied as a whole or not at all; names of the server's own sources refused; operator-fixed settings untouched; a stored key only kept for the same provider and address; audited | `test_portable`, `test_manual` |
 | T13 | Relations, zones or bulk actions made in the console reach further than intended | Relations are data: they start at a resource declared by hand and are stored with it; discovered resources and `nexus.yaml` are never written; no check address can come from a relation (ADR 0017). Zone names travel in the body or query, never in the path. Bulk actions and undo only touch the console's own sources; an undo only restores references to the resources it restored; every change is validated in full before it is stored, so nothing can be stored that the next start would drop; every change is audited | `test_modelling`, `test_modelling_review` |
+| T15 | A user reaches beyond its role or sees beyond its zones | Every route declares its minimum role on the server; a test walks every route with every role. Every answer is filtered on the server for a scoped user: topology, resources, relations (hidden ends replaced by the nil id, no name), sources, zones, incidents (titles naming a hidden origin replaced), events and the live stream (per client), investigations (tool scope cut to the visible resources; runs shown only to users whose zones cover the starter's), audit (own entries only), settings (only inventory in scope). The demo simulation is only for users who see everything. Every change by an operator is checked once on its result: entries before and after in its zones, references only to resources it sees; refused without names (ADR 0020) | `test_access` (route × role matrix, no hidden name in any answer, stream selector, operator area) |
+| T16 | Account takeover through invitations or account management | Invitations: 256-bit one-time token, only its hash stored, 72 hours, role and groups fixed by the admin, look-ups throttled per address; the last active admin cannot be demoted, disabled or deleted; disabling ends the account's sessions; password changes need the current password and end the other sessions; passwords per NIST SP 800-63B; tokens and passwords never logged | `test_access` |
+| T17 | A stolen password is enough to sign in | Second factor (ADR 0021): TOTP (each code once, ±1 step), ten one-time recovery codes (digests), passkeys (challenge per session and purpose, used once; origin, relying party, signature and counter verified). After the password, a pending session that can only finish sign-in or sign out (5 minutes); the second factor replaces it with a new token. Attempts throttled per account (5 in 5 minutes, across sign-ins) and audited without codes. Admins can be required to have one (setting or `NEXUS3D_REQUIRE_2FA_ADMINS`); then every route but one's own account answers 403 until it is set up, and the last factor cannot be removed | `test_mfa` (RFC 6238 vectors, replay, throttle, software authenticator for passkeys, cloned counter, other origin and relying party), `e2e/accounts.spec.ts` |
+| T18 | Secrets at rest read from a copied database or backup | The AI key and TOTP secrets are sealed with AES-256-GCM, bound to their row by associated data; the key comes from `NEXUS3D_SECRET_KEY(_FILE)` or a generated `secret.key` (0600) next to the database; rotation with `NEXUS3D_SECRET_KEY_OLD` seals everything again at start; a wrong key leaves secrets unreadable (the AI key counts as unset, TOTP refuses) instead of stopping the start; recovery codes are stored as SHA-256 digests (ADR 0022) | `test_vault`, `test_mfa` (sealed in the database, rotation) |
 | T14 | An AI provider preset sends data elsewhere than shown | Presets only fill in fields the user sees and can edit; a stored preset label is shown only where it fits the address, and the receiving host is always shown; the key stays bound to provider and address; zero data retention is only sent to `openrouter.ai` and shown in the disclosure (ADR 0019) | `test_modelling`, `test_llm_adapters` |
 
 ## Residual risks (accepted for v0.1)
 
 - Redaction is pattern-based; secrets in unknown formats inside log lines can be
   stored and, with the assistant on, sent to the provider.
-- Every user is an administrator; there are no roles yet.
+- A resource without a zone is visible only to users who see all zones; logs of a
+  visible resource may still name other systems (they are its own data).
+- An investigation of a scoped user cannot see causes outside its zones; the report
+  then has no evidence there instead of naming the hidden resource.
+- Throttling (sign-in, second factor, invitations) is in memory per process and per
+  client address; a restart resets it.
+- Losing every second factor needs another admin or a shell on the host
+  (`nexus3d reset-2fa`); whoever has that shell can also read the database.
 - The audit log is append-only for the application, not tamper-proof against
   someone with access to the database file.
 - A manipulated model can still write a misleading summary or suggest harmful next
@@ -76,8 +93,9 @@ browser ──(session cookie, CSRF)── Nexus3d API ──(GET only)── pr
 - A fresh installation reachable from the internet can be claimed by the first
   visitor within 15 minutes of start-up; preset `NEXUS3D_SETUP_TOKEN` to prevent it
   (ADR 0015).
-- The AI provider key set in the console is stored unencrypted in the database
-  volume.
+- With the generated `secret.key` in the same volume as the database, a copy of
+  the volume contains both; set `NEXUS3D_SECRET_KEY` outside the volume to separate
+  them (ADR 0022).
 - Console administrators can declare TCP checks to any host and port, so Nexus3d can
   be used to see which ports answer on networks it reaches (nothing is sent over such
   a connection; ADR 0016).

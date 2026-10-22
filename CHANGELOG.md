@@ -30,3 +30,12 @@ First version for self-hosters.
 - AI provider presets (ADR 0019): Anthropic, OpenAI, OpenRouter, Gemini, Mistral,
   Ollama, LM Studio, vLLM, each saying where the data goes; OpenRouter can be limited
   to providers without data retention (`NEXUS3D_LLM_REQUIRE_ZDR`).
+- Several people on one installation (ADR 0020): roles viewer, operator and
+  administrator; groups scoped to zones, applied on the server to every answer
+  (topology, incidents, the live stream, investigations, audit, settings) and to
+  every change; invitations by one-time link; disabling accounts; sessions listed
+  and ended by their owner or an administrator; passwords per NIST SP 800-63B.
+- Two-factor sign-in (ADR 0021): authenticator apps (TOTP) with recovery codes, and
+  passkeys; can be required of administrators; `nexus3d reset-2fa` on the host.
+- Secrets at rest encrypted (ADR 0022): the AI key and authenticator secrets, with
+  `NEXUS3D_SECRET_KEY` and key rotation.
