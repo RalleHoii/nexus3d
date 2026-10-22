@@ -1,0 +1,40 @@
+import uuid
+from datetime import datetime
+from enum import StrEnum
+from typing import Any
+
+from sqlalchemy import JSON, ForeignKey, Index, Integer, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from nexus3d.db import Base, UTCDateTime, str_enum
+from nexus3d.domain.ids import uuid7
+
+
+class ProposalState(StrEnum):
+    OPEN = "open"
+    APPLIED = "applied"
+    UNDONE = "undone"
+
+
+class ProposalRow(Base):
+    __tablename__ = "proposals"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid7)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    description: Mapped[str] = mapped_column(Text)
+    operations: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    """What the model answered (only the known fields of each operation)."""
+    accepted: Mapped[list[bool]] = mapped_column(JSON, default=list)
+    """Which operations the preview accepted: applying needs the same result."""
+    notes: Mapped[list[str]] = mapped_column(JSON, default=list)
+    state: Mapped[ProposalState] = mapped_column(str_enum(ProposalState))
+    model: Mapped[str] = mapped_column(String(200))
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    applied_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    added: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    """What applying added or changed, for Undo."""
+
+
+Index("ix_proposals_user_created", ProposalRow.user_id, ProposalRow.created_at)

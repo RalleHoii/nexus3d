@@ -1,15 +1,15 @@
 from alembic import context
 from sqlalchemy import Connection, engine_from_config, pool
 
-import nexus3d.alerts.models
-
 # Importing the model modules registers their tables on Base.metadata.
+import nexus3d.alerts.models
 import nexus3d.audit.models
 import nexus3d.auth.models
 import nexus3d.diagnosis.models
 import nexus3d.incidents.models
 import nexus3d.inventory.models
 import nexus3d.preferences.models
+import nexus3d.proposals.models
 import nexus3d.tools.models  # noqa: F401
 from nexus3d.db import Base
 

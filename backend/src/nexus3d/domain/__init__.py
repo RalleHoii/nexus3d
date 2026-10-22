@@ -141,6 +141,8 @@ class AuditAction(StrEnum):
     """Alert channels and rules created, changed, tested or deleted (ADR 0023)."""
     ALERT_ACKNOWLEDGED = "alert_acknowledged"
     SILENCE_CHANGED = "silence_changed"
+    PROPOSAL = "proposal"
+    """An inventory proposal asked for, applied or undone (ADR 0024)."""
     """A zone or resource muted, or the silence ended early."""
 
 
