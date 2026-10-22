@@ -76,6 +76,26 @@ docker compose exec nexus3d nexus3d reset-2fa <username>
 Passkeys belong to the host name the console is opened under; set
 `NEXUS3D_WEBAUTHN_RP_ID` if it is reached under several names of one domain.
 
+## Alerts
+
+**Settings → Alerts** sends a message when something fails and when it is over
+(ADR 0023):
+
+1. **New channel**: e-mail (SMTP), Discord or Slack (an incoming webhook URL), or
+   Telegram (a bot token from @BotFather and the chat id). **Send test** checks it.
+   The webhook URL, token or password is stored encrypted and never shown again.
+2. **New rule**: when (an incident, a source that cannot be read, a certificate that
+   expires), for what (everything, zones, resources or tags), where to send it, how
+   long to wait before the first message (against flapping) and whether to repeat it.
+
+One outage across several resources is one incident and one message. The bell in the
+header shows open alerts; operators acknowledge them (no more repeats) and mute a
+zone during maintenance. Try it with the demo: a rule for the zone `app-vps`, then
+**Simulate → Cache outage**.
+
+Mattermost or Rocket.Chat on your own network: choose Slack and list the host in
+`NEXUS3D_ALERT_WEBHOOK_HOSTS`.
+
 ## 2. Watch your own endpoints
 
 Add them with **+ Add → Website**, in the setup assistant or under

@@ -3,7 +3,7 @@
 Scope: one Nexus3d instance as shipped (container, `docker-compose.yml`), its
 connectors, the diagnosis and the optional AI assistant. Decisions referenced:
 ADR 0004 (read-only layers), 0010 (authentication), 0011 (tools and diagnosis),
-0012 (AI assistant), 0013 (connectors), 0014 (Docker proxy), 0015 (console settings), 0016 (inventory by hand, export and import), 0020 (roles and zone scope), 0021 (two-factor authentication), 0022 (encrypted secrets).
+0012 (AI assistant), 0013 (connectors), 0014 (Docker proxy), 0015 (console settings), 0016 (inventory by hand, export and import), 0020 (roles and zone scope), 0021 (two-factor authentication), 0022 (encrypted secrets), 0023 (alerts).
 
 ## Assets
 
@@ -65,6 +65,8 @@ browser ──(session cookie, CSRF)── Nexus3d API ──(GET only)── pr
 | T16 | Account takeover through invitations or account management | Invitations: 256-bit one-time token, only its hash stored, 72 hours, role and groups fixed by the admin, look-ups throttled per address; the last active admin cannot be demoted, disabled or deleted; disabling ends the account's sessions; password changes need the current password and end the other sessions; passwords per NIST SP 800-63B; tokens and passwords never logged | `test_access` |
 | T17 | A stolen password is enough to sign in | Second factor (ADR 0021): TOTP (each code once, ±1 step), ten one-time recovery codes (digests), passkeys (challenge per session and purpose, used once; origin, relying party, signature and counter verified). After the password, a pending session that can only finish sign-in or sign out (5 minutes); the second factor replaces it with a new token. Attempts throttled per account (5 in 5 minutes, across sign-ins) and audited without codes. Admins can be required to have one (setting or `NEXUS3D_REQUIRE_2FA_ADMINS`); then every route but one's own account answers 403 until it is set up, and the last factor cannot be removed | `test_mfa` (RFC 6238 vectors, replay, throttle, software authenticator for passkeys, cloned counter, other origin and relying party), `e2e/accounts.spec.ts` |
 | T18 | Secrets at rest read from a copied database or backup | The AI key and TOTP secrets are sealed with AES-256-GCM, bound to their row by associated data; the key comes from `NEXUS3D_SECRET_KEY(_FILE)` or a generated `secret.key` (0600) next to the database; rotation with `NEXUS3D_SECRET_KEY_OLD` seals everything again at start; a wrong key leaves secrets unreadable (the AI key counts as unset, TOTP refuses) instead of stopping the start; recovery codes are stored as SHA-256 digests (ADR 0022) | `test_vault`, `test_mfa` (sealed in the database, rotation) |
+| T19 | Alerts send data or credentials elsewhere, or are abused to reach hosts | Only administrators create channels and rules. Discord, Slack and Telegram channels send only to their own hosts (exact host, https, no credentials, no redirects); other Slack-compatible hosts only when the operator lists them in `NEXUS3D_ALERT_WEBHOOK_HOSTS`. Channel secrets (webhook URL, bot token, SMTP password) are write-only, sealed (ADR 0022), never returned, logged, audited or exported; delivery errors are stored as codes. No SMTP password without TLS; certificates verified. Messages carry status, names and zones only, never logs; names are plain text with markup and mentions escaped (Discord `allowed_mentions` empty, no link previews; Slack plain text; Telegram without parse mode; e-mail headers without line breaks) | `test_alerts` |
+| T20 | Alert floods or missing alerts | One alert per incident, a delay against flapping, repeats only on request and stopped by acknowledging; messages queued in the same transaction as the decision and sent once, three attempts with back-off; silences at most seven days and audited; alerts and silences filtered by the user's area (ADR 0020) | `test_alerts`, `e2e/alerts.spec.ts` (one message per outage and one per end) |
 | T14 | An AI provider preset sends data elsewhere than shown | Presets only fill in fields the user sees and can edit; a stored preset label is shown only where it fits the address, and the receiving host is always shown; the key stays bound to provider and address; zero data retention is only sent to `openrouter.ai` and shown in the disclosure (ADR 0019) | `test_modelling`, `test_llm_adapters` |
 
 ## Residual risks (accepted for v0.1)
@@ -96,6 +98,8 @@ browser ──(session cookie, CSRF)── Nexus3d API ──(GET only)── pr
 - With the generated `secret.key` in the same volume as the database, a copy of
   the volume contains both; set `NEXUS3D_SECRET_KEY` outside the volume to separate
   them (ADR 0022).
+- Alert messages reach the chat or mail provider the administrator chose, with names,
+  statuses and zones of the infrastructure.
 - Console administrators can declare TCP checks to any host and port, so Nexus3d can
   be used to see which ports answer on networks it reaches (nothing is sent over such
   a connection; ADR 0016).

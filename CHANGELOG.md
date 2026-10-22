@@ -39,3 +39,7 @@ First version for self-hosters.
   passkeys; can be required of administrators; `nexus3d reset-2fa` on the host.
 - Secrets at rest encrypted (ADR 0022): the AI key and authenticator secrets, with
   `NEXUS3D_SECRET_KEY` and key rotation.
+- Alerts (ADR 0023): rules for incidents (one message per outage), unreadable sources
+  and expiring certificates, scoped to zones, resources or tags; e-mail, Discord,
+  Slack (and Mattermost) and Telegram; delay against flapping, repeats until
+  acknowledged, resolved messages; maintenance windows; a bell with open alerts.
