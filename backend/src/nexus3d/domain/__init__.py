@@ -106,10 +106,30 @@ def propagates(relation: RelationType) -> bool:
     return relation is not RelationType.MEMBER_OF
 
 
+class Role(StrEnum):
+    """What an account may do (ADR 0020); each role includes the ones before it."""
+
+    VIEWER = "viewer"
+    OPERATOR = "operator"
+    ADMIN = "admin"
+
+    @property
+    def rank(self) -> int:
+        return list(Role).index(self)
+
+    def includes(self, other: "Role") -> bool:
+        return self.rank >= other.rank
+
+
 class AuditAction(StrEnum):
     SETUP_COMPLETED = "setup_completed"
     LOGIN = "login"
     LOGOUT = "logout"
+    ACCOUNT_CHANGED = "account_changed"
+    """Created, invited, role, groups, disabled, deleted, password, sessions."""
+    GROUP_CHANGED = "group_changed"
+    SECOND_FACTOR = "second_factor"
+    """Set up, used, removed or reset: TOTP, recovery codes, passkeys."""
     SIMULATION_CHANGED = "simulation_changed"
     DIAGNOSIS_STARTED = "diagnosis_started"
     DIAGNOSIS_FINISHED = "diagnosis_finished"

@@ -12,6 +12,8 @@ const signedOut: SessionInfo = {
   setup_required: false,
   setup_token_required: true,
   setup_open_seconds: 0,
+  pending_second_factor: false,
+  needs_second_factor: false,
 };
 
 function renderGate() {

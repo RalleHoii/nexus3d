@@ -165,7 +165,8 @@ def _dependencies(env: ToolEnv, resource: ResourceRow, depth: int) -> dict[str, 
                             rel.from_id,
                         )
                     )
-                    if a in frontier and b not in seen:
+                    hidden = env.visible is not None and b not in env.visible
+                    if a in frontier and b not in seen and not hidden:
                         seen.add(b)
                         nxt.add(b)
                         detail = get_resource(session, b, now)

@@ -91,6 +91,8 @@ class Preferences(_Strict):
     assistant: AssistantPreference = Field(default_factory=AssistantPreference)
     behind_proxy: bool = False
     """Trust forwarded headers from reverse proxies on private networks."""
+    require_2fa_admins: bool = False
+    """Administrators must set up a second factor before anything else (ADR 0021)."""
     onboarding_done: bool = False
 
     @model_validator(mode="after")

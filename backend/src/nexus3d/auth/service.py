@@ -5,6 +5,7 @@ import hmac
 import secrets
 import threading
 import time
+import unicodedata
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -16,10 +17,55 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from nexus3d.auth.models import SessionRow, UserRow
+from nexus3d.domain import Role
 
 SESSION_LIFETIME = timedelta(days=7)
+PENDING_LIFETIME = timedelta(minutes=5)
+"""A session waiting for its second factor (ADR 0021)."""
 MIN_PASSWORD_LENGTH = 12
+MAX_PASSWORD_LENGTH = 1024
 USERNAME_PATTERN = r"^[a-zA-Z0-9_.-]{3,64}$"
+# Very common passwords of the minimum length or longer (NIST SP 800-63B 3.1.1.2: refuse
+# commonly used ones). Compared after lowercasing.
+COMMON_PASSWORDS = frozenset(
+    {
+        "123456789012",
+        "1234567890123",
+        "12345678901234",
+        "123456789012345",
+        "1234567890qwerty",
+        "qwertyuiopasdf",
+        "qwertyuiop123",
+        "qwerty123456",
+        "qwertyqwerty",
+        "1q2w3e4r5t6y",
+        "1qaz2wsx3edc",
+        "password1234",
+        "password12345",
+        "password123456",
+        "passwordpassword",
+        "iloveyou1234",
+        "abc123456789",
+        "abcdefghijkl",
+        "letmein12345",
+        "welcome12345",
+        "administrator",
+        "admin1234567",
+        "changeme1234",
+        "trustno11234",
+        "football1234",
+        "baseball1234",
+        "monkey123456",
+        "dragon123456",
+        "sunshine1234",
+        "princess1234",
+        "superman1234",
+        "starwars1234",
+        "correcthorsebatterystaple",
+        "nexus3dnexus3d",
+        "nexus3d12345",
+    }
+)
 
 _hasher = PasswordHasher()  # argon2id with library defaults (64 MiB per hash)
 # Verified against when the user does not exist, so timing does not reveal usernames.
@@ -32,27 +78,77 @@ def _digest(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def digest(token: str) -> str:
+    """SHA-256 of a random token (sessions, invitations): only this is stored."""
+    return _digest(token)
+
+
+def new_token() -> tuple[str, str]:
+    """A random token (256 bits) and its digest."""
+    token = secrets.token_urlsafe(32)
+    return token, _digest(token)
+
+
+def normalize(password: str) -> str:
+    """NFKC, so the same password typed on another keyboard or system matches."""
+    return unicodedata.normalize("NFKC", password)
+
+
+def check_password(password: str, username: str) -> str | None:
+    """Why ``password`` cannot be used (NIST SP 800-63B: length, no composition rules,
+    not common, not the username), or None."""
+    text = normalize(password)
+    if len(text) < MIN_PASSWORD_LENGTH:
+        return f"a password has at least {MIN_PASSWORD_LENGTH} characters"
+    if len(text) > MAX_PASSWORD_LENGTH:
+        return f"a password has at most {MAX_PASSWORD_LENGTH} characters"
+    lowered = text.lower()
+    if username and len(lowered.replace(username.lower(), "").strip()) < 6:
+        return "a password must not be (mostly) the username"
+    if lowered in COMMON_PASSWORDS or len(set(lowered)) <= 2:
+        return "this password is too common; choose a longer or less usual one"
+    return None
+
+
 def hash_password(password: str) -> str:
     with _HASH_SLOTS:
-        return _hasher.hash(password)
+        return _hasher.hash(normalize(password))
 
 
 def _verify(password_hash: str, password: str) -> None:
     with _HASH_SLOTS:
-        _hasher.verify(password_hash, password)
+        try:
+            _hasher.verify(password_hash, normalize(password))
+        except VerificationError:
+            if normalize(password) == password:
+                raise
+            _hasher.verify(password_hash, password)  # stored before NFKC (ADR 0020)
 
 
 def has_users(session: Session) -> bool:
     return (session.scalar(select(func.count()).select_from(UserRow)) or 0) > 0
 
 
-def create_user(session: Session, username: str, password: str, now: datetime) -> UserRow:
-    if len(password) < MIN_PASSWORD_LENGTH:
-        raise ValueError(f"password must have at least {MIN_PASSWORD_LENGTH} characters")
-    user = UserRow(username=username, password_hash=hash_password(password), created_at=now)
+def create_user(
+    session: Session, username: str, password: str, now: datetime, role: Role = Role.ADMIN
+) -> UserRow:
+    if problem := check_password(password, username):
+        raise ValueError(problem)
+    user = UserRow(
+        username=username,
+        password_hash=hash_password(password),
+        created_at=now,
+        password_changed_at=now,
+        role=role,
+    )
     session.add(user)
     session.flush()
     return user
+
+
+def find_user(session: Session, username: str) -> UserRow | None:
+    """Usernames are unique regardless of case."""
+    return session.scalar(select(UserRow).where(func.lower(UserRow.username) == username.lower()))
 
 
 def authenticate(session: Session, username: str, password: str) -> UserRow | None:
@@ -61,7 +157,7 @@ def authenticate(session: Session, username: str, password: str) -> UserRow | No
         _verify(user.password_hash if user else _DUMMY_HASH, password)
     except (VerificationError, InvalidHashError):
         return None
-    if user is None:
+    if user is None or user.disabled_at is not None:
         return None
     if _hasher.check_needs_rehash(user.password_hash):
         user.password_hash = hash_password(password)
@@ -76,10 +172,19 @@ class NewSession:
     expires_at: datetime
 
 
-def start_session(session: Session, user: UserRow, now: datetime) -> NewSession:
+def start_session(
+    session: Session,
+    user: UserRow,
+    now: datetime,
+    *,
+    client: str | None = None,
+    user_agent: str | None = None,
+    pending_mfa: bool = False,
+) -> NewSession:
+    """A new session; ``pending_mfa`` makes one that can only finish the sign-in."""
     token = secrets.token_urlsafe(32)
     csrf = secrets.token_urlsafe(32)
-    expires = now + SESSION_LIFETIME
+    expires = now + (PENDING_LIFETIME if pending_mfa else SESSION_LIFETIME)
     session.add(
         SessionRow(
             token_hash=_digest(token),
@@ -87,11 +192,36 @@ def start_session(session: Session, user: UserRow, now: datetime) -> NewSession:
             csrf_token=csrf,
             created_at=now,
             expires_at=expires,
+            last_seen_at=now,
+            client=(client or "")[:100] or None,
+            user_agent=(user_agent or "")[:200] or None,
+            pending_mfa=pending_mfa,
         )
     )
-    user.last_login_at = now
+    if not pending_mfa:
+        user.last_login_at = now
     session.execute(delete(SessionRow).where(SessionRow.expires_at < now))
     return NewSession(token=token, csrf_token=csrf, expires_at=expires)
+
+
+def complete_session(session: Session, row: SessionRow, user: UserRow, now: datetime) -> None:
+    """The second factor is done: the pending session becomes a full one."""
+    row.pending_mfa = False
+    row.challenge = None
+    row.expires_at = now + SESSION_LIFETIME
+    user.last_login_at = now
+
+
+def end_sessions(session: Session, user_id: object, *, keep: object | None = None) -> int:
+    """End a user's sessions (all, or all but ``keep``, a session id)."""
+    rows = select(SessionRow).where(SessionRow.user_id == user_id)
+    if keep is not None:
+        rows = rows.where(SessionRow.id != keep)
+    ended = list(session.scalars(rows))
+    for row in ended:
+        session.delete(row)
+    session.flush()
+    return len(ended)
 
 
 def resolve_session(

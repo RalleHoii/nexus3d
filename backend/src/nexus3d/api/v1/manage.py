@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from nexus3d.api.context import AppContext, ContextDep
 from nexus3d.api.problems import PROBLEM_RESPONSES
-from nexus3d.api.security import UserDep
+from nexus3d.api.security import OperatorDep
 from nexus3d.api.v1.changes import Changed, apply_change, first_error, taken_names
 from nexus3d.config import (
     HAND_RELATIONS,
@@ -317,7 +317,9 @@ def _without_refs(resource: ManualResource, refs: list[str]) -> ManualResource:
 
 
 @router.post("/manual", operation_id="addManualResource", status_code=status.HTTP_201_CREATED)
-async def add_manual(body: NewManualResource, context: ContextDep, user: UserDep) -> ManualResult:
+async def add_manual(
+    body: NewManualResource, context: ContextDep, user: OperatorDep
+) -> ManualResult:
     result: dict[str, str] = {}
 
     def change(p: Preferences, _key: str | None) -> Changed:
@@ -350,7 +352,7 @@ async def add_manual(body: NewManualResource, context: ContextDep, user: UserDep
 
 @router.put("/manual/{source}/{name:path}", operation_id="updateManualResource")
 async def update_manual(
-    source: str, name: str, body: ManualResource, context: ContextDep, user: UserDep
+    source: str, name: str, body: ManualResource, context: ContextDep, user: OperatorDep
 ) -> ManualResult:
     """Change a resource; renaming keeps the dependencies on it."""
 
@@ -381,7 +383,7 @@ async def update_manual(
 
 @router.delete("/manual/{source}/{name:path}", operation_id="deleteManualResource")
 async def delete_manual(
-    source: str, name: str, context: ContextDep, user: UserDep
+    source: str, name: str, context: ContextDep, user: OperatorDep
 ) -> DeletedManualResource:
     """Delete a resource and the dependencies on it; the answer restores it exactly."""
     deleted: dict[str, DeletedManualResource] = {}
@@ -416,7 +418,7 @@ async def delete_manual(
 
 @router.post("/manual/restore", operation_id="restoreManualResource")
 async def restore_manual(
-    body: DeletedManualResource, context: ContextDep, user: UserDep
+    body: DeletedManualResource, context: ContextDep, user: OperatorDep
 ) -> RestoredManual:
     """Undo a deletion: the resource at its place and the dependencies on it. Its own
     dependencies on resources that are gone since are left out and named."""
@@ -477,7 +479,7 @@ def _site_name(url: str, used: set[str]) -> str:
 
 
 @router.post("/websites", operation_id="addWebsite", status_code=status.HTTP_201_CREATED)
-async def add_website(body: NewWebsite, context: ContextDep, user: UserDep) -> WebsiteResult:
+async def add_website(body: NewWebsite, context: ContextDep, user: OperatorDep) -> WebsiteResult:
     result: dict[str, object] = {}
 
     def change(p: Preferences, _key: str | None) -> Changed:
@@ -512,7 +514,7 @@ async def add_website(body: NewWebsite, context: ContextDep, user: UserDep) -> W
 
 @router.put("/websites/{source}/{name:path}", operation_id="updateWebsite")
 async def update_website(
-    source: str, name: str, body: EndpointConfig, context: ContextDep, user: UserDep
+    source: str, name: str, body: EndpointConfig, context: ContextDep, user: OperatorDep
 ) -> WebsiteResult:
     """Change a website; renaming keeps the dependencies on it."""
 
@@ -541,7 +543,7 @@ async def update_website(
 
 @router.delete("/websites/{source}/{name:path}", operation_id="deleteWebsite")
 async def delete_website(
-    source: str, name: str, context: ContextDep, user: UserDep
+    source: str, name: str, context: ContextDep, user: OperatorDep
 ) -> DeletedWebsite:
     """Delete a website and the dependencies on it; the answer restores it exactly."""
     deleted: dict[str, DeletedWebsite] = {}
@@ -575,7 +577,7 @@ async def delete_website(
 
 @router.post("/websites/restore", operation_id="restoreWebsite")
 async def restore_website(
-    body: DeletedWebsite, context: ContextDep, user: UserDep
+    body: DeletedWebsite, context: ContextDep, user: OperatorDep
 ) -> WebsiteResult:
     def change(p: Preferences, _key: str | None) -> Changed:
         probes = [s for s in _console(context, p) if isinstance(s, ProbeSourceConfig)]
@@ -660,7 +662,9 @@ def _replace_resource(
 
 
 @router.post("/relations", operation_id="addRelation", status_code=status.HTTP_201_CREATED)
-async def add_relation(body: RelationChange, context: ContextDep, user: UserDep) -> RelationResult:
+async def add_relation(
+    body: RelationChange, context: ContextDep, user: OperatorDep
+) -> RelationResult:
     """Connect a resource declared by hand to another resource. ``runs_on`` replaces
     what it ran on before (a resource runs on one host)."""
     result: dict[str, RelationResult] = {}
@@ -699,7 +703,7 @@ async def add_relation(body: RelationChange, context: ContextDep, user: UserDep)
 @router.delete("/relations", operation_id="removeRelation")
 async def remove_relation(
     context: ContextDep,
-    user: UserDep,
+    user: OperatorDep,
     source: Annotated[str, Query(pattern=NAME)],
     name: Annotated[str, Query(min_length=1, max_length=100)],
     type: RelationType,
@@ -750,7 +754,7 @@ class ManualResults(BaseModel):
 
 @router.post("/manual/many", operation_id="addManualResources", status_code=status.HTTP_201_CREATED)
 async def add_manual_many(
-    body: NewManualResources, context: ContextDep, user: UserDep
+    body: NewManualResources, context: ContextDep, user: OperatorDep
 ) -> ManualResults:
     """Add several resources as one change: all of them or none."""
     names = [r.name for r in body.resources]
@@ -959,7 +963,7 @@ def _delete_many(
 
 
 @router.post("/batch", operation_id="batchInventory")
-async def batch(body: BatchRequest, context: ContextDep, user: UserDep) -> BatchResult:
+async def batch(body: BatchRequest, context: ContextDep, user: OperatorDep) -> BatchResult:
     """One action on many resources of the console, as one change; the answer undoes it."""
     if body.action in ("tag", "untag") and not body.tag:
         raise HTTPException(422, "Name the tag")
@@ -1017,7 +1021,7 @@ async def batch(body: BatchRequest, context: ContextDep, user: UserDep) -> Batch
 
 
 @router.post("/batch/undo", operation_id="undoBatchInventory")
-async def undo_batch(body: BatchUndo, context: ContextDep, user: UserDep) -> BatchResult:
+async def undo_batch(body: BatchUndo, context: ContextDep, user: OperatorDep) -> BatchResult:
     """Undo a bulk action: previous zones and tags back, deleted resources restored at
     their places with the references to them. What is gone since is skipped."""
     result: dict[str, BatchResult] = {}

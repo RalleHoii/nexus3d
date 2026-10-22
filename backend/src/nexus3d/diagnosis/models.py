@@ -27,6 +27,9 @@ class DiagnosisRunRow(Base):
     finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     tool_calls: Mapped[int] = mapped_column(default=0)
     report: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    area: Mapped[list[str] | None] = mapped_column(JSON)
+    """Zones of the user who started it; None: everything (ADR 0020). The run examined
+    and named only resources of these zones, so it is shown only to users who see them."""
     simulated: Mapped[bool] = mapped_column(Boolean, default=False)
     """Some evidence came from a fault simulation."""
     assistant: Mapped[str | None] = mapped_column(String(200))

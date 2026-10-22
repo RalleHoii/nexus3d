@@ -11,12 +11,12 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
 from nexus3d.api.context import AppContext, ContextDep
 from nexus3d.api.problems import PROBLEM_RESPONSES
-from nexus3d.api.security import UserDep
+from nexus3d.api.security import AdminDep, CurrentUser, UserDep
 from nexus3d.api.v1.changes import Changed, apply_change, first_error, taken_names
 from nexus3d.audit.log import record
 from nexus3d.config import ManualSourceConfig, NexusConfig, ProbeSourceConfig, SourceConfig
 from nexus3d.db import transaction
-from nexus3d.domain import AuditAction, AuditOutcome
+from nexus3d.domain import AuditAction, AuditOutcome, Role
 from nexus3d.preferences import store
 from nexus3d.preferences.portable import (
     ImportPlan,
@@ -78,6 +78,8 @@ class SettingsView(BaseModel):
     onboarding_done: bool
     revision: str
     """Send it back with ``PUT /sources``: a save based on an older state is refused."""
+    require_2fa_admins: bool = False
+    """Administrators must set up a second factor (ADR 0021)."""
 
 
 class _Update(BaseModel):
@@ -123,6 +125,10 @@ class OnboardingUpdate(_Update):
     done: bool
 
 
+class SecurityUpdate(_Update):
+    require_2fa_admins: bool
+
+
 class ImportRequest(_Update):
     content: str = Field(max_length=1_100_000)
     """The exported YAML (or JSON) document."""
@@ -142,10 +148,55 @@ class ImportPreview(BaseModel):
     notes: list[str]
 
 
-def _view(context: AppContext, request: Request) -> SettingsView:
+def _scoped(p: Preferences, user: CurrentUser) -> list[SourceConfig]:
+    """The console's inventory as a user with a scope may see it: entries declared by
+    hand and websites in its zones, nothing else (ADR 0020)."""
+    out: list[SourceConfig] = []
+    for s in p.sources:
+        if isinstance(s, ManualSourceConfig):
+            resources = [r for r in s.resources if user.sees_zone(r.zone or s.zone)]
+            if resources:
+                out.append(s.model_copy(update={"resources": resources}))
+        elif isinstance(s, ProbeSourceConfig):
+            endpoints = [e for e in s.endpoints if user.sees_zone(e.zone or s.zone)]
+            if endpoints:
+                out.append(s.model_copy(update={"endpoints": endpoints}))
+    return out
+
+
+def _view(context: AppContext, request: Request, user: CurrentUser | None = None) -> SettingsView:
+    """The settings; for everyone but administrators only what they need to work on the
+    inventory in their area (``user``)."""
     with context.session_factory() as session:
         preferences = store.load(session)
         has_key = store.has_api_key(session)
+    if user is not None and not user.allows(Role.ADMIN):
+        taken = taken_names(context)
+        mine = [s for s in preferences.sources if s.name not in taken]
+        sources = _scoped(preferences.model_copy(update={"sources": mine}), user)
+        if not user.everything:
+            preferences = preferences.model_copy(update={"zones": []})
+        return SettingsView(
+            demo=DemoSetting(enabled=context.live.demo, pinned=True),
+            sources=sources,
+            file_sources=[],
+            shadowed_sources=[],
+            assistant=AssistantSetting(
+                provider=preferences.assistant.provider,
+                model=preferences.assistant.model,
+                base_url=None,
+                effort=preferences.assistant.effort,
+                preset=None,
+                require_zdr=preferences.assistant.require_zdr,
+                api_key_set=has_key,
+                pinned=True,
+                active=context.diagnosis.assistant is not None,
+            ),
+            proxy=ProxySetting(behind_proxy=context.live.behind_proxy, pinned=True, detected=False),
+            onboarding_done=True,
+            revision=store.revision(preferences),
+            require_2fa_admins=preferences.require_2fa_admins,
+        )
     pinned = context.pinned
     assistant = preferences.assistant
     taken = taken_names(context)
@@ -172,6 +223,7 @@ def _view(context: AppContext, request: Request) -> SettingsView:
         ),
         onboarding_done=preferences.onboarding_done,
         revision=store.revision(preferences),
+        require_2fa_admins=context.pinned.require_2fa or preferences.require_2fa_admins,
     )
 
 
@@ -184,13 +236,14 @@ def _summary(source: SourceConfig) -> str:
 
 
 @router.get("", operation_id="getSettings")
-def get_settings(context: ContextDep, request: Request) -> SettingsView:
-    return _view(context, request)
+def get_settings(context: ContextDep, request: Request, user: UserDep) -> SettingsView:
+    """Everything for administrators; for others, the inventory entries in their area."""
+    return _view(context, request, user)
 
 
 @router.put("/demo", operation_id="setDemo")
 async def set_demo(
-    body: DemoUpdate, context: ContextDep, user: UserDep, request: Request
+    body: DemoUpdate, context: ContextDep, user: AdminDep, request: Request
 ) -> SettingsView:
     if context.pinned.demo:
         raise HTTPException(409, "The demo is set by the operator (NEXUS3D_DEMO)")
@@ -207,7 +260,7 @@ async def set_demo(
 
 @router.put("/sources", operation_id="setSources")
 async def set_sources(
-    body: SourcesUpdate, context: ContextDep, user: UserDep, request: Request
+    body: SourcesUpdate, context: ContextDep, user: AdminDep, request: Request
 ) -> SettingsView:
     """Replace the sources managed in the console. Their first check runs right away;
     follow it under ``/sources``."""
@@ -229,7 +282,7 @@ async def set_sources(
 
 @router.put("/assistant", operation_id="setAssistant")
 async def set_assistant(
-    body: AssistantUpdate, context: ContextDep, user: UserDep, request: Request
+    body: AssistantUpdate, context: ContextDep, user: AdminDep, request: Request
 ) -> SettingsView:
     """Choose the AI assistant. The API key is stored but never returned, and it is only
     used for the provider and server address it was entered with."""
@@ -288,7 +341,7 @@ async def set_assistant(
 
 @router.put("/proxy", operation_id="setProxy")
 async def set_proxy(
-    body: ProxyUpdate, context: ContextDep, user: UserDep, request: Request
+    body: ProxyUpdate, context: ContextDep, user: AdminDep, request: Request
 ) -> SettingsView:
     """Trust ``X-Forwarded-For``/``-Proto`` from proxies on private networks. Clients
     on a private network can then choose the address Nexus3d sees for them."""
@@ -307,7 +360,7 @@ async def set_proxy(
 
 @router.put("/onboarding", operation_id="setOnboarding")
 async def set_onboarding(
-    body: OnboardingUpdate, context: ContextDep, user: UserDep, request: Request
+    body: OnboardingUpdate, context: ContextDep, user: AdminDep, request: Request
 ) -> SettingsView:
     """Mark the setup assistant as finished (or show it again)."""
     await apply_change(
@@ -322,13 +375,35 @@ async def set_onboarding(
     return _view(context, request)
 
 
+@router.put("/security", operation_id="setSecurity")
+async def set_security(
+    body: SecurityUpdate, context: ContextDep, user: AdminDep, request: Request
+) -> SettingsView:
+    """Require a second factor of administrators (ADR 0021). Fixed by
+    ``NEXUS3D_REQUIRE_2FA_ADMINS`` when the operator set it."""
+    if context.pinned.require_2fa:
+        raise HTTPException(409, "Set by the operator (NEXUS3D_REQUIRE_2FA_ADMINS)")
+    await apply_change(
+        context,
+        user,
+        lambda p, _: Changed(
+            p.model_copy(update={"require_2fa_admins": body.require_2fa_admins}),
+            "second factor "
+            + ("required" if body.require_2fa_admins else "optional")
+            + " for administrators",
+        ),
+        reconfigure=False,
+    )
+    return _view(context, request)
+
+
 @router.get(
     "/export",
     operation_id="exportSettings",
     response_class=Response,
     responses={200: {"content": {"application/yaml": {}}, "description": "The configuration."}},
 )
-def export_settings(context: ContextDep, user: UserDep) -> Response:
+def export_settings(context: ContextDep, user: AdminDep) -> Response:
     """The console's configuration as YAML, without secrets (ADR 0016)."""
     with transaction(context.session_factory) as session:
         text = export_text(store.load(session), skip=taken_names(context))
@@ -363,7 +438,7 @@ def _plan(
 
 
 @router.post("/import/preview", operation_id="previewImport")
-def preview_import(body: ImportRequest, context: ContextDep) -> ImportPreview:
+def preview_import(body: ImportRequest, context: ContextDep, user: AdminDep) -> ImportPreview:
     """What an import would change. Changes nothing."""
     try:
         document = read_document(body.content)
@@ -395,7 +470,7 @@ def preview_import(body: ImportRequest, context: ContextDep) -> ImportPreview:
 
 @router.post("/import", operation_id="importSettings")
 async def import_settings(
-    body: ImportRequest, context: ContextDep, user: UserDep, request: Request
+    body: ImportRequest, context: ContextDep, user: AdminDep, request: Request
 ) -> SettingsView:
     """Apply an exported configuration as a whole, or nothing (422 with the reasons)."""
     try:

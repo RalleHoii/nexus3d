@@ -6,16 +6,19 @@ contain ``/`` and ``.``.
 """
 
 from collections import Counter
+from collections.abc import Callable
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from nexus3d.api.context import AppContext, ContextDep, SessionDep
 from nexus3d.api.problems import PROBLEM_RESPONSES
-from nexus3d.api.security import UserDep
+from nexus3d.api.security import OperatorDep, UserDep
 from nexus3d.api.v1.changes import Changed, apply_change, first_error, taken_names
+from nexus3d.auth.models import GroupRow
 from nexus3d.config import ZoneConfig
 from nexus3d.inventory.models import ResourceRow, SourceRow
 from nexus3d.preferences import store
@@ -128,13 +131,39 @@ def _with_parent(zones: list[ZoneConfig], zone: ZoneConfig) -> list[ZoneConfig]:
 
 
 @router.get("", operation_id="listZones")
-def list_zones(session: SessionDep, context: ContextDep) -> list[ZoneView]:
-    """Declared zones and zones named by resources, by name."""
-    return _views(context, store.load(session))
+def list_zones(session: SessionDep, context: ContextDep, user: UserDep) -> list[ZoneView]:
+    """Declared zones and zones named by resources, by name; those in the user's area."""
+    views = _views(context, store.load(session))
+    if user.zones is None:
+        return views
+    return [
+        v.model_copy(
+            update={
+                "fixed": [],
+                "parent": v.parent if v.parent in user.zones else None,
+            }
+        )
+        for v in views
+        if v.name in user.zones
+    ]
+
+
+def _rename_in_groups(old: str, new: str | None) -> Callable[[Session], None]:
+    """Groups follow a zone renamed (or lose one deleted): nobody gains or loses access."""
+
+    def apply(session: Session) -> None:
+        for group in session.scalars(select(GroupRow)):
+            if old in group.zones:
+                zones = [z for z in group.zones if z != old]
+                if new is not None and new not in zones:
+                    zones.append(new)
+                group.zones = zones
+
+    return apply
 
 
 @router.post("", operation_id="addZone", status_code=status.HTTP_201_CREATED)
-async def add_zone(body: ZoneConfig, context: ContextDep, user: UserDep) -> ZoneConfig:
+async def add_zone(body: ZoneConfig, context: ContextDep, user: OperatorDep) -> ZoneConfig:
     def change(p: Preferences, _key: str | None) -> Changed:
         if body.name in {z.name for z in p.zones}:
             raise HTTPException(409, f"Zone {body.name!r} exists already")
@@ -151,7 +180,7 @@ async def add_zone(body: ZoneConfig, context: ContextDep, user: UserDep) -> Zone
 
 
 @router.put("", operation_id="updateZone")
-async def update_zone(body: ZoneUpdate, context: ContextDep, user: UserDep) -> ZoneChange:
+async def update_zone(body: ZoneUpdate, context: ContextDep, user: OperatorDep) -> ZoneChange:
     """Change a zone: colour, description, parent, or its name everywhere in the
     console (resources, websites, sources, child zones)."""
     result: dict[str, int] = {}
@@ -179,7 +208,13 @@ async def update_zone(body: ZoneUpdate, context: ContextDep, user: UserDep) -> Z
         detail = f"zone changed {body.name}" + (
             f" (now {new}, {moved} moved)" if new != body.name else ""
         )
-        return Changed(updated, detail)
+        renamed = new != body.name
+        return Changed(
+            updated,
+            detail,
+            also=_rename_in_groups(body.name, new) if renamed else None,
+            renamed=(body.name, new) if renamed else None,
+        )
 
     await apply_change(context, user, change, reconfigure=body.zone.name != body.name)
     return ZoneChange(zone=body.zone, moved=result["moved"], kept=kept)
@@ -188,7 +223,7 @@ async def update_zone(body: ZoneUpdate, context: ContextDep, user: UserDep) -> Z
 @router.delete("", operation_id="deleteZone")
 async def remove_zone(
     context: ContextDep,
-    user: UserDep,
+    user: OperatorDep,
     name: ZoneName,
     move_to: Annotated[str | None, Query(min_length=1, max_length=100)] = None,
 ) -> DeletedZone:
@@ -220,7 +255,8 @@ async def remove_zone(
             children=sorted(z.name for z in p.zones if z.parent == name),
         )
         detail = f"zone deleted {name}" + (f", {moved} moved to {move_to}" if move_to else "")
-        return Changed(updated, detail)
+        # Groups lose the zone; they do not gain the one its resources moved to.
+        return Changed(updated, detail, also=_rename_in_groups(name, None))
 
     await apply_change(context, user, change, reconfigure=move_to is not None)
     return result["value"]

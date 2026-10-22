@@ -38,6 +38,8 @@ class Pinned:
     assistant: bool
     proxy: bool
     file_sources: tuple[SourceConfig, ...] = ()
+    require_2fa: bool = False
+    """``NEXUS3D_REQUIRE_2FA_ADMINS``: administrators need a second factor (ADR 0021)."""
 
 
 @dataclass(frozen=True, slots=True)

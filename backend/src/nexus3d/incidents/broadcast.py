@@ -1,7 +1,7 @@
 """In-process fan-out of new events to Server-Sent Events clients."""
 
 import asyncio
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 
 from pydantic import BaseModel
 
@@ -46,8 +46,13 @@ class Broadcaster:
                     queue.put_nowait(_RESYNC)
                     break
 
-    async def stream(self, heartbeat_seconds: float = 15) -> AsyncGenerator[str]:
-        """Yields SSE-formatted chunks until the consumer stops iterating."""
+    async def stream(
+        self,
+        heartbeat_seconds: float = 15,
+        select: Callable[[EventView], EventView | None] | None = None,
+    ) -> AsyncGenerator[str]:
+        """Yields SSE-formatted chunks until the consumer stops iterating. ``select``
+        decides per event what this client sees (ADR 0020); it runs in a thread."""
         queue: asyncio.Queue[StreamMessage] = asyncio.Queue(self._queue_size)
         self._subscribers.add(queue)
         try:
@@ -58,6 +63,11 @@ class Broadcaster:
                 except TimeoutError:
                     yield ": heartbeat\n\n"
                     continue
+                if select is not None and message.event is not None:
+                    shown = await asyncio.to_thread(select, message.event)
+                    if shown is None:
+                        continue
+                    message = StreamMessage(type="event", event=shown)
                 yield f"data: {message.model_dump_json()}\n\n"
         finally:
             self._subscribers.discard(queue)

@@ -2,7 +2,7 @@
 
 import uuid
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -131,11 +131,15 @@ def list_resources(
     types: Sequence[ResourceType] = (),
     statuses: Sequence[Status] = (),
     zone: str | None = None,
+    zones: Collection[str] | None = None,
     cursor: uuid.UUID | None = None,
     limit: int = 100,
 ) -> Page[ResourceView]:
-    """Resources ordered by id. Status is computed per row, so it is filtered in memory."""
+    """Resources ordered by id. Status is computed per row, so it is filtered in memory.
+    ``zones``: only resources in these zones (None: all)."""
     query = select(ResourceRow).where(ResourceRow.removed_at.is_(None)).order_by(ResourceRow.id)
+    if zones is not None:
+        query = query.where(ResourceRow.zone.in_(zones))
     if types:
         query = query.where(ResourceRow.type.in_(types))
     if zone is not None:

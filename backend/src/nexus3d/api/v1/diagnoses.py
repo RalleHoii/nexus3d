@@ -4,9 +4,10 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel
 
-from nexus3d.api.context import AppContext, ContextDep
+from nexus3d.api import scope
+from nexus3d.api.context import AppContext, ContextDep, SessionDep
 from nexus3d.api.problems import PROBLEM_RESPONSES
-from nexus3d.api.security import UserDep
+from nexus3d.api.security import OperatorDep, UserDep
 from nexus3d.diagnosis.service import DiagnosisService, TooManyRunsError
 from nexus3d.diagnosis.views import RunDetailView, RunView
 from nexus3d.domain import TargetKind
@@ -54,11 +55,21 @@ def _service(context: AppContext) -> DiagnosisService:
     status_code=status.HTTP_202_ACCEPTED,
     responses={429: PROBLEM_RESPONSES[404]},
 )
-async def start_diagnosis(body: StartRequest, context: ContextDep, user: UserDep) -> RunView:
-    """Start a read-only investigation. Poll the run until it is no longer active."""
+async def start_diagnosis(
+    body: StartRequest, context: ContextDep, session: SessionDep, user: OperatorDep
+) -> RunView:
+    """Start a read-only investigation in the user's area. Poll the run until it is no
+    longer active."""
+    visible = scope.visible_ids(session, user)
+    session.rollback()
     try:
         run = await _service(context).start(
-            body.target_kind, body.target_id, user.username, use_assistant=body.use_assistant
+            body.target_kind,
+            body.target_id,
+            user.username,
+            use_assistant=body.use_assistant,
+            visible=None if visible is None else frozenset(visible),
+            area=user.zones,
         )
     except TooManyRunsError:
         raise HTTPException(429, "Too many investigations in progress") from None
@@ -87,23 +98,32 @@ def get_assistant(context: ContextDep) -> AssistantInfo:
 @router.get("", operation_id="listDiagnoses")
 def list_diagnoses(
     context: ContextDep,
+    session: SessionDep,
+    user: UserDep,
     target_id: uuid.UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> list[RunView]:
-    """Newest first."""
-    return _service(context).list(target_id, limit)
+    """Newest first; runs that examined only what the user sees."""
+    return _service(context).list(target_id, limit, user.zones)
 
 
 @router.get("/{run_id}", operation_id="getDiagnosis")
-def get_diagnosis(run_id: uuid.UUID, context: ContextDep) -> RunDetailView:
-    run = _service(context).get(run_id)
+def get_diagnosis(
+    run_id: uuid.UUID, context: ContextDep, session: SessionDep, user: UserDep
+) -> RunDetailView:
+    run = _service(context).get(run_id, user.zones)
     if run is None:
         raise HTTPException(404, "Diagnosis not found")
     return run
 
 
 @router.post("/{run_id}/cancel", operation_id="cancelDiagnosis")
-async def cancel_diagnosis(run_id: uuid.UUID, context: ContextDep, user: UserDep) -> RunView:
+async def cancel_diagnosis(
+    run_id: uuid.UUID, context: ContextDep, session: SessionDep, user: OperatorDep
+) -> RunView:
+    if _service(context).get(run_id, user.zones) is None:
+        raise HTTPException(404, "Diagnosis not found")
+    session.rollback()
     run = await _service(context).cancel(run_id, user.username)
     if run is None:
         raise HTTPException(404, "Diagnosis not found")

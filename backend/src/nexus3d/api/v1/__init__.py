@@ -2,8 +2,9 @@
 
 from fastapi import APIRouter, Depends
 
-from nexus3d.api.security import require_user
+from nexus3d.api.security import require_account, require_user
 from nexus3d.api.v1 import (
+    account,
     audit,
     auth,
     diagnoses,
@@ -13,6 +14,7 @@ from nexus3d.api.v1 import (
     manage,
     settings,
     simulation,
+    users,
     zones,
 )
 
@@ -30,4 +32,9 @@ protected.include_router(diagnoses.router)
 protected.include_router(settings.router)
 protected.include_router(manage.router)
 protected.include_router(zones.router)
+protected.include_router(users.router)
 router.include_router(protected)
+# One's own account: also while an administrator still has to set up a second factor.
+own = APIRouter(dependencies=[Depends(require_account)])
+own.include_router(account.router)
+router.include_router(own)

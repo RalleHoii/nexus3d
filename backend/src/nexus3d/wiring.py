@@ -46,6 +46,7 @@ def pinned(settings: Settings) -> Pinned:
         assistant=assistant_pinned(settings),
         proxy=settings.forwarded_allow_ips is not None,
         file_sources=tuple(file_sources(settings)),
+        require_2fa=settings.require_2fa_admins,
     )
 
 

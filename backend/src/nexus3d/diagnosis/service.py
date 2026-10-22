@@ -5,6 +5,7 @@ import logging
 import time
 import uuid
 from collections.abc import Sequence
+from dataclasses import replace
 
 from sqlalchemy import select
 
@@ -31,6 +32,7 @@ from nexus3d.diagnosis.workflow import (
 )
 from nexus3d.domain import AuditAction, AuditOutcome, RunState, TargetKind
 from nexus3d.domain.clock import Clock
+from nexus3d.incidents.queries import titles_for
 from nexus3d.inventory.models import ResourceRow
 from nexus3d.llm import LLMProvider
 from nexus3d.tools import budget
@@ -61,6 +63,13 @@ def _assistant(row: DiagnosisRunRow) -> AssistantView | None:
         input_tokens=row.assistant_input_tokens,
         output_tokens=row.assistant_output_tokens,
     )
+
+
+def _shown(row: DiagnosisRunRow, zones: frozenset[str]) -> bool:
+    """A run is shown to a user with a scope only if it could name nothing else
+    (ADR 0020): it was started inside an area that lies within the user's zones. Runs
+    of users who see everything (and runs from before scopes) are not."""
+    return row.area is not None and set(row.area) <= zones
 
 
 def _view(row: DiagnosisRunRow) -> RunView:
@@ -130,8 +139,17 @@ class DiagnosisService:
             return len(rows)
 
     async def start(
-        self, kind: TargetKind, target_id: uuid.UUID, actor: str, *, use_assistant: bool = True
+        self,
+        kind: TargetKind,
+        target_id: uuid.UUID,
+        actor: str,
+        *,
+        use_assistant: bool = True,
+        visible: frozenset[uuid.UUID] | None = None,
+        area: frozenset[str] | None = None,
     ) -> RunView | None:
+        """``visible``: the resources the user sees, ``area``: its zones (ADR 0020); the
+        run examines and names only those, and a target outside them does not exist."""
         # Check and reserve without awaiting in between, so concurrent requests cannot
         # all pass the check.
         if len(self._tasks) + self._reserved >= MAX_ACTIVE_RUNS:
@@ -139,13 +157,15 @@ class DiagnosisService:
         self._reserved += 1
         try:
             assistant = self._assistant if use_assistant else None
-            created = await asyncio.to_thread(self._create, kind, target_id, actor, assistant)
+            created = await asyncio.to_thread(
+                self._create, kind, target_id, actor, assistant, visible, area
+            )
         finally:
             self._reserved -= 1
         if created is None:
             return None
         view, target = created
-        task = asyncio.create_task(self._execute(view.id, target, actor, assistant))
+        task = asyncio.create_task(self._execute(view.id, target, actor, assistant, visible))
         self._tasks[view.id] = task
         task.add_done_callback(lambda _: self._tasks.pop(view.id, None))
         return view
@@ -156,11 +176,22 @@ class DiagnosisService:
         target_id: uuid.UUID,
         actor: str,
         assistant: LLMProvider | None,
+        visible: frozenset[uuid.UUID] | None = None,
+        area: frozenset[str] | None = None,
     ) -> tuple[RunView, Target] | None:
         with transaction(self._factory) as session:
             target = resolve_target(session, kind, target_id)
             if target is None:
                 return None
+            if visible is not None:
+                if kind is TargetKind.RESOURCE and target_id not in visible:
+                    return None
+                if kind is TargetKind.INCIDENT:
+                    title = titles_for(session, {target_id}, set(visible))[target_id]
+                    if title is None:
+                        return None
+                    # The title may name an origin outside the user's area.
+                    target = replace(target, name=title)
             now = self._clock.now()
             row = DiagnosisRunRow(
                 target_kind=kind,
@@ -169,6 +200,7 @@ class DiagnosisService:
                 state=RunState.QUEUED,
                 requested_by=actor,
                 created_at=now,
+                area=None if area is None else sorted(area),
                 assistant=(
                     f"{assistant.disclosure.provider}:{assistant.disclosure.model}"[:200]
                     if assistant
@@ -231,7 +263,12 @@ class DiagnosisService:
                     setattr(row, key, value)
 
     async def _execute(
-        self, run_id: uuid.UUID, target: Target, actor: str, assistant: LLMProvider | None
+        self,
+        run_id: uuid.UUID,
+        target: Target,
+        actor: str,
+        assistant: LLMProvider | None,
+        visible: frozenset[uuid.UUID] | None = None,
     ) -> None:
         state: RunState = RunState.FAILED
         failure: str | None = "internal_error"
@@ -244,6 +281,8 @@ class DiagnosisService:
                 if run_id in self._cancel:
                     raise Cancelled
                 scope_ids = await asyncio.to_thread(self._scope, target)
+                if visible is not None:
+                    scope_ids = scope_ids & visible
                 await asyncio.to_thread(
                     self._set, run_id, state=RunState.RUNNING, started_at=self._clock.now()
                 )
@@ -251,6 +290,7 @@ class DiagnosisService:
                     run_id=run_id,
                     actor=actor,
                     resource_ids=scope_ids,
+                    visible=visible,
                     max_calls=self._max_calls,
                     deadline=time.monotonic()
                     + self._max_seconds
@@ -373,17 +413,25 @@ class DiagnosisService:
 
     # --- Reads ---
 
-    def list(self, target_id: uuid.UUID | None = None, limit: int = 20) -> list[RunView]:
+    def list(
+        self,
+        target_id: uuid.UUID | None = None,
+        limit: int = 20,
+        zones: frozenset[str] | None = None,
+    ) -> list[RunView]:
         with self._factory() as session:
-            query = select(DiagnosisRunRow).order_by(DiagnosisRunRow.id.desc()).limit(limit)
+            query = select(DiagnosisRunRow).order_by(DiagnosisRunRow.id.desc())
             if target_id is not None:
                 query = query.where(DiagnosisRunRow.target_id == target_id)
-            return [_view(r) for r in session.scalars(query)]
+            if zones is None:
+                return [_view(r) for r in session.scalars(query.limit(limit))]
+            shown = (r for r in session.scalars(query.limit(500)) if _shown(r, zones))
+            return [_view(r) for r, _ in zip(shown, range(limit), strict=False)]
 
-    def get(self, run_id: uuid.UUID) -> RunDetailView | None:
+    def get(self, run_id: uuid.UUID, zones: frozenset[str] | None = None) -> RunDetailView | None:
         with self._factory() as session:
             row = session.get(DiagnosisRunRow, run_id)
-            if row is None:
+            if row is None or (zones is not None and not _shown(row, zones)):
                 return None
             evidence: Sequence[EvidenceRow] = list(
                 session.scalars(

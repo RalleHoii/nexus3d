@@ -54,6 +54,11 @@ class Settings(BaseSettings):
     """Tool calls per diagnosis run (hard limit 20)."""
     diagnosis_max_seconds: float = Field(default=90, gt=0, le=90)
     """Run time per diagnosis (hard limit 90 s)."""
+    require_2fa_admins: bool = False
+    """Administrators must set up a second factor (ADR 0021); fixed, not changeable in
+    the console."""
+    webauthn_rp_id: str | None = None
+    """Host name passkeys are bound to; default: the host the console is served from."""
     cookie_secure: bool = False
     """Mark the session cookie Secure. Enable when served over HTTPS (recommended)."""
     setup_token: str | None = Field(default=None, min_length=16)

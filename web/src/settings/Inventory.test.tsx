@@ -16,6 +16,7 @@ const base: ConsoleSettings = {
   proxy: { behind_proxy: false, pinned: false, detected: false },
   onboarding_done: true,
   revision: "r1",
+  require_2fa_admins: false,
 };
 
 type Call = { url: string; method: string; body: unknown };

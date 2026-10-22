@@ -24,6 +24,7 @@ const fresh: ConsoleSettings = {
   proxy: { behind_proxy: false, pinned: false, detected: true },
   onboarding_done: false,
   revision: "r1",
+  require_2fa_admins: false,
 };
 
 type Call = { url: string; method: string; body: unknown };

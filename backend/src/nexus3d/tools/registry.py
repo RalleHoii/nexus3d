@@ -17,7 +17,7 @@ import typing
 import uuid
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, ClassVar
 
@@ -63,6 +63,9 @@ class ToolEnv:
     factory: SessionFactory
     gateway: SourceGateway
     clock: Clock
+    visible: frozenset[uuid.UUID] | None = None
+    """For a run of a user with a scope (ADR 0020): the only resources a tool may name
+    or walk through; None for everything."""
 
 
 class Tool(ABC):
@@ -116,6 +119,8 @@ class RunScope:
     actor: str
     resource_ids: frozenset[uuid.UUID]
     max_calls: int = budget.MAX_TOOL_CALLS
+    visible: frozenset[uuid.UUID] | None = None
+    """What the requesting user sees (ADR 0020); None: everything."""
     deadline: float = field(default_factory=lambda: time.monotonic() + budget.MAX_RUN_SECONDS)
     calls: int = 0
 
@@ -260,7 +265,12 @@ class ToolRegistry:
         remaining = max(0.0, scope.deadline - time.monotonic())
         try:
             async with asyncio.timeout(min(budget.PER_CALL_SECONDS, remaining)):
-                output = await tool.run(args, self._env)
+                env = (
+                    self._env
+                    if scope.visible is None
+                    else replace(self._env, visible=scope.visible)
+                )
+                output = await tool.run(args, env)
         except ToolUnsupportedError as exc:
             return await done(ToolOutcome.FAILED, f"unsupported: {exc}", arguments)
         except TimeoutError:

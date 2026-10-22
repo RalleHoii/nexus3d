@@ -39,17 +39,22 @@ a test walks every route of the API with every role (the permission matrix).
   relations, sources (only those with a visible resource), zones, incidents (only
   those with a visible member; members, impacted and events filtered; a title naming
   a hidden origin is replaced), events and the live stream (per client),
-  investigations (see below), audit (scoped users see their own entries), and the
-  console settings (only the inventory entries in scope; no Docker hosts, no files).
+  investigations (see below), audit (only administrators see everyone's entries,
+  everyone else their own), and the console settings (only the inventory entries in
+  scope; no Docker hosts, no files). The demo's fault simulation names resources of
+  every zone, so it and its events are only for users who see everything.
 - A relation to a resource outside the scope is shown as "outside your area": the
   other end's id is replaced by the nil UUID and no name is sent.
 - **Changes are scoped too.** An operator changes only entries whose zone is in its
   scope, may only move them into zones of its scope, may only refer to resources it
-  can see, and creates zones only inside its scope.
+  can see, and creates zones only inside its scope. This is checked once, on the
+  result of every change (before and after compared), so every way of changing is
+  covered; a change that would touch anything else is refused without names.
 - **Investigations run inside the user's scope**: the run's tool scope (ADR 0011) is
-  the intersection of the dependency subgraph and the visible resources, and is
-  stored with the run. A run is shown to another user only when its whole scope and
-  its target are visible to that user.
+  the intersection of the dependency subgraph and the visible resources, and tools
+  neither name nor walk through resources outside it. The run stores the zones of the
+  user who started it; it is shown to another user only when those zones lie within
+  that user's. Runs of users who see everything are shown only to such users.
 
 ### Accounts
 
@@ -75,4 +80,6 @@ a test walks every route of the API with every role (the permission matrix).
   such resources need a group with all zones, or the resource needs a zone.
 - The diagnosis of a scoped user can miss a cause outside its scope; the report then
   names what it could not see as "no evidence", never the hidden resource.
+- Logs of a visible resource are its own data and may mention other systems by name;
+  they are shown as they are (redacted, ADR 0004).
 - OIDC (Authentik, Authelia, Keycloak) can later map claims to roles and groups.

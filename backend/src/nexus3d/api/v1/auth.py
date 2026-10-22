@@ -1,19 +1,25 @@
+import uuid
+from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from nexus3d.api.context import AppContext, ContextDep, SessionDep
 from nexus3d.api.problems import PROBLEM_RESPONSES
 from nexus3d.api.security import (
     SESSION_COOKIE,
-    UserDep,
     check_origin,
-    require_user,
+    require_pending,
+    second_factor_required,
 )
 from nexus3d.audit.log import record
 from nexus3d.auth import service
-from nexus3d.domain import AuditAction, AuditOutcome
+from nexus3d.auth.mfa import has_second_factor
+from nexus3d.auth.models import GroupRow, InvitationRow, MembershipRow, SessionRow, UserRow
+from nexus3d.domain import AuditAction, AuditOutcome, Role
 
 router = APIRouter(prefix="/auth", tags=["auth"], responses=PROBLEM_RESPONSES)
 
@@ -24,6 +30,13 @@ Password = Annotated[str, Field(min_length=1, max_length=1024)]
 class SessionView(BaseModel):
     authenticated: bool
     username: str | None = None
+    role: Role | None = None
+    pending_second_factor: bool = Field(
+        default=False, description="Password checked; finish with /auth/mfa (ADR 0021)."
+    )
+    needs_second_factor: bool = Field(
+        default=False, description="An administrator who must set up a second factor first."
+    )
     csrf_token: str | None = Field(
         default=None, description="Send as X-CSRF-Token header on state-changing requests."
     )
@@ -95,6 +108,8 @@ def _throttled(context: AppContext, *checks: tuple[str, int | None]) -> None:
 def get_session(request: Request, session: SessionDep, context: ContextDep) -> SessionView:
     token = request.cookies.get(SESSION_COOKIE)
     resolved = service.resolve_session(session, token, context.clock.now()) if token else None
+    if resolved is not None and resolved[0].disabled_at is not None:
+        resolved = None
     if resolved is None:
         if service.has_users(session):
             return SessionView(authenticated=False, setup_required=False)
@@ -106,9 +121,32 @@ def get_session(request: Request, session: SessionDep, context: ContextDep) -> S
             setup_open_seconds=open_seconds,
         )
     user, row = resolved
+    return _signed_in(context, session, user, row)
+
+
+def _signed_in(
+    context: AppContext, session: Session, user: UserRow, row: SessionRow
+) -> SessionView:
+    if row.pending_mfa:
+        return SessionView(
+            authenticated=False,
+            username=user.username,
+            csrf_token=row.csrf_token,
+            setup_required=False,
+            pending_second_factor=True,
+        )
     return SessionView(
-        authenticated=True, username=user.username, csrf_token=row.csrf_token, setup_required=False
+        authenticated=True,
+        username=user.username,
+        role=user.role,
+        csrf_token=row.csrf_token,
+        setup_required=False,
+        needs_second_factor=second_factor_required(context, session, user),
     )
+
+
+def _user_agent(request: Request) -> str | None:
+    return request.headers.get("user-agent")
 
 
 @router.post("/setup", operation_id="completeSetup")
@@ -141,7 +179,9 @@ def complete_setup(
         raise HTTPException(403, "Setup is not available or the token is wrong")
     try:
         user = service.create_user(session, body.username, body.password, now)
-        new = service.start_session(session, user, now)
+        new = service.start_session(
+            session, user, now, client=_client(request), user_agent=_user_agent(request)
+        )
         record(
             session,
             at=now,
@@ -159,7 +199,11 @@ def complete_setup(
         raise
     _set_cookie(request, response, new, context)
     return SessionView(
-        authenticated=True, username=user.username, csrf_token=new.csrf_token, setup_required=False
+        authenticated=True,
+        username=user.username,
+        role=user.role,
+        csrf_token=new.csrf_token,
+        setup_required=False,
     )
 
 
@@ -188,26 +232,41 @@ def login(
         session.commit()
         raise HTTPException(401, "Wrong username or password")
     context.throttle.succeeded(key)
-    new = service.start_session(session, user, now)
+    pending = has_second_factor(session, user)
+    new = service.start_session(
+        session,
+        user,
+        now,
+        client=_client(request),
+        user_agent=_user_agent(request),
+        pending_mfa=pending,
+    )
     record(
         session,
         at=now,
         actor=user.username,
         action=AuditAction.LOGIN,
         outcome=AuditOutcome.SUCCESS,
-        detail=f"from {_client(request)}",
+        detail=f"from {_client(request)}" + (", second factor due" if pending else ""),
     )
     session.commit()
     _set_cookie(request, response, new, context)
-    return SessionView(
-        authenticated=True, username=user.username, csrf_token=new.csrf_token, setup_required=False
-    )
+    row = session.get(SessionRow, service.digest(new.token))
+    if row is None:  # just written
+        raise HTTPException(500, "Session not stored")
+    return _signed_in(context, session, user, row)
 
 
-@router.post("/logout", operation_id="logout", dependencies=[Depends(require_user)])
+@router.post("/logout", operation_id="logout")
 def logout(
-    request: Request, response: Response, session: SessionDep, context: ContextDep, user: UserDep
+    request: Request,
+    response: Response,
+    session: SessionDep,
+    context: ContextDep,
+    signed_in: Annotated[tuple[UserRow, SessionRow], Depends(require_pending)],
 ) -> SessionView:
+    """Also from a sign-in still waiting for its second factor."""
+    user, _ = signed_in
     token = request.cookies.get(SESSION_COOKIE)
     if token:
         service.end_session(session, token)
@@ -221,3 +280,93 @@ def logout(
     session.commit()
     response.delete_cookie(SESSION_COOKIE, path="/")
     return SessionView(authenticated=False, setup_required=False)
+
+
+# --- invitations (ADR 0020) ---
+
+INVITE_LIMIT = 10
+"""Look-ups and acceptances of invitations per client address and window."""
+
+
+class InvitationInfo(BaseModel):
+    valid: bool
+    role: Role | None = None
+    expires_at: datetime | None = None
+
+
+class AcceptRequest(BaseModel):
+    token: str = Field(min_length=20, max_length=128)
+    username: Username
+    password: Annotated[str, Field(min_length=1, max_length=4 * service.MAX_PASSWORD_LENGTH)]
+
+
+def _open_invitation(session: Session, token: str, now: datetime) -> InvitationRow | None:
+    row = session.scalar(
+        select(InvitationRow).where(InvitationRow.token_hash == service.digest(token))
+    )
+    if row is None or row.used_at is not None or row.expires_at <= now:
+        return None
+    return row
+
+
+@router.get("/invitation", operation_id="getInvitation")
+def get_invitation(
+    token: Annotated[str, Query(min_length=20, max_length=128)],
+    request: Request,
+    session: SessionDep,
+    context: ContextDep,
+) -> InvitationInfo:
+    """Whether an invitation link still works, and as what."""
+    _throttled(context, (f"invite|{_client(request)}", INVITE_LIMIT))
+    row = _open_invitation(session, token, context.clock.now())
+    if row is None:
+        return InvitationInfo(valid=False)
+    return InvitationInfo(valid=True, role=row.role, expires_at=row.expires_at)
+
+
+@router.post("/invitation/accept", operation_id="acceptInvitation")
+def accept_invitation(
+    body: AcceptRequest,
+    request: Request,
+    response: Response,
+    session: SessionDep,
+    context: ContextDep,
+) -> SessionView:
+    """Create the invited account, once, and sign it in."""
+    check_origin(request)
+    _throttled(context, (f"invite|{_client(request)}", INVITE_LIMIT))
+    now = context.clock.now()
+    row = _open_invitation(session, body.token, now)
+    if row is None:
+        raise HTTPException(403, "This invitation is used, expired or revoked")
+    if service.find_user(session, body.username) is not None:
+        raise HTTPException(409, "This username is taken")
+    try:
+        user = service.create_user(session, body.username, body.password, now, row.role)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    known = {g.hex for g in session.scalars(select(GroupRow.id))}
+    for group_id in row.group_ids:
+        if uuid.UUID(group_id).hex in known:  # a group deleted since is left out
+            session.add(MembershipRow(user_id=user.id, group_id=uuid.UUID(group_id)))
+    row.used_at, row.used_by = now, user.username
+    new = service.start_session(
+        session, user, now, client=_client(request), user_agent=_user_agent(request)
+    )
+    record(
+        session,
+        at=now,
+        actor=user.username,
+        action=AuditAction.ACCOUNT_CHANGED,
+        outcome=AuditOutcome.SUCCESS,
+        detail=f"joined as {row.role.value} (invited by {row.created_by}) from {_client(request)}",
+    )
+    session.commit()
+    _set_cookie(request, response, new, context)
+    return SessionView(
+        authenticated=True,
+        username=user.username,
+        role=user.role,
+        csrf_token=new.csrf_token,
+        setup_required=False,
+    )

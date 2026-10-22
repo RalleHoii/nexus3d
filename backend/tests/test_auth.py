@@ -16,7 +16,15 @@ def _audit(client: TestClient) -> list[dict[str, object]]:
     return items
 
 
-PUBLIC = {"/api/v1/health", "/api/v1/auth/session", "/api/v1/auth/login", "/api/v1/auth/setup"}
+PUBLIC = {
+    "/api/v1/health",
+    "/api/v1/auth/session",
+    "/api/v1/auth/login",
+    "/api/v1/auth/setup",
+    # Invitation links (ADR 0020): the token is the credential.
+    "/api/v1/auth/invitation",
+    "/api/v1/auth/invitation/accept",
+}
 
 
 def test_every_endpoint_but_health_and_sign_in_requires_a_session(
@@ -44,6 +52,9 @@ def test_fresh_installation_requires_setup(anon_client: TestClient) -> None:
     assert session == {
         "authenticated": False,
         "username": None,
+        "role": None,
+        "pending_second_factor": False,
+        "needs_second_factor": False,
         "csrf_token": None,
         "setup_required": True,
         "setup_token_required": True,  # preset by the test settings

@@ -4,8 +4,10 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
+from nexus3d.api import scope
 from nexus3d.api.context import ContextDep, SessionDep
 from nexus3d.api.problems import PROBLEM_RESPONSES
+from nexus3d.api.security import UserDep
 from nexus3d.domain import ResourceType, Status
 from nexus3d.inventory import queries
 from nexus3d.inventory.views import (
@@ -36,8 +38,10 @@ class RelationPage(BaseModel):
 
 
 @router.get("/sources", operation_id="listSources")
-def list_sources(session: SessionDep, context: ContextDep) -> list[SourceView]:
+def list_sources(session: SessionDep, context: ContextDep, user: UserDep) -> list[SourceView]:
+    """Sources in effect; for a user with a scope, those with a resource in it."""
     console = {s.name for s in store.load(session).sources}
+    shown = scope.visible_sources(session, scope.visible_ids(session, user))
     files = {s.name for s in context.pinned.file_sources}
 
     def managed(name: str) -> Literal["console", "file", "server"]:
@@ -48,6 +52,7 @@ def list_sources(session: SessionDep, context: ContextDep) -> list[SourceView]:
     return [
         s.model_copy(update={"managed_by": managed(s.name)})
         for s in queries.list_sources(session, context.live.capabilities)
+        if shown is None or s.name in shown
     ]
 
 
@@ -55,6 +60,7 @@ def list_sources(session: SessionDep, context: ContextDep) -> list[SourceView]:
 def list_resources(
     session: SessionDep,
     context: ContextDep,
+    user: UserDep,
     type: Annotated[list[ResourceType], Query()] = [],  # noqa: B006 (FastAPI copies defaults)
     status: Annotated[list[Status], Query()] = [],  # noqa: B006
     zone: str | None = None,
@@ -67,6 +73,7 @@ def list_resources(
         types=type,
         statuses=status,
         zone=zone,
+        zones=user.zones,
         cursor=cursor,
         limit=limit,
     )
@@ -75,21 +82,31 @@ def list_resources(
 
 @router.get("/resources/{resource_id}", operation_id="getResource")
 def get_resource(
-    resource_id: uuid.UUID, session: SessionDep, context: ContextDep
+    resource_id: uuid.UUID, session: SessionDep, context: ContextDep, user: UserDep
 ) -> ResourceDetailView:
+    """Relations to resources outside the user's area name neither the resource nor its
+    id (the nil UUID stands in)."""
     resource = queries.get_resource(session, resource_id, context.clock.now())
     if resource is None:
         raise HTTPException(404, "Resource not found")
-    return resource
+    return scope.resource(resource, scope.visible_ids(session, user))
 
 
 @router.get("/relations", operation_id="listRelations")
-def list_relations(session: SessionDep, cursor: Cursor = None, limit: Limit = 100) -> RelationPage:
+def list_relations(
+    session: SessionDep, user: UserDep, cursor: Cursor = None, limit: Limit = 100
+) -> RelationPage:
+    """Relations between resources the user sees."""
     page = queries.list_relations(session, cursor=cursor, limit=limit)
-    return RelationPage(items=page.items, next_cursor=page.next_cursor)
+    visible = scope.visible_ids(session, user)
+    items = [
+        r for r in page.items if visible is None or (r.from_id in visible and r.to_id in visible)
+    ]
+    return RelationPage(items=items, next_cursor=page.next_cursor)
 
 
 @router.get("/topology", operation_id="getTopology")
-def get_topology(session: SessionDep, context: ContextDep) -> TopologyView:
-    """All current resources and relations at once, for the topology views."""
-    return queries.get_topology(session, context.clock.now())
+def get_topology(session: SessionDep, context: ContextDep, user: UserDep) -> TopologyView:
+    """All current resources and relations at once (in the user's area), for the views."""
+    view = queries.get_topology(session, context.clock.now())
+    return scope.topology(view, scope.visible_ids(session, user))
