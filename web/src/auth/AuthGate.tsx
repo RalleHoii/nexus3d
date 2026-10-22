@@ -347,6 +347,11 @@ export function AuthGate({ children }: { children: ReactNode }) {
     );
   }
   setCsrfToken(data.csrf_token ?? null);
+  if (invite) {
+    // Signed in already: the link has no use here, and its token leaves the address bar.
+    dropInvite();
+    setInvite(null);
+  }
   if (settingUp) {
     return <RequiredSetup done={!data.needs_second_factor} onContinue={() => { setSettingUp(false); }} />;
   }

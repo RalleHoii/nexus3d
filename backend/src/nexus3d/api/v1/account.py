@@ -273,7 +273,7 @@ def disable_totp(
     """Needs the password and a current code."""
     _password(session, context, user, body.password)
     row = _row(session, user.id)
-    if not mfa.check_totp(context.vault, row, body.code, context.clock.now()):
+    if not mfa.check_totp(session, context.vault, row, body.code, context.clock.now()):
         session.commit()  # a code tried counts as used
         raise HTTPException(403, "That code does not match")
     row.totp_secret, row.totp_enabled_at, row.totp_last_step = None, None, None

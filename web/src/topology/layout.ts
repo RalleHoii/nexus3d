@@ -41,8 +41,10 @@ function compare(a: Resource, b: Resource): number {
  * from edge (front) to infra (back). The same input always yields the same
  * positions, so the picture stays stable across refreshes.
  */
-export function computeLayout(resources: readonly Resource[]): Layout {
+export function computeLayout(resources: readonly Resource[], declared: readonly string[] = []): Layout {
   const byZone = new Map<string, Resource[]>();
+  // Declared zones are drawn also while empty, so a new zone can be seen and filled.
+  for (const name of declared) byZone.set(name, []);
   for (const r of resources) {
     const zone = r.zone ?? SHARED_ZONE;
     const list = byZone.get(zone);

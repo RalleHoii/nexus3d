@@ -1,5 +1,6 @@
 """Accounts, groups and invitations, for administrators (ADR 0020)."""
 
+import threading
 import uuid
 from datetime import datetime, timedelta
 from typing import Annotated
@@ -9,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from nexus3d.api.context import ContextDep, SessionDep
+from nexus3d.api.context import AppContext, ContextDep, SessionDep
 from nexus3d.api.problems import PROBLEM_RESPONSES
 from nexus3d.api.security import AdminDep, CurrentUser
 from nexus3d.audit.log import record
@@ -182,12 +183,25 @@ def list_users(session: SessionDep, context: ContextDep, user: AdminDep) -> list
     return [_user_view(session, r, groups.get(r.id, []), now) for r in rows]
 
 
+ACCOUNTS = threading.Lock()
+"""Changes to roles, disabling and deleting run one at a time, so two of them cannot
+both see another active administrator and leave none."""
+
+
 @router.put("/users/{user_id}", operation_id="updateUser")
 def update_user(
     user_id: uuid.UUID, body: UserUpdate, session: SessionDep, context: ContextDep, user: AdminDep
 ) -> UserView:
     """Role, groups, disabled. The last active administrator keeps the role; disabling
     ends the account's sessions at once."""
+    with ACCOUNTS:
+        return _update_user(user_id, body, session, context, user)
+
+
+def _update_user(
+    user_id: uuid.UUID, body: UserUpdate, session: Session, context: AppContext, user: CurrentUser
+) -> UserView:
+    session.expire_all()  # read what the change before this one committed
     row = _user(session, user_id)
     now = context.clock.now()
     changes: list[str] = []
@@ -247,6 +261,14 @@ def update_user(
 def delete_user(
     user_id: uuid.UUID, session: SessionDep, context: ContextDep, user: AdminDep
 ) -> None:
+    with ACCOUNTS:
+        _delete_user(user_id, session, context, user)
+
+
+def _delete_user(
+    user_id: uuid.UUID, session: Session, context: AppContext, user: CurrentUser
+) -> None:
+    session.expire_all()
     row = _user(session, user_id)
     if str(row.id) == user.id:
         raise HTTPException(409, "You cannot delete your own account; another administrator can")

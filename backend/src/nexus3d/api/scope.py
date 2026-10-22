@@ -11,8 +11,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from nexus3d.api.security import CurrentUser
+from nexus3d.config import ManualResource, ManualSourceConfig
 from nexus3d.inventory.models import ResourceRow, SourceRow
 from nexus3d.inventory.views import RelationView, ResourceDetailView, TopologyView
+from nexus3d.preferences.store import Preferences
 
 NIL = uuid.UUID(int=0)
 """Stands for a resource outside the user's area: its id and name are not sent."""
@@ -46,6 +48,73 @@ def visible_sources(session: Session, visible: set[uuid.UUID] | None) -> set[str
         .distinct()
     )
     return {name for (name,) in rows}
+
+
+def visible_refs(session: Session, user: CurrentUser, p: Preferences) -> set[str] | None:
+    """References (``source/external id``) a user with a scope may see: present
+    resources in its area, and entries of the console declared in its area that the
+    inventory does not list yet. None: everything."""
+    visible = visible_ids(session, user)
+    if visible is None:
+        return None
+    rows = session.execute(
+        select(SourceRow.name, ResourceRow.external_id)
+        .join(SourceRow, SourceRow.id == ResourceRow.source_id)
+        .where(ResourceRow.id.in_(visible))
+    )
+    refs = {f"{source}/{external}" for source, external in rows}
+    for s in p.sources:
+        if isinstance(s, ManualSourceConfig):
+            refs |= {f"{s.name}/{r.name}" for r in s.resources if user.sees_zone(r.zone or s.zone)}
+    return refs
+
+
+def ref_visible(ref: str, source: str, refs: set[str] | None) -> bool:
+    """Whether a reference declared in ``source`` points at something in ``refs``."""
+    return refs is None or (ref if "/" in ref else f"{source}/{ref}") in refs
+
+
+def without_hidden_refs(r: ManualResource, source: str, refs: set[str] | None) -> ManualResource:
+    """``r`` with only the references its viewer may see."""
+    if refs is None:
+        return r
+
+    def keep(values: list[str]) -> list[str]:
+        return [v for v in values if ref_visible(v, source, refs)]
+
+    return r.model_copy(
+        update={
+            "depends_on": keep(r.depends_on),
+            "runs_on": r.runs_on if r.runs_on and ref_visible(r.runs_on, source, refs) else None,
+            "connects_to": keep(r.connects_to),
+            "member_of": keep(r.member_of),
+        }
+    )
+
+
+def with_hidden_refs(
+    new: ManualResource, old: ManualResource, source: str, refs: set[str] | None
+) -> ManualResource:
+    """``new`` (as sent by a user who never saw ``old``'s hidden references) with those
+    references kept."""
+    if refs is None:
+        return new
+
+    def merged(sent: list[str], before: list[str]) -> list[str]:
+        hidden = [v for v in before if not ref_visible(v, source, refs) and v not in sent]
+        return [*sent, *hidden]
+
+    runs_on = new.runs_on
+    if runs_on is None and old.runs_on and not ref_visible(old.runs_on, source, refs):
+        runs_on = old.runs_on
+    return new.model_copy(
+        update={
+            "depends_on": merged(new.depends_on, old.depends_on),
+            "runs_on": runs_on,
+            "connects_to": merged(new.connects_to, old.connects_to),
+            "member_of": merged(new.member_of, old.member_of),
+        }
+    )
 
 
 def topology(view: TopologyView, visible: set[uuid.UUID] | None) -> TopologyView:

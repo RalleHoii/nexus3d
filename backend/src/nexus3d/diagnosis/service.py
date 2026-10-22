@@ -180,7 +180,7 @@ class DiagnosisService:
         area: frozenset[str] | None = None,
     ) -> tuple[RunView, Target] | None:
         with transaction(self._factory) as session:
-            target = resolve_target(session, kind, target_id)
+            target = resolve_target(session, kind, target_id, visible)
             if target is None:
                 return None
             if visible is not None:

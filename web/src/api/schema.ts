@@ -257,13 +257,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        get?: never;
+        put?: never;
         /**
          * Get Invitation
-         * @description Whether an invitation link still works, and as what.
+         * @description Whether an invitation link still works, and as what. A POST, so the token is
+         *     not written to access logs as part of a URL.
          */
-        get: operations["getInvitation"];
-        put?: never;
-        post?: never;
+        post: operations["getInvitation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -531,7 +532,9 @@ export interface paths {
         /**
          * Stream Events
          * @description Server-Sent Events: each message is a JSON `StreamMessage` (`event` or `resync`),
-         *     only with events the user may see.
+         *     only with events the user may see. The session and the user's area are checked
+         *     again for every message: the stream ends with the session, a disabled account or a
+         *     narrowed area applies at once.
          */
         get: operations["streamEvents"];
         put?: never;
@@ -741,7 +744,8 @@ export interface paths {
         get?: never;
         /**
          * Update Manual
-         * @description Change a resource; renaming keeps the dependencies on it.
+         * @description Change a resource; renaming keeps the dependencies on it. References a user
+         *     with a scope cannot see are kept as they are (it was never shown them).
          */
         put: operations["updateManualResource"];
         post?: never;
@@ -2018,6 +2022,11 @@ export interface components {
             note?: string | null;
             /** @default viewer */
             role: components["schemas"]["Role"];
+        };
+        /** InvitationLookup */
+        InvitationLookup: {
+            /** Token */
+            token: string;
         };
         /** InvitationView */
         InvitationView: {
@@ -3651,14 +3660,16 @@ export interface operations {
     };
     getInvitation: {
         parameters: {
-            query: {
-                token: string;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvitationLookup"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

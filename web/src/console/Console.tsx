@@ -360,6 +360,10 @@ function ConsoleView() {
     () => [...new Set([...zonesOf(resources), ...zoneList.map((z) => z.name)])].sort(),
     [resources, zoneList],
   );
+  const declaredZones = useMemo(
+    () => zoneList.filter((z) => z.declared).map((z) => z.name),
+    [zoneList],
+  );
   const zoneColors = useMemo(
     () => new Map(zoneList.filter((z) => z.color).map((z) => [z.name, z.color ?? ""])),
     [zoneList],
@@ -545,6 +549,7 @@ function ConsoleView() {
                         if (from && to && from.id !== to.id) setLinking({ from, to });
                       }}
                       zoneColors={zoneColors}
+                      declaredZones={declaredZones}
                       onResourceMenu={(id, at) => {
                         setMenu({ kind: "resource", id, at });
                       }}
@@ -557,7 +562,7 @@ function ConsoleView() {
                     />
                   </Suspense>
                 )}
-                {topology && resources.length === 0 && can.change ? (
+                {topology && resources.length === 0 && declaredZones.length === 0 && can.change ? (
                   <div className="pointer-events-none absolute inset-0 grid place-items-center">
                     <p className="pointer-events-auto rounded-lg border border-line bg-raised/90 px-4 py-3 text-sm text-muted">
                       Empty so far. Press <kbd className="font-mono text-fg">N</kbd> or right-click here to add something.

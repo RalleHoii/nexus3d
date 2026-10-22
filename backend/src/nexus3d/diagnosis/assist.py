@@ -371,7 +371,8 @@ async def assist(
 ) -> AssistOutcome:
     max_turns = min(max_turns, MAX_TURNS)
     max_seconds = min(max_seconds, MAX_SECONDS)
-    refs = _Refs(names={rid: row.name for rid, row in rows.items()})
+    seen = inv.scope.visible
+    refs = _Refs(names={rid: row.name for rid, row in rows.items() if seen is None or rid in seen})
     refs.add_resources(sorted(inv.scope.resource_ids, key=str))
     specs = tool_specs(inv.registry.specs(), list(refs.resources))
     disclosure = provider.disclosure

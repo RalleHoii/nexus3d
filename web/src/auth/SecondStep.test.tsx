@@ -156,7 +156,7 @@ describe("an invitation link", () => {
     window.history.replaceState(null, "", "/?invite=invitation-token-0123456789");
     const calls = stub({
       "/api/v1/auth/session": () => Response.json({ ...pending, pending_second_factor: false, username: null, csrf_token: null }),
-      "/api/v1/auth/invitation?token=invitation-token-0123456789": () =>
+      "/api/v1/auth/invitation": () =>
         Response.json({ valid: true, role: "operator", expires_at: "2026-01-18T12:00:00Z" }),
       "/api/v1/auth/invitation/accept": () => Response.json(session("operator")),
     });
@@ -179,7 +179,7 @@ describe("an invitation link", () => {
     window.history.replaceState(null, "", "/?invite=invitation-token-used-012345");
     stub({
       "/api/v1/auth/session": () => Response.json({ ...pending, pending_second_factor: false, username: null, csrf_token: null }),
-      "/api/v1/auth/invitation?token=invitation-token-used-012345": () => Response.json({ valid: false }),
+      "/api/v1/auth/invitation": () => Response.json({ valid: false }),
     });
     renderGate();
     expect(await screen.findByRole("heading", { name: "Invitation not valid" })).toBeDefined();

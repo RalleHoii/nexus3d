@@ -148,13 +148,15 @@ def list_zones(session: SessionDep, context: ContextDep, user: UserDep) -> list[
     ]
 
 
-def _rename_in_groups(old: str, new: str | None) -> Callable[[Session], None]:
-    """Groups follow a zone renamed (or lose one deleted): nobody gains or loses access."""
+def _rename_in_groups(old: str, new: str | None, *, kept: bool) -> Callable[[Session], None]:
+    """Groups follow a zone renamed (or lose one deleted): nobody gains or loses access.
+    While resources outside the console keep the old name (``kept``), groups keep it
+    too, or their members would lose those resources."""
 
     def apply(session: Session) -> None:
         for group in session.scalars(select(GroupRow)):
             if old in group.zones:
-                zones = [z for z in group.zones if z != old]
+                zones = list(group.zones) if kept else [z for z in group.zones if z != old]
                 if new is not None and new not in zones:
                     zones.append(new)
                 group.zones = zones
@@ -165,9 +167,13 @@ def _rename_in_groups(old: str, new: str | None) -> Callable[[Session], None]:
 @router.post("", operation_id="addZone", status_code=status.HTTP_201_CREATED)
 async def add_zone(body: ZoneConfig, context: ContextDep, user: OperatorDep) -> ZoneConfig:
     def change(p: Preferences, _key: str | None) -> Changed:
-        if body.name in {z.name for z in p.zones}:
-            raise HTTPException(409, f"Zone {body.name!r} exists already")
         counts, _ = _present(context)
+        taken = {z.name for z in p.zones}
+        if not user.everything:
+            # Declaring a zone that exists elsewhere would place it inside one's area.
+            taken |= _known(context, p, counts)
+        if body.name in taken:
+            raise HTTPException(409, f"Zone {body.name!r} exists already")
         _check_parent(body, _known(context, p, counts))
         zones = [*_with_parent(list(p.zones), body), body]
         return Changed(
@@ -192,18 +198,27 @@ async def update_zone(body: ZoneUpdate, context: ContextDep, user: OperatorDep) 
         known = _known(context, p, counts)
         if body.name not in known:
             raise HTTPException(404, f"No zone {body.name!r}")
-        _check_parent(body.zone, known)
+        zone = body.zone
+        old = next((z for z in p.zones if z.name == body.name), None)
+        if (
+            user.zones is not None
+            and old is not None
+            and old.parent is not None
+            and old.parent not in user.zones
+            and zone.parent is None
+        ):
+            # Its parent is outside the area and was never shown: it stays.
+            zone = zone.model_copy(update={"parent": old.parent})
+        _check_parent(zone, known)
         if body.zone.name != body.name:
             kept[:] = sorted(fixed.get(body.name, set()))
-        new = body.zone.name
-        if new != body.name and (
-            new in {z.name for z in p.zones} or new in zone_names(p, taken_names(context))
-        ):
+        new = zone.name
+        if new != body.name and new in known:
             raise HTTPException(409, f"Zone {new!r} exists already")
-        if body.zone.parent == body.name:
+        if zone.parent == body.name:
             raise HTTPException(422, "A zone cannot be part of itself")
-        p = p.model_copy(update={"zones": _with_parent(list(p.zones), body.zone)})
-        updated, moved = rename_zone(p, body.name, body.zone, taken_names(context))
+        p = p.model_copy(update={"zones": _with_parent(list(p.zones), zone)})
+        updated, moved = rename_zone(p, body.name, zone, taken_names(context))
         result["moved"] = moved
         detail = f"zone changed {body.name}" + (
             f" (now {new}, {moved} moved)" if new != body.name else ""
@@ -212,7 +227,9 @@ async def update_zone(body: ZoneUpdate, context: ContextDep, user: OperatorDep) 
         return Changed(
             updated,
             detail,
-            also=_rename_in_groups(body.name, new) if renamed else None,
+            also=_rename_in_groups(body.name, new, kept=bool(fixed.get(body.name)))
+            if renamed
+            else None,
             renamed=(body.name, new) if renamed else None,
         )
 
@@ -256,7 +273,9 @@ async def remove_zone(
         )
         detail = f"zone deleted {name}" + (f", {moved} moved to {move_to}" if move_to else "")
         # Groups lose the zone; they do not gain the one its resources moved to.
-        return Changed(updated, detail, also=_rename_in_groups(name, None))
+        return Changed(
+            updated, detail, also=_rename_in_groups(name, None, kept=bool(fixed.get(name)))
+        )
 
     await apply_change(context, user, change, reconfigure=move_to is not None)
     return result["value"]

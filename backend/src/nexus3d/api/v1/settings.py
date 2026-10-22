@@ -9,6 +9,7 @@ import asyncio
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
+from nexus3d.api import scope as area
 from nexus3d.api.context import AppContext, ContextDep
 from nexus3d.api.problems import PROBLEM_RESPONSES
 from nexus3d.api.security import AdminDep, CurrentUser, UserDep
@@ -150,13 +151,17 @@ class ImportPreview(BaseModel):
     notes: list[str]
 
 
-def _scoped(p: Preferences, user: CurrentUser) -> list[SourceConfig]:
+def _scoped(p: Preferences, user: CurrentUser, refs: set[str] | None) -> list[SourceConfig]:
     """The console's inventory as a user with a scope may see it: entries declared by
-    hand and websites in its zones, nothing else (ADR 0020)."""
+    hand and websites in its zones, with references only to what it sees (ADR 0020)."""
     out: list[SourceConfig] = []
     for s in p.sources:
         if isinstance(s, ManualSourceConfig):
-            resources = [r for r in s.resources if user.sees_zone(r.zone or s.zone)]
+            resources = [
+                area.without_hidden_refs(r, s.name, refs)
+                for r in s.resources
+                if user.sees_zone(r.zone or s.zone)
+            ]
             if resources:
                 out.append(s.model_copy(update={"resources": resources}))
         elif isinstance(s, ProbeSourceConfig):
@@ -172,10 +177,15 @@ def _view(context: AppContext, request: Request, user: CurrentUser | None = None
     with context.session_factory() as session:
         preferences = store.load(session)
         has_key = store.has_api_key(session)
+        refs = (
+            area.visible_refs(session, user, preferences)
+            if user is not None and not user.everything
+            else None
+        )
     if user is not None and not user.allows(Role.ADMIN):
         taken = taken_names(context)
         mine = [s for s in preferences.sources if s.name not in taken]
-        sources = _scoped(preferences.model_copy(update={"sources": mine}), user)
+        sources = _scoped(preferences.model_copy(update={"sources": mine}), user, refs)
         if not user.everything:
             preferences = preferences.model_copy(update={"zones": []})
         return SettingsView(

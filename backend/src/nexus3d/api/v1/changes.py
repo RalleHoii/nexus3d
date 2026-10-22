@@ -2,6 +2,7 @@
 actions in the console views: serialised, validated, audited, then applied (ADR 0015)."""
 
 import asyncio
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
@@ -12,8 +13,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from nexus3d.api.context import AppContext
-from nexus3d.api.security import CurrentUser
+from nexus3d.api.security import CurrentUser, expand_zones
 from nexus3d.audit.log import record
+from nexus3d.auth.models import GroupRow, MembershipRow
 from nexus3d.config import (
     ManualResource,
     ManualSourceConfig,
@@ -24,6 +26,7 @@ from nexus3d.domain import AuditAction, AuditOutcome
 from nexus3d.inventory.models import ResourceRow, SourceRow
 from nexus3d.preferences import store
 from nexus3d.preferences.store import Preferences
+from nexus3d.preferences.zones import zone_names
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,14 +66,24 @@ async def apply_change(
                 checked = Preferences.model_validate_json(changed.preferences.model_dump_json())
             except ValidationError as exc:
                 raise HTTPException(422, first_error(exc)) from None
+            except HTTPException as exc:
+                if user.zones is not None and exc.status_code == 404:
+                    # "No such resource" would tell a scoped user what exists elsewhere.
+                    raise HTTPException(403, AREA) from None
+                raise
+            before = store.load(session)
             if user.zones is not None:
                 zones = user.zones
                 if changed.renamed and changed.renamed[0] in zones:
                     zones = zones | {changed.renamed[1]}
-                guard_area(session, zones, store.load(session), checked)
+                guard_area(session, zones, before, checked)
+                in_use = zones_in_use(session, before)
             store.save(session, checked, now)
             if changed.also is not None:
                 changed.also(session)
+            if user.zones is not None:
+                session.flush()
+                guard_scope(session, user, checked, in_use)
             if changed.api_key is not False:
                 store.set_api_key(session, changed.api_key, now, context.vault)
             record(
@@ -140,6 +153,40 @@ def guard_area(
     _guard_references(session, zones, old, new, changed)
 
 
+def zones_in_use(session: Session, p: Preferences) -> set[str]:
+    """Every zone name that exists: declared, named in the settings, carried by a
+    present resource of any source, or listed in a group."""
+    names = {z.name for z in p.zones} | set(zone_names(p))
+    names |= {
+        z
+        for z in session.scalars(
+            select(ResourceRow.zone).where(
+                ResourceRow.removed_at.is_(None), ResourceRow.zone.is_not(None)
+            )
+        )
+        if z
+    }
+    for zones in session.scalars(select(GroupRow.zones)):
+        names |= set(zones)
+    return names
+
+
+def guard_scope(session: Session, user: CurrentUser, after: Preferences, in_use: set[str]) -> None:
+    """A change may widen its author's area only by zone names that did not exist
+    before (a new child zone, a rename to a new name). Declaring an existing zone
+    inside one's own, or renaming onto one, would hand over what is in it."""
+    own: set[str] = set()
+    for zones in session.scalars(
+        select(GroupRow.zones)
+        .join(MembershipRow, MembershipRow.group_id == GroupRow.id)
+        .where(MembershipRow.user_id == uuid.UUID(user.id))
+    ):
+        own |= set(zones)
+    widened = expand_zones(own, {z.name: z.parent for z in after.zones})
+    if any(z in in_use for z in widened - (user.zones or frozenset())):
+        raise HTTPException(403, AREA)
+
+
 def _guard_zones(zones: frozenset[str], before: Preferences, after: Preferences) -> None:
     """Zone objects: only those in the area change; a new one goes inside the area (or
     takes the place of one renamed there); none moves out of it."""
@@ -152,6 +199,11 @@ def _guard_zones(zones: frozenset[str], before: Preferences, after: Preferences)
         raise HTTPException(403, AREA)
     for n in modified + added:
         parent = now[n].parent
+        old_parent = was[n].parent if n in was else None
+        if parent == old_parent and n in was:
+            continue  # its place stays, also under a zone outside the area
+        if old_parent is not None and old_parent not in zones:
+            raise HTTPException(403, AREA)  # taking it out of a zone one does not see
         if parent is not None and parent not in zones and parent not in added:
             raise HTTPException(403, AREA)
         if n in added and n not in zones and parent is None and not removed:

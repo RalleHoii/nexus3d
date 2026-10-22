@@ -1963,6 +1963,22 @@
         "title": "InvitationInput",
         "type": "object"
       },
+      "InvitationLookup": {
+        "additionalProperties": false,
+        "properties": {
+          "token": {
+            "maxLength": 128,
+            "minLength": 20,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "InvitationLookup",
+        "type": "object"
+      },
       "InvitationView": {
         "properties": {
           "created_at": {
@@ -5473,22 +5489,19 @@
       }
     },
     "/api/v1/auth/invitation": {
-      "get": {
-        "description": "Whether an invitation link still works, and as what.",
+      "post": {
+        "description": "Whether an invitation link still works, and as what. A POST, so the token is\nnot written to access logs as part of a URL.",
         "operationId": "getInvitation",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "token",
-            "required": true,
-            "schema": {
-              "maxLength": 128,
-              "minLength": 20,
-              "title": "Token",
-              "type": "string"
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvitationLookup"
+              }
             }
-          }
-        ],
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -6470,7 +6483,7 @@
     },
     "/api/v1/events/stream": {
       "get": {
-        "description": "Server-Sent Events: each message is a JSON `StreamMessage` (`event` or `resync`),\nonly with events the user may see.",
+        "description": "Server-Sent Events: each message is a JSON `StreamMessage` (`event` or `resync`),\nonly with events the user may see. The session and the user's area are checked\nagain for every message: the stream ends with the session, a disabled account or a\nnarrowed area applies at once.",
         "operationId": "streamEvents",
         "responses": {
           "200": {
@@ -7457,7 +7470,7 @@
         ]
       },
       "put": {
-        "description": "Change a resource; renaming keeps the dependencies on it.",
+        "description": "Change a resource; renaming keeps the dependencies on it. References a user\nwith a scope cannot see are kept as they are (it was never shown them).",
         "operationId": "updateManualResource",
         "parameters": [
           {

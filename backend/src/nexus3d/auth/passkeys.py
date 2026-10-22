@@ -41,7 +41,8 @@ class PasskeyError(ValueError):
 @dataclass(frozen=True, slots=True)
 class RelyingParty:
     rp_id: str
-    origin: str
+    origins: tuple[str, ...]
+    """Pages a passkey answer may come from."""
 
 
 def b64url(data: bytes) -> str:
@@ -109,7 +110,7 @@ def verify_registration(
             credential=credential,
             expected_challenge=challenge,
             expected_rp_id=rp.rp_id,
-            expected_origin=rp.origin,
+            expected_origin=list(rp.origins),
         )
     except (InvalidRegistrationResponse, ValueError, KeyError, TypeError) as exc:
         raise PasskeyError("the passkey could not be verified") from exc
@@ -157,7 +158,7 @@ def verify_authentication(
             credential=credential,
             expected_challenge=challenge,
             expected_rp_id=rp.rp_id,
-            expected_origin=rp.origin,
+            expected_origin=list(rp.origins),
             credential_public_key=passkey.public_key,
             credential_current_sign_count=passkey.sign_count,
         )

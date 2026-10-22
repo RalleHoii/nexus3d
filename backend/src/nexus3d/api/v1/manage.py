@@ -16,10 +16,11 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from nexus3d.api import scope as area
 from nexus3d.api.context import AppContext, ContextDep
 from nexus3d.api.problems import PROBLEM_RESPONSES
 from nexus3d.api.security import OperatorDep
-from nexus3d.api.v1.changes import Changed, apply_change, first_error, taken_names
+from nexus3d.api.v1.changes import AREA, Changed, apply_change, first_error, taken_names
 from nexus3d.config import (
     HAND_RELATIONS,
     MAX_DECLARED,
@@ -32,6 +33,7 @@ from nexus3d.config import (
     Tags,
 )
 from nexus3d.domain import RelationType
+from nexus3d.preferences import store
 from nexus3d.preferences.store import Preferences
 
 router = APIRouter(
@@ -354,7 +356,12 @@ async def add_manual(
 async def update_manual(
     source: str, name: str, body: ManualResource, context: ContextDep, user: OperatorDep
 ) -> ManualResult:
-    """Change a resource; renaming keeps the dependencies on it."""
+    """Change a resource; renaming keeps the dependencies on it. References a user
+    with a scope cannot see are kept as they are (it was never shown them)."""
+    refs: set[str] | None = None
+    if not user.everything:
+        with context.session_factory() as session:
+            refs = area.visible_refs(session, user, store.load(session))
 
     def change(p: Preferences, _key: str | None) -> Changed:
         current = _manual(context, p, source)
@@ -363,7 +370,9 @@ async def update_manual(
             raise HTTPException(404, f"No resource {name!r} in {source!r}")
         if body.name != name and body.name in names:
             raise HTTPException(409, f"{body.name!r} exists already in {source!r}")
-        resources = [body if r.name == name else r for r in current.resources]
+        old = next(r for r in current.resources if r.name == name)
+        new = area.with_hidden_refs(body, old, source, refs)
+        resources = [new if r.name == name else r for r in current.resources]
         sources: list[object] = [
             s.model_copy(update={"resources": resources}) if s is current else s for s in p.sources
         ]
@@ -668,11 +677,17 @@ async def add_relation(
     """Connect a resource declared by hand to another resource. ``runs_on`` replaces
     what it ran on before (a resource runs on one host)."""
     result: dict[str, RelationResult] = {}
+    visible: set[str] | None = None
+    if not user.everything:
+        with context.session_factory() as session:
+            visible = area.visible_refs(session, user, store.load(session))
 
     def change(p: Preferences, _key: str | None) -> Changed:
         current = _manual(context, p, body.source)
         resource = _resource(current, body.name)
         ref, forms = _ref_forms(body)
+        if not area.ref_visible(f"{body.to_source}/{body.to_id}", body.source, visible):
+            raise HTTPException(403, AREA)  # before anything that would tell it exists
         refs = refs_of(resource)
         values = refs[body.type]
         if any(v in forms for v in values):

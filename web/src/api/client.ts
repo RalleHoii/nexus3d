@@ -283,8 +283,9 @@ export const api = {
   finishWithPasskey: (credential: WebAuthnJson) =>
     request<SessionInfo>("POST", "/api/v1/auth/mfa/passkey", undefined, { credential }),
   // --- invitations, from the invited person's side (ADR 0020) ---
+  /** A POST, so the token does not end up in access logs. */
   invitation: (token: string, signal?: AbortSignal) =>
-    getJson<InvitationInfo>(`/api/v1/auth/invitation?token=${id(token)}`, signal),
+    request<InvitationInfo>("POST", "/api/v1/auth/invitation", signal, { token }),
   acceptInvitation: (token: string, username: string, password: string) =>
     request<SessionInfo>("POST", "/api/v1/auth/invitation/accept", undefined, { token, username, password }),
   // --- one's own account ---

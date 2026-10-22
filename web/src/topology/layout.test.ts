@@ -109,4 +109,12 @@ describe("computeLayout", () => {
     expect(layout.positions.size).toBe(0);
     expect(layout.zones).toEqual([]);
   });
+
+  it("draws declared zones also while they are empty, once each", () => {
+    const layout = computeLayout(sample, ["rack", "a"]);
+    expect(layout.zones.map((z) => z.name)).toEqual(["a", "b", "rack", SHARED_ZONE]);
+    expect(layout.positions.size).toBe(sample.length);
+    const empty = computeLayout([], ["new-zone"]);
+    expect(empty.zones.map((z) => z.name)).toEqual(["new-zone"]);
+  });
 });

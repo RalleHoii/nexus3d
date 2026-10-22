@@ -60,7 +60,14 @@ class Target:
     focus: tuple[uuid.UUID, ...]
 
 
-def resolve_target(session: Session, kind: TargetKind, target_id: uuid.UUID) -> Target | None:
+def resolve_target(
+    session: Session,
+    kind: TargetKind,
+    target_id: uuid.UUID,
+    visible: frozenset[uuid.UUID] | None = None,
+) -> Target | None:
+    """The target; for a user with a scope (``visible``), an incident is investigated
+    from its members in that scope only (ADR 0020)."""
     if kind is TargetKind.RESOURCE:
         row = session.get(ResourceRow, target_id)
         if row is None or row.removed_at is not None:
@@ -74,7 +81,8 @@ def resolve_target(session: Session, kind: TargetKind, target_id: uuid.UUID) -> 
         for m in session.scalars(
             select(IncidentMemberRow).where(IncidentMemberRow.incident_id == incident.id)
         )
-        if incident.state is IncidentState.RESOLVED or m.status in FAILING
+        if (incident.state is IncidentState.RESOLVED or m.status in FAILING)
+        and (visible is None or m.resource_id in visible)
     ]
     if not members:
         return None
@@ -203,7 +211,9 @@ async def investigate(
     with session_factory() as session:
         graph: DependencyGraph = load_graph(session)
         rows = {r.id: r for r in session.scalars(select(ResourceRow))}
-    names = {rid: r.name for rid, r in rows.items()}
+    seen = inv.scope.visible
+    # A resource outside the user's area is never named (ADR 0020).
+    names = {rid: r.name for rid, r in rows.items() if seen is None or rid in seen}
 
     def name(rid: uuid.UUID | None) -> str:
         return names.get(rid, "unknown resource") if rid else "unknown resource"

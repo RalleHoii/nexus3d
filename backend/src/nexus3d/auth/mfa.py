@@ -10,10 +10,12 @@ import hmac
 import secrets
 import struct
 from datetime import datetime
+from typing import Any, cast
 from urllib.parse import quote, urlencode
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import CursorResult, delete, func, or_, select, update
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import set_committed_value
 
 from nexus3d.auth.models import PasskeyRow, RecoveryCodeRow, UserRow
 from nexus3d.vault import Vault
@@ -97,8 +99,17 @@ def open_secret(vault: Vault, user: UserRow) -> str | None:
     return vault.open(secret_name(user), user.totp_secret) if user.totp_secret else None
 
 
-def check_totp(vault: Vault, user: UserRow, code: str, now: datetime) -> bool:
-    """A code of the user's enabled TOTP, accepted once."""
+def claim(session: Session, statement: Any) -> bool:
+    """Run a conditional UPDATE; whether it changed the row (no one was faster)."""
+    result = cast(
+        CursorResult[Any], session.execute(statement.execution_options(synchronize_session=False))
+    )
+    return result.rowcount == 1
+
+
+def check_totp(session: Session, vault: Vault, user: UserRow, code: str, now: datetime) -> bool:
+    """A code of the user's enabled TOTP, accepted once, also by concurrent requests:
+    the step is claimed by a conditional update."""
     if user.totp_enabled_at is None:
         return False
     secret = open_secret(vault, user)
@@ -107,7 +118,13 @@ def check_totp(vault: Vault, user: UserRow, code: str, now: datetime) -> bool:
     step = match_totp(secret, code, now, user.totp_last_step)
     if step is None:
         return False
-    user.totp_last_step = step
+    newer = or_(UserRow.totp_last_step.is_(None), UserRow.totp_last_step < step)
+    if not claim(
+        session,
+        update(UserRow).where(UserRow.id == user.id, newer).values(totp_last_step=step),
+    ):
+        return False
+    set_committed_value(user, "totp_last_step", step)
     return True
 
 
@@ -136,11 +153,17 @@ def new_recovery_codes(session: Session, user: UserRow) -> list[str]:
 
 
 def use_recovery_code(session: Session, user: UserRow, code: str, now: datetime) -> bool:
-    row = session.get(RecoveryCodeRow, (user.id, _code_hash(code)))
-    if row is None or row.used_at is not None:
-        return False
-    row.used_at = now
-    return True
+    """Each code once, also by concurrent requests (claimed by a conditional update)."""
+    return claim(
+        session,
+        update(RecoveryCodeRow)
+        .where(
+            RecoveryCodeRow.user_id == user.id,
+            RecoveryCodeRow.code_hash == _code_hash(code),
+            RecoveryCodeRow.used_at.is_(None),
+        )
+        .values(used_at=now),
+    )
 
 
 def recovery_codes_left(session: Session, user: UserRow) -> int:

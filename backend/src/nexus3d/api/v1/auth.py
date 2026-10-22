@@ -2,9 +2,9 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from nexus3d.api.context import AppContext, ContextDep, SessionDep
@@ -375,7 +375,7 @@ def complete_second_factor(
     now = context.clock.now()
     if body.code is not None:
         how = "a code from the app"
-        ok = mfa.check_totp(context.vault, user, body.code, now)
+        ok = mfa.check_totp(session, context.vault, user, body.code, now)
     else:
         how = "a recovery code"
         ok = mfa.use_recovery_code(session, user, body.recovery_code or "", now)
@@ -464,16 +464,23 @@ def _open_invitation(session: Session, token: str, now: datetime) -> InvitationR
     return row
 
 
-@router.get("/invitation", operation_id="getInvitation")
+class InvitationLookup(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    token: str = Field(min_length=20, max_length=128)
+
+
+@router.post("/invitation", operation_id="getInvitation")
 def get_invitation(
-    token: Annotated[str, Query(min_length=20, max_length=128)],
+    body: InvitationLookup,
     request: Request,
     session: SessionDep,
     context: ContextDep,
 ) -> InvitationInfo:
-    """Whether an invitation link still works, and as what."""
+    """Whether an invitation link still works, and as what. A POST, so the token is
+    not written to access logs as part of a URL."""
+    check_origin(request)
     _throttled(context, (f"invite|{_client(request)}", INVITE_LIMIT))
-    row = _open_invitation(session, token, context.clock.now())
+    row = _open_invitation(session, body.token, context.clock.now())
     if row is None:
         return InvitationInfo(valid=False)
     return InvitationInfo(valid=True, role=row.role, expires_at=row.expires_at)
@@ -496,6 +503,16 @@ def accept_invitation(
         raise HTTPException(403, "This invitation is used, expired or revoked")
     if service.find_user(session, body.username) is not None:
         raise HTTPException(409, "This username is taken")
+    if problem := service.check_password(body.password, body.username):
+        raise HTTPException(422, problem)
+    # Claimed by a conditional update: of two concurrent acceptances, one wins.
+    if not mfa.claim(
+        session,
+        update(InvitationRow)
+        .where(InvitationRow.id == row.id, InvitationRow.used_at.is_(None))
+        .values(used_at=now, used_by=body.username),
+    ):
+        raise HTTPException(403, "This invitation is used, expired or revoked")
     try:
         user = service.create_user(session, body.username, body.password, now, row.role)
     except ValueError as exc:
@@ -504,7 +521,6 @@ def accept_invitation(
     for group_id in row.group_ids:
         if uuid.UUID(group_id).hex in known:  # a group deleted since is left out
             session.add(MembershipRow(user_id=user.id, group_id=uuid.UUID(group_id)))
-    row.used_at, row.used_by = now, user.username
     new = service.start_session(
         session, user, now, client=_client(request), user_agent=_user_agent(request)
     )

@@ -50,9 +50,12 @@ class Broadcaster:
         self,
         heartbeat_seconds: float = 15,
         select: Callable[[EventView], EventView | None] | None = None,
+        alive: Callable[[], bool] | None = None,
     ) -> AsyncGenerator[str]:
         """Yields SSE-formatted chunks until the consumer stops iterating. ``select``
-        decides per event what this client sees (ADR 0020); it runs in a thread."""
+        decides per event what this client sees (ADR 0020); ``alive`` is asked before
+        every message and heartbeat, and the stream ends once it says no (the session
+        ended, the account was disabled). Both run in a thread."""
         queue: asyncio.Queue[StreamMessage] = asyncio.Queue(self._queue_size)
         self._subscribers.add(queue)
         try:
@@ -61,8 +64,12 @@ class Broadcaster:
                 try:
                     message = await asyncio.wait_for(queue.get(), heartbeat_seconds)
                 except TimeoutError:
+                    if alive is not None and not await asyncio.to_thread(alive):
+                        return
                     yield ": heartbeat\n\n"
                     continue
+                if alive is not None and not await asyncio.to_thread(alive):
+                    return
                 if select is not None and message.event is not None:
                     shown = await asyncio.to_thread(select, message.event)
                     if shown is None:

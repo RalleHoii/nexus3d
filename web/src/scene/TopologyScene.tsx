@@ -10,6 +10,7 @@ import { Glyph, NODE_Y } from "./Glyph";
 import { type Palette, readPalette } from "./palette";
 
 const NO_COLORS: ReadonlyMap<string, string> = new Map();
+const NO_ZONES: readonly string[] = [];
 
 /** Show every label for small inventories; otherwise only hovered/selected ones. */
 const ALL_LABELS_UP_TO = 40;
@@ -403,6 +404,7 @@ export default function TopologyScene({
   canConnectFrom,
   onConnectDrag,
   zoneColors = NO_COLORS,
+  declaredZones = NO_ZONES,
 }: {
   topology: Topology;
   visibleIds: ReadonlySet<string>;
@@ -421,11 +423,16 @@ export default function TopologyScene({
   /** A connection was dragged from one resource onto another. */
   onConnectDrag?: (fromId: string, toId: string) => void;
   zoneColors?: ReadonlyMap<string, string>;
+  /** Zones declared as objects: drawn also while empty. */
+  declaredZones?: readonly string[];
 }) {
   const palette = useMemo(() => readPalette(), []);
   const animate = useMemo(() => !prefersReducedMotion(), []);
   const shownIds = focusIds ?? visibleIds;
-  const layout = useMemo(() => computeLayout(topology.resources), [topology.resources]);
+  const layout = useMemo(
+    () => computeLayout(topology.resources, declaredZones),
+    [topology.resources, declaredZones],
+  );
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const rightClick = useRightClick();
   const [drag, setDrag] = useState<Drag | null>(null);

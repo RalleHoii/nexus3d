@@ -189,12 +189,19 @@ AdminDep = Annotated[CurrentUser, Depends(require_admin)]
 
 
 def relying_party(request: Request, context: AppContext) -> passkeys.RelyingParty:
-    """Passkeys belong to the host the console is served from (or the configured one)."""
+    """Passkeys belong to the host the console is served from. With a configured
+    relying party (a domain, ``NEXUS3D_WEBAUTHN_RP_ID``), only ``https://<that
+    domain>`` and ``NEXUS3D_ALLOWED_ORIGINS`` count: a domain-wide passkey must not be
+    accepted from any page of the domain that reaches the server with its own Host."""
+    if context.webauthn_rp_id:
+        rp_id = context.webauthn_rp_id
+        origins = {f"https://{rp_id}"} | set(context.allowed_origins)
+        return passkeys.RelyingParty(rp_id=rp_id, origins=tuple(sorted(origins)))
     host = request.headers.get("host", "")
     forwarded = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
     scheme = (
         "https" if request.url.scheme == "https" or forwarded == "https" else request.url.scheme
     )
     origin = request.headers.get("origin") or f"{scheme}://{host}"
-    rp_id = context.webauthn_rp_id or urlsplit(origin).hostname or ""
-    return passkeys.RelyingParty(rp_id=rp_id, origin=origin)
+    # The relying party is then this very host, so a passkey answers only for it.
+    return passkeys.RelyingParty(rp_id=urlsplit(origin).hostname or "", origins=(origin,))

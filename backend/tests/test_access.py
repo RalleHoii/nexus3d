@@ -283,7 +283,7 @@ def test_the_live_stream_filters_per_user(client: TestClient) -> None:
     app = client.app
     assert isinstance(app, FastAPI)
     viewer = CurrentUser(id="x", username="v", role=Role.VIEWER, zones=frozenset({"homeserver"}))
-    select = _selector(app.state.context, viewer)
+    select = _selector(app.state.context, lambda: viewer)
     shown = [select(EventView.model_validate(e)) for e in events]
     names = {e.resource_name for e in shown if e is not None and e.resource_name}
     assert "postgres" in names and "redis" not in names
@@ -358,11 +358,12 @@ def test_renaming_a_zone_keeps_groups_in_step(client: TestClient) -> None:
     assert response.status_code == 200, response.text
     _as_admin(client)
     groups = {g["name"]: g for g in client.get("/api/v1/groups").json()}
-    assert groups["home"]["zones"] == ["basement"]
+    # The demo keeps "homeserver", so the group keeps it too (and gains the new name).
+    assert groups["home"]["zones"] == ["homeserver", "basement"]
     deleted = client.delete("/api/v1/zones", params={"name": "basement", "move_to": "app-vps"})
     assert deleted.status_code == 200, deleted.text
     groups = {g["name"]: g for g in client.get("/api/v1/groups").json()}
-    assert groups["home"]["zones"] == []  # lost the zone, did not gain app-vps
+    assert groups["home"]["zones"] == ["homeserver"]  # lost basement, did not gain app-vps
 
 
 # --- accounts ---
@@ -374,7 +375,7 @@ def test_an_invitation_works_once_and_not_after_expiry(
     token = client.post("/api/v1/invitations", json={"role": "viewer"}).json()["token"]
     client.cookies.clear()
     client.headers.pop("X-CSRF-Token", None)
-    info = client.get("/api/v1/auth/invitation", params={"token": token}).json()
+    info = client.post("/api/v1/auth/invitation", json={"token": token}).json()
     assert info["valid"] and info["role"] == "viewer"
     weak = {"token": token, "username": "vera", "password": "password1234"}
     assert client.post("/api/v1/auth/invitation/accept", json=weak).status_code == 422
@@ -399,13 +400,13 @@ def test_invitation_look_ups_are_throttled_per_address(client: TestClient) -> No
     client.headers.pop("X-CSRF-Token", None)
     guess = {"token": "x" * 43}
     for _ in range(INVITE_LIMIT):
-        response = client.get("/api/v1/auth/invitation", params=guess)
+        response = client.post("/api/v1/auth/invitation", json=guess)
         assert response.status_code == 200 and response.json() == {
             "valid": False,
             "role": None,
             "expires_at": None,
         }
-    blocked = client.get("/api/v1/auth/invitation", params=guess)
+    blocked = client.post("/api/v1/auth/invitation", json=guess)
     assert blocked.status_code == 429 and "Retry-After" in blocked.headers
     body = {**guess, "username": "eve", "password": PASSWORD}
     assert client.post("/api/v1/auth/invitation/accept", json=body).status_code == 429

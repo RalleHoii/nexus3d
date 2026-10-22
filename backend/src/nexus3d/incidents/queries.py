@@ -1,3 +1,4 @@
+import re
 import uuid
 from collections import defaultdict
 from collections.abc import Sequence
@@ -37,6 +38,9 @@ class Visibility:
     sources: set[str]
 
 
+_AFFECTED = re.compile(r" · \d+ affected$")
+
+
 def titles_for(
     session: Session, ids: set[uuid.UUID], visible: set[uuid.UUID]
 ) -> dict[uuid.UUID, str | None]:
@@ -61,7 +65,12 @@ def titles_for(
         if not mine:
             out[incident_id] = None
         elif origin is not None and origin.resource_id in visible:
-            out[incident_id] = titles.get(incident_id)
+            title = titles.get(incident_id) or ""
+            if len(mine) < len(members[incident_id]):
+                # Count only what the user sees: the total tells of hidden resources.
+                base = _AFFECTED.sub("", title)
+                title = base if len(mine) == 1 else f"{base} · {len(mine) - 1} affected"
+            out[incident_id] = title
         else:
             out[incident_id] = f"{OUTSIDE_TITLE} · {len(mine)} of yours affected"
     return out
@@ -72,7 +81,10 @@ def _sees(
 ) -> tuple[bool, str | None]:
     """Whether an event is shown, and its detail."""
     if row.resource_id is not None:
-        return row.resource_id in scope.resources, row.detail
+        shown = row.resource_id in scope.resources
+        if shown and row.incident_id is not None:
+            return True, titles.get(row.incident_id) or row.detail  # the title as seen
+        return shown, row.detail
     if row.incident_id is not None:
         title = titles.get(row.incident_id)
         return title is not None, title

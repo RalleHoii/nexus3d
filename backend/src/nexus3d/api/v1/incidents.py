@@ -2,7 +2,7 @@ import uuid
 from collections.abc import Callable
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -10,7 +10,14 @@ from sqlalchemy.orm import Session
 from nexus3d.api import scope as area
 from nexus3d.api.context import AppContext, ContextDep, SessionDep
 from nexus3d.api.problems import PROBLEM_RESPONSES
-from nexus3d.api.security import CurrentUser, UserDep
+from nexus3d.api.security import (
+    SESSION_COOKIE,
+    CurrentUser,
+    UserDep,
+    scope_of,
+    second_factor_required,
+)
+from nexus3d.auth.service import resolve_session
 from nexus3d.domain import IncidentState
 from nexus3d.incidents import queries
 from nexus3d.incidents.models import EventRow
@@ -75,23 +82,56 @@ def list_events(
     response_class=StreamingResponse,
     responses={200: {"content": {"text/event-stream": {}}}, 503: PROBLEM_RESPONSES[404]},
 )
-def stream_events(context: ContextDep, user: UserDep) -> StreamingResponse:
+def stream_events(request: Request, context: ContextDep, user: UserDep) -> StreamingResponse:
     """Server-Sent Events: each message is a JSON `StreamMessage` (`event` or `resync`),
-    only with events the user may see."""
+    only with events the user may see. The session and the user's area are checked
+    again for every message: the stream ends with the session, a disabled account or a
+    narrowed area applies at once."""
     if context.broadcaster.full:
         raise HTTPException(503, "Too many open event streams")
-    select = None if user.everything else _selector(context, user)
+    current = _viewer(context, request.cookies.get(SESSION_COOKIE, ""))
     return StreamingResponse(
-        context.broadcaster.stream(select=select),
+        context.broadcaster.stream(
+            select=_selector(context, current), alive=lambda: current() is not None
+        ),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 
 
-def _selector(context: AppContext, user: CurrentUser) -> Callable[[EventView], EventView | None]:
-    """Each event as this user may see it, checked against the inventory of the moment."""
+def _viewer(context: AppContext, token: str) -> Callable[[], CurrentUser | None]:
+    """Who holds the session ``token`` now, with its area; None once it may no longer
+    see anything (session ended or expired, account disabled, second factor due)."""
+
+    def current() -> CurrentUser | None:
+        with context.session_factory() as session:
+            resolved = resolve_session(session, token, context.clock.now()) if token else None
+            if resolved is None:
+                return None
+            row, held = resolved
+            if row.disabled_at is not None or held.pending_mfa:
+                return None
+            if second_factor_required(context, session, row):
+                return None
+            return CurrentUser(
+                id=str(row.id), username=row.username, role=row.role, zones=scope_of(session, row)
+            )
+
+    return current
+
+
+def _selector(
+    context: AppContext, current: Callable[[], CurrentUser | None]
+) -> Callable[[EventView], EventView | None]:
+    """Each event as the stream's user may see it, checked against the inventory and
+    the user's area of the moment."""
 
     def select(event: EventView) -> EventView | None:
+        user = current()
+        if user is None:
+            return None
+        if user.everything:
+            return event
         with context.session_factory() as session:
             row = session.get(EventRow, event.id)
             if row is None:
