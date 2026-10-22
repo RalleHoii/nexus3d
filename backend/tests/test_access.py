@@ -89,6 +89,14 @@ REQUIRED: dict[tuple[str, str], str] = {
     ("PUT", "/api/v1/account/password"): "viewer",
     ("GET", "/api/v1/account/sessions"): "viewer",
     ("DELETE", "/api/v1/account/sessions/{session_id}"): "viewer",
+    ("GET", "/api/v1/account/second-factors"): "viewer",
+    ("POST", "/api/v1/account/totp/setup"): "viewer",
+    ("POST", "/api/v1/account/totp/enable"): "viewer",
+    ("POST", "/api/v1/account/totp/disable"): "viewer",
+    ("POST", "/api/v1/account/recovery-codes"): "viewer",
+    ("POST", "/api/v1/account/passkeys/options"): "viewer",
+    ("POST", "/api/v1/account/passkeys"): "viewer",
+    ("DELETE", "/api/v1/account/passkeys/{passkey_id}"): "viewer",
 }
 OPEN = {"/api/v1/health", "/api/v1/auth/session", "/api/v1/auth/login", "/api/v1/auth/logout"}
 OPEN_PREFIXES = ("/api/v1/auth/setup", "/api/v1/auth/invitation", "/api/v1/auth/mfa")

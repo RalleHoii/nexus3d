@@ -58,6 +58,8 @@ class AppContext:
     diagnosis: DiagnosisService
     vault: Vault
     """Seals and opens secrets at rest (ADR 0022)."""
+    webauthn_rp_id: str | None = None
+    """``NEXUS3D_WEBAUTHN_RP_ID``; default: the host the console is served from."""
     writes: asyncio.Lock = field(default_factory=asyncio.Lock)
     """Settings changes wait here, not in a worker thread holding a connection."""
 

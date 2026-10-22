@@ -1,9 +1,9 @@
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -12,13 +12,21 @@ from nexus3d.api.problems import PROBLEM_RESPONSES
 from nexus3d.api.security import (
     SESSION_COOKIE,
     check_origin,
+    relying_party,
     require_pending,
     second_factor_required,
 )
 from nexus3d.audit.log import record
-from nexus3d.auth import service
+from nexus3d.auth import mfa, passkeys, service
 from nexus3d.auth.mfa import has_second_factor
-from nexus3d.auth.models import GroupRow, InvitationRow, MembershipRow, SessionRow, UserRow
+from nexus3d.auth.models import (
+    GroupRow,
+    InvitationRow,
+    MembershipRow,
+    PasskeyRow,
+    SessionRow,
+    UserRow,
+)
 from nexus3d.domain import AuditAction, AuditOutcome, Role
 
 router = APIRouter(prefix="/auth", tags=["auth"], responses=PROBLEM_RESPONSES)
@@ -280,6 +288,151 @@ def logout(
     session.commit()
     response.delete_cookie(SESSION_COOKIE, path="/")
     return SessionView(authenticated=False, setup_required=False)
+
+
+# --- second factor (ADR 0021) ---
+
+Pending = Annotated[tuple[UserRow, SessionRow], Depends(require_pending)]
+
+
+class SecondFactorRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    code: str | None = Field(default=None, min_length=6, max_length=10)
+    """From the authenticator app."""
+    recovery_code: str | None = Field(default=None, min_length=8, max_length=32)
+    """One of the recovery codes; each works once."""
+
+
+class PasskeyAnswer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    credential: dict[str, Any]
+    """What ``navigator.credentials.get`` returned, as JSON."""
+
+
+def _waiting(signed_in: tuple[UserRow, SessionRow]) -> tuple[UserRow, SessionRow]:
+    user, row = signed_in
+    if not row.pending_mfa:
+        raise HTTPException(409, "This sign-in is complete already")
+    return user, row
+
+
+def _second_factor_done(
+    request: Request,
+    response: Response,
+    session: Session,
+    context: AppContext,
+    user: UserRow,
+    row: SessionRow,
+    how: str,
+) -> SessionView:
+    now = context.clock.now()
+    context.throttle.succeeded(f"mfa|{user.id}")
+    new = service.complete_session(session, row, user, now)
+    record(
+        session,
+        at=now,
+        actor=user.username,
+        action=AuditAction.SECOND_FACTOR,
+        outcome=AuditOutcome.SUCCESS,
+        detail=f"signed in with {how} from {_client(request)}",
+    )
+    session.commit()
+    _set_cookie(request, response, new, context)
+    full = session.get(SessionRow, service.digest(new.token))
+    if full is None:  # just written
+        raise HTTPException(500, "Session not stored")
+    return _signed_in(context, session, user, full)
+
+
+def _second_factor_failed(
+    request: Request, session: Session, context: AppContext, user: UserRow, how: str
+) -> None:
+    record(
+        session,
+        at=context.clock.now(),
+        actor=user.username,
+        action=AuditAction.SECOND_FACTOR,
+        outcome=AuditOutcome.DENIED,
+        detail=f"{how} refused from {_client(request)}",
+    )
+    session.commit()
+
+
+@router.post("/mfa", operation_id="completeSecondFactor")
+def complete_second_factor(
+    body: SecondFactorRequest,
+    request: Request,
+    response: Response,
+    session: SessionDep,
+    context: ContextDep,
+    signed_in: Pending,
+) -> SessionView:
+    """Finish a sign-in with a code from the app or a recovery code."""
+    user, row = _waiting(signed_in)
+    if (body.code is None) == (body.recovery_code is None):
+        raise HTTPException(422, "Send either a code or a recovery code")
+    _throttled(context, (f"mfa|{user.id}", None))
+    now = context.clock.now()
+    if body.code is not None:
+        how = "a code from the app"
+        ok = mfa.check_totp(context.vault, user, body.code, now)
+    else:
+        how = "a recovery code"
+        ok = mfa.use_recovery_code(session, user, body.recovery_code or "", now)
+    if not ok:
+        _second_factor_failed(request, session, context, user, how)
+        raise HTTPException(401, "That code does not match")
+    return _second_factor_done(request, response, session, context, user, row, how)
+
+
+def _user_passkeys(session: Session, user: UserRow) -> list[PasskeyRow]:
+    return list(session.scalars(select(PasskeyRow).where(PasskeyRow.user_id == user.id)))
+
+
+@router.post("/mfa/passkey/options", operation_id="passkeySignInOptions")
+def passkey_sign_in_options(
+    request: Request, session: SessionDep, context: ContextDep, signed_in: Pending
+) -> dict[str, Any]:
+    """Options for ``navigator.credentials.get``; the challenge stays with this session."""
+    user, row = _waiting(signed_in)
+    found = _user_passkeys(session, user)
+    if not found:
+        raise HTTPException(409, "This account has no passkey")
+    raw, row.challenge = passkeys.challenge_for(passkeys.AUTHENTICATE)
+    options = passkeys.authentication_options(relying_party(request, context), found, raw)
+    session.commit()
+    return options
+
+
+@router.post("/mfa/passkey", operation_id="completeSecondFactorWithPasskey")
+def complete_with_passkey(
+    body: PasskeyAnswer,
+    request: Request,
+    response: Response,
+    session: SessionDep,
+    context: ContextDep,
+    signed_in: Pending,
+) -> SessionView:
+    user, row = _waiting(signed_in)
+    _throttled(context, (f"mfa|{user.id}", None))
+    challenge = passkeys.stored_challenge(row.challenge, passkeys.AUTHENTICATE)
+    row.challenge = None  # each challenge is answered once
+    passkey = passkeys.find_passkey(_user_passkeys(session, user), body.credential)
+    if challenge is None or passkey is None:
+        _second_factor_failed(request, session, context, user, "a passkey")
+        raise HTTPException(401, "This passkey is not known or the sign-in timed out")
+    try:
+        count = passkeys.verify_authentication(
+            relying_party(request, context), body.credential, passkey, challenge
+        )
+    except passkeys.PasskeyError:
+        _second_factor_failed(request, session, context, user, "a passkey")
+        raise HTTPException(401, "The passkey could not be verified") from None
+    passkey.sign_count = count
+    passkey.last_used_at = context.clock.now()
+    return _second_factor_done(
+        request, response, session, context, user, row, f"the passkey {passkey.name}"
+    )
 
 
 # --- invitations (ADR 0020) ---

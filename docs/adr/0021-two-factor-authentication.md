@@ -24,14 +24,22 @@ passkeys; both must work without an external service.
   factor here, not a replacement for the password.
 - **Sign-in in two steps.** After a correct password, an account with a second factor
   gets a pending session that can do nothing but finish the sign-in (5 minutes);
-  `POST /auth/mfa` with a code, a recovery code or a passkey turns it into a full
-  session. Attempts are throttled like passwords (5 per account in 5 minutes) and
-  audited without the code.
+  `POST /auth/mfa` with a code or a recovery code, or `POST /auth/mfa/passkey` with a
+  passkey's answer, replaces it by a full session with a new token and CSRF token.
+  Attempts are throttled like passwords (5 per account in 5 minutes, also across new
+  sign-ins) and audited without the code.
+- **Passkey ceremonies:** each challenge is random (256 bits), kept with the session
+  that asked for it, bound to its purpose (registering or signing in) and spent by
+  the first answer, right or wrong. The browser's answer is verified for challenge,
+  origin, relying party, signature and signature counter (a counter that does not
+  grow reveals a cloned passkey and is refused).
 - **Enforcement for admins** (a setting, also `NEXUS3D_REQUIRE_2FA_ADMINS`): an admin
   without a second factor can sign in, but every route except setting one up, the
   session and signing out answers 403 until it is done.
-- Turning a factor off needs the password and, for TOTP, a current code. Admins can
-  reset another account's second factors (audited), e.g. after a lost phone.
+- Turning a factor off needs the password and, for TOTP, a current code. Where the
+  second factor is required, the last one cannot be removed. Admins can reset
+  another account's second factors, e.g. after a lost phone; the account's sessions
+  end and the reset is audited.
 
 ## Consequences
 

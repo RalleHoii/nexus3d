@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from nexus3d.api.context import AppContext, ContextDep, SessionDep
+from nexus3d.auth import passkeys
 from nexus3d.auth.mfa import has_second_factor
 from nexus3d.auth.models import GroupRow, MembershipRow, SessionRow, UserRow
 from nexus3d.auth.service import resolve_session, tokens_match
@@ -94,13 +95,16 @@ def scope_of(session: Session, user: UserRow) -> frozenset[str] | None:
     return expand_zones(named, parents)
 
 
-def second_factor_required(context: AppContext, session: Session, user: UserRow) -> bool:
-    """An admin without a second factor where the installation requires one."""
+def second_factor_enforced(context: AppContext, session: Session, user: UserRow) -> bool:
+    """The installation requires a second factor of this account (administrators)."""
     if user.role is not Role.ADMIN:
         return False
-    if not (context.pinned.require_2fa or store.load(session).require_2fa_admins):
-        return False
-    return not has_second_factor(session, user)
+    return context.pinned.require_2fa or store.load(session).require_2fa_admins
+
+
+def second_factor_required(context: AppContext, session: Session, user: UserRow) -> bool:
+    """An admin without a second factor where the installation requires one."""
+    return second_factor_enforced(context, session, user) and not has_second_factor(session, user)
 
 
 def _resolve(
@@ -182,3 +186,15 @@ UserDep = Annotated[CurrentUser, Depends(require_user)]
 AccountDep = Annotated[CurrentUser, Depends(require_account)]
 OperatorDep = Annotated[CurrentUser, Depends(require_operator)]
 AdminDep = Annotated[CurrentUser, Depends(require_admin)]
+
+
+def relying_party(request: Request, context: AppContext) -> passkeys.RelyingParty:
+    """Passkeys belong to the host the console is served from (or the configured one)."""
+    host = request.headers.get("host", "")
+    forwarded = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    scheme = (
+        "https" if request.url.scheme == "https" or forwarded == "https" else request.url.scheme
+    )
+    origin = request.headers.get("origin") or f"{scheme}://{host}"
+    rp_id = context.webauthn_rp_id or urlsplit(origin).hostname or ""
+    return passkeys.RelyingParty(rp_id=rp_id, origin=origin)

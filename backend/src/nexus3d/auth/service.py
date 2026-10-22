@@ -204,12 +204,18 @@ def start_session(
     return NewSession(token=token, csrf_token=csrf, expires_at=expires)
 
 
-def complete_session(session: Session, row: SessionRow, user: UserRow, now: datetime) -> None:
-    """The second factor is done: the pending session becomes a full one."""
-    row.pending_mfa = False
-    row.challenge = None
-    row.expires_at = now + SESSION_LIFETIME
-    user.last_login_at = now
+def complete_session(
+    session: Session,
+    row: SessionRow,
+    user: UserRow,
+    now: datetime,
+) -> NewSession:
+    """The second factor is done: the pending session is replaced by a full one with a
+    new token and CSRF token, so nothing learnt before the second factor carries over."""
+    client, user_agent = row.client, row.user_agent
+    session.delete(row)
+    session.flush()
+    return start_session(session, user, now, client=client, user_agent=user_agent)
 
 
 def end_sessions(session: Session, user_id: object, *, keep: object | None = None) -> int:

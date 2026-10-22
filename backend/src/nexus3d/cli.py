@@ -1,4 +1,5 @@
-"""Command line: ``nexus3d`` (serve), ``nexus3d export`` and ``nexus3d import``.
+"""Command line: ``nexus3d`` (serve), ``nexus3d export``, ``nexus3d import`` and
+``nexus3d reset-2fa``.
 
 Export and import work on the database directly, with the same validation as the
 console (ADR 0016). A running server picks up an import at its next start or the
@@ -6,6 +7,9 @@ next settings change in the console. In a container, use stdin and stdout:
 
     docker compose exec nexus3d nexus3d export > nexus3d-config.yaml
     docker compose exec -T nexus3d nexus3d import - < nexus3d-config.yaml
+
+``reset-2fa`` is the way back in for an administrator who lost every second factor
+(ADR 0021): whoever can run commands on the host may do it.
 """
 
 import argparse
@@ -16,6 +20,8 @@ from pathlib import Path
 from sqlalchemy.engine import make_url
 
 from nexus3d.audit.log import record
+from nexus3d.auth import service
+from nexus3d.auth.mfa import reset_second_factors
 from nexus3d.db import (
     SessionFactory,
     create_db_engine,
@@ -161,6 +167,30 @@ def import_(settings: Settings, path: Path, *, replace: bool, dry_run: bool) -> 
     return 0
 
 
+def reset_2fa(settings: Settings, username: str) -> int:
+    """Remove a user's TOTP, recovery codes and passkeys and end its sessions."""
+    if not _database_exists(settings):
+        return _fail("no database yet")
+    factory = _factory(settings)
+    with transaction(factory) as session:
+        user = service.find_user(session, username)
+        if user is None:
+            return _fail(f"no user named {username!r}")
+        reset_second_factors(session, user)
+        ended = service.end_sessions(session, user.id)
+        record(
+            session,
+            at=SystemClock().now(),
+            actor=ACTOR,
+            action=AuditAction.SECOND_FACTOR,
+            outcome=AuditOutcome.SUCCESS,
+            detail=f"second factors of {user.username} reset, {ended} sessions ended",
+        )
+        name = user.username
+    print(f"second factors of {name} removed; sign in with the password and set them up again")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None, *, serve: object = None) -> int:
     parser = argparse.ArgumentParser(prog="nexus3d", description="Nexus3d operations console")
     commands = parser.add_subparsers(dest="command")
@@ -171,12 +201,18 @@ def main(argv: Sequence[str] | None = None, *, serve: object = None) -> int:
     im.add_argument("file", type=Path, help="the file, or - for stdin")
     im.add_argument("--replace", action="store_true", help="remove sources not in the file")
     im.add_argument("--dry-run", action="store_true", help="show the changes only")
+    reset = commands.add_parser(
+        "reset-2fa", help="remove a user's second factors (lost phone and recovery codes)"
+    )
+    reset.add_argument("username")
     args = parser.parse_args(argv)
     settings = get_settings()
     if args.command == "export":
         return export(settings, args.output)
     if args.command == "import":
         return import_(settings, args.file, replace=args.replace, dry_run=args.dry_run)
+    if args.command == "reset-2fa":
+        return reset_2fa(settings, args.username)
     if callable(serve):
         serve()
     return 0

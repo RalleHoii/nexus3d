@@ -19,6 +19,7 @@ from nexus3d import __version__
 from nexus3d.api import v1
 from nexus3d.api.context import AppContext, LiveState
 from nexus3d.api.problems import install_problem_handlers
+from nexus3d.auth.mfa import reseal_totp
 from nexus3d.auth.service import SETUP_WINDOW_SECONDS, LoginThrottle, SetupToken, has_users
 from nexus3d.db import create_db_engine, create_session_factory, run_migrations, transaction
 from nexus3d.diagnosis.service import DiagnosisService
@@ -38,7 +39,7 @@ log = logging.getLogger("nexus3d")
 
 def reseal_secrets(session: Session, vault: Vault, now: datetime) -> int:
     """Every secret at rest sealed with the current key (ADR 0022)."""
-    return store.reseal(session, vault, now)
+    return store.reseal(session, vault, now) + reseal_totp(session, vault)
 
 
 def create_app(
@@ -106,6 +107,7 @@ def create_app(
             allowed_origins=frozenset(o.rstrip("/") for o in settings.allowed_origins),
             diagnosis=diagnosis,
             vault=vault,
+            webauthn_rp_id=settings.webauthn_rp_id,
         )
         app.state.wiring = wiring
         await runtime.refresh()
