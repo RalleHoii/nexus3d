@@ -1,0 +1,315 @@
+"""Notification channels (ADR 0023): what a channel may point at, what a message says,
+and how it is sent. Messages carry status and names only; names come from the
+infrastructure and are untrusted, so every channel gets plain text with markup and
+mentions neutralised."""
+
+import asyncio
+import re
+import smtplib
+import socket
+import ssl
+import unicodedata
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass
+from datetime import datetime
+from email.message import EmailMessage
+from email.utils import formatdate, make_msgid
+from typing import Any, Literal
+from urllib.parse import urlsplit
+
+import httpx2 as httpx
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from nexus3d.alerts.models import ChannelKind, MessageKind
+
+HOST = re.compile(
+    r"^(?=.{1,253}$)[A-Za-z0-9]([A-Za-z0-9-]{0,62}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,62}[A-Za-z0-9])?)*$"
+)
+ADDRESS = re.compile(r"^[^@\s<>\"',;:()\[\]\\]{1,64}@[A-Za-z0-9.-]{1,253}$")
+CHAT_ID = re.compile(r"^(-?\d{1,20}|@[A-Za-z][A-Za-z0-9_]{4,31})$")
+BOT_TOKEN = re.compile(r"^\d{5,15}:[A-Za-z0-9_-]{30,64}$")
+DISCORD_HOSTS = frozenset(
+    {"discord.com", "discordapp.com", "ptb.discord.com", "canary.discord.com"}
+)
+SLACK_HOST = "hooks.slack.com"
+TELEGRAM_API = "https://api.telegram.org"
+TIMEOUT_SECONDS = 10.0
+
+
+class EmailSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    host: str = Field(min_length=1, max_length=253)
+    port: int = Field(default=587, ge=1, le=65535)
+    tls: Literal["starttls", "tls", "none"] = "starttls"
+    sender: str = Field(max_length=320)
+    recipients: list[str] = Field(min_length=1, max_length=10)
+    username: str | None = Field(default=None, min_length=1, max_length=256)
+
+    @field_validator("host")
+    @classmethod
+    def _host(cls, host: str) -> str:
+        if not HOST.fullmatch(host) and not _ip(host):
+            raise ValueError("must be a host name or an IP address, without scheme or port")
+        return host
+
+    @field_validator("sender")
+    @classmethod
+    def _sender(cls, value: str) -> str:
+        return _address(value)
+
+    @field_validator("recipients")
+    @classmethod
+    def _recipients(cls, values: list[str]) -> list[str]:
+        return list(dict.fromkeys(_address(v) for v in values))
+
+
+class TelegramSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    chat_id: str = Field(max_length=40)
+
+    @field_validator("chat_id")
+    @classmethod
+    def _chat(cls, value: str) -> str:
+        if not CHAT_ID.fullmatch(value):
+            raise ValueError("must be a numeric chat id or a @channel name")
+        return value
+
+
+def _ip(text: str) -> bool:
+    try:
+        socket.inet_pton(socket.AF_INET6 if ":" in text else socket.AF_INET, text)
+    except OSError:
+        return False
+    return True
+
+
+def _address(value: str) -> str:
+    value = value.strip()
+    if not ADDRESS.fullmatch(value):
+        raise ValueError(f"not an e-mail address: {clean(value, 60)!r}")
+    return value
+
+
+def check_settings(kind: ChannelKind, settings: Mapping[str, Any]) -> dict[str, Any]:
+    """The settings of a channel, validated (ValueError otherwise)."""
+    if kind is ChannelKind.EMAIL:
+        return EmailSettings.model_validate(settings).model_dump()
+    if kind is ChannelKind.TELEGRAM:
+        return TelegramSettings.model_validate(settings).model_dump()
+    if settings:
+        raise ValueError(f"a {kind.value} channel has no settings besides its webhook URL")
+    return {}
+
+
+def check_secret(
+    kind: ChannelKind,
+    secret: str,
+    settings: Mapping[str, Any],
+    webhook_hosts: Collection[str] = (),
+) -> str:
+    """The secret of a channel, validated: the webhook URL, the bot token or the SMTP
+    password (ValueError otherwise, without repeating the secret)."""
+    secret = secret.strip()
+    if kind is ChannelKind.EMAIL:
+        if not settings.get("username"):
+            raise ValueError("a password needs a user name")
+        if settings.get("tls") == "none":
+            raise ValueError("without TLS no password is sent: choose starttls or tls")
+        if not 1 <= len(secret) <= 256:
+            raise ValueError("the password must have 1 to 256 characters")
+        return secret
+    if kind is ChannelKind.TELEGRAM:
+        if not BOT_TOKEN.fullmatch(secret):
+            raise ValueError("not a Telegram bot token (digits, a colon, then the key)")
+        return secret
+    parts = urlsplit(secret)
+    host = (parts.hostname or "").lower()
+    netloc = parts.netloc.lower()
+    if parts.username or parts.password or "@" in parts.netloc:
+        raise ValueError("the URL must not contain credentials")
+    if parts.fragment or len(secret) > 500:
+        raise ValueError("not a webhook URL")
+    own = netloc in webhook_hosts or host in webhook_hosts
+    if kind is ChannelKind.DISCORD:
+        if parts.scheme != "https" or host not in DISCORD_HOSTS or parts.port:
+            raise ValueError("a Discord webhook URL starts with https://discord.com/api/webhooks/")
+        if not parts.path.startswith("/api/webhooks/"):
+            raise ValueError("a Discord webhook URL starts with https://discord.com/api/webhooks/")
+        return secret
+    # Slack, or a Slack-compatible server the operator allowed (Mattermost, Rocket.Chat)
+    if own:
+        if parts.scheme not in ("http", "https"):
+            raise ValueError("the webhook URL must start with http:// or https://")
+        return secret
+    if parts.scheme != "https" or host != SLACK_HOST or parts.port:
+        raise ValueError(
+            "a Slack webhook URL starts with https://hooks.slack.com/services/ "
+            "(other hosts: NEXUS3D_ALERT_WEBHOOK_HOSTS)"
+        )
+    if not parts.path.startswith("/services/") or parts.query:
+        raise ValueError("a Slack webhook URL starts with https://hooks.slack.com/services/")
+    return secret
+
+
+# --- messages ---
+
+_LABEL = {
+    MessageKind.FIRING: "ALERT",
+    MessageKind.WORSE: "WORSE",
+    MessageKind.REPEAT: "STILL FIRING",
+    MessageKind.RESOLVED: "RESOLVED",
+    MessageKind.TEST: "TEST",
+}
+
+
+def clean(text: str, limit: int = 200) -> str:
+    """Untrusted text as one plain line: no control or format characters (line breaks,
+    bidi overrides, zero-width), collapsed spaces, bounded length."""
+    kept = "".join(" " if unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp") else c for c in text)
+    line = " ".join(kept.split())
+    return line if len(line) <= limit else line[: limit - 1] + "…"
+
+
+@dataclass(frozen=True, slots=True)
+class Message:
+    subject: str
+    lines: tuple[str, ...]
+
+    @property
+    def text(self) -> str:
+        return "\n".join((self.subject, *self.lines))
+
+
+def compose(
+    kind: MessageKind,
+    *,
+    rule: str,
+    title: str,
+    status: str,
+    zones: list[str] | None,
+    since: datetime | None,
+    simulated: bool,
+) -> Message:
+    subject = f"[Nexus3d] {_LABEL[kind]}: {clean(title, 150)}"
+    lines = [f"Rule: {clean(rule, 64)}"]
+    if kind is not MessageKind.TEST:
+        lines.append(f"Status: {'resolved' if kind is MessageKind.RESOLVED else clean(status, 20)}")
+    if zones:
+        lines.append(f"Zones: {clean(', '.join(zones), 200)}")
+    if since is not None:
+        lines.append(f"Since: {since.strftime('%Y-%m-%d %H:%M UTC')}")
+    if simulated:
+        lines.append("[simulated] A fault simulation of the demo, not a real outage.")
+    return Message(subject=subject, lines=tuple(lines))
+
+
+_DISCORD_MARKUP = re.compile(r"([\\*_~`|>#\-\[\]()<:])")
+
+
+def discord_text(message: Message) -> str:
+    """Markdown and mention syntax escaped (mentions are also never resolved)."""
+    escaped = _DISCORD_MARKUP.sub(r"\\\1", message.text).replace("@", "@​")
+    return escaped[:1900]
+
+
+def slack_text(message: Message) -> str:
+    """Slack's control characters escaped (no <!channel>, no links); sent as plain text."""
+    text = message.text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return text[:3000]
+
+
+# --- sending ---
+
+
+class DeliveryError(Exception):
+    """Sending failed; ``code`` says how (never the receiver's answer or the secret)."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+async def send(
+    kind: ChannelKind,
+    settings: Mapping[str, Any],
+    secret: str | None,
+    message: Message,
+    http: httpx.AsyncClient,
+) -> None:
+    if kind is ChannelKind.EMAIL:
+        await asyncio.to_thread(_send_mail, EmailSettings.model_validate(settings), secret, message)
+        return
+    if not secret:
+        raise DeliveryError("no_secret")
+    if kind is ChannelKind.DISCORD:
+        body: dict[str, Any] = {
+            "content": discord_text(message),
+            "username": "Nexus3d",
+            "allowed_mentions": {"parse": []},
+            "flags": 4,  # no link previews
+        }
+        await _post(http, secret, body)
+    elif kind is ChannelKind.SLACK:
+        body = {
+            "text": slack_text(message),
+            "mrkdwn": False,
+            "unfurl_links": False,
+            "unfurl_media": False,
+        }
+        await _post(http, secret, body)
+    elif kind is ChannelKind.TELEGRAM:
+        body = {
+            "chat_id": settings.get("chat_id"),
+            "text": message.text[:4000],
+            "link_preview_options": {"is_disabled": True},
+        }
+        await _post(http, f"{TELEGRAM_API}/bot{secret}/sendMessage", body)
+
+
+async def _post(http: httpx.AsyncClient, url: str, body: dict[str, Any]) -> None:
+    try:
+        response = await http.post(url, json=body, timeout=TIMEOUT_SECONDS)
+    except httpx.TimeoutException:
+        raise DeliveryError("timeout") from None
+    except httpx.HTTPError:
+        raise DeliveryError("connect") from None  # the URL holds the secret: not logged
+    if not 200 <= response.status_code < 300:
+        raise DeliveryError(f"http_{response.status_code}")
+
+
+def _send_mail(settings: EmailSettings, password: str | None, message: Message) -> None:
+    mail = EmailMessage()
+    mail["Subject"] = clean(message.subject, 200)
+    mail["From"] = settings.sender
+    mail["To"] = ", ".join(settings.recipients)
+    mail["Date"] = formatdate(localtime=False)
+    mail["Message-ID"] = make_msgid(domain="nexus3d.invalid")
+    mail.set_content("\n".join(message.lines) + "\n")
+    context = ssl.create_default_context()
+    try:
+        if settings.tls == "tls":
+            client: smtplib.SMTP = smtplib.SMTP_SSL(
+                settings.host, settings.port, timeout=TIMEOUT_SECONDS, context=context
+            )
+        else:
+            client = smtplib.SMTP(settings.host, settings.port, timeout=TIMEOUT_SECONDS)
+        with client:
+            if settings.tls == "starttls":
+                client.starttls(context=context)
+            if settings.username and password:
+                client.login(settings.username, password)
+            client.send_message(mail)
+    except smtplib.SMTPAuthenticationError:
+        raise DeliveryError("smtp_auth") from None
+    except smtplib.SMTPRecipientsRefused:
+        raise DeliveryError("smtp_rejected") from None
+    except smtplib.SMTPNotSupportedError:
+        raise DeliveryError("smtp_no_starttls") from None
+    except smtplib.SMTPException:
+        raise DeliveryError("smtp") from None
+    except ssl.SSLError:
+        raise DeliveryError("tls") from None
+    except TimeoutError:
+        raise DeliveryError("timeout") from None
+    except OSError:
+        raise DeliveryError("connect") from None

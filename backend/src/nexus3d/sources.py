@@ -260,6 +260,8 @@ class Runtime:
         self.resolved_incident_retention = resolved_incident_retention
         self.declared: list[DeclaredRelation] = []
         """Relations declared by hand; applied after every sync."""
+        self.listeners: list[Callable[[], None]] = []
+        """Told after every refresh (e.g. the alerts, to evaluate at once)."""
         self._lock = asyncio.Lock()
 
     async def refresh(
@@ -287,6 +289,8 @@ class Runtime:
                 return False
             if views:
                 self.broadcaster.publish(views)
+            for listener in self.listeners:
+                listener()
             return ok
 
     def _evaluate(self, note: Note | None) -> list[uuid.UUID]:

@@ -120,6 +120,15 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "Alerts work on stored data and reach nothing but their channels"
+type = "forbidden"
+source_modules = ["nexus3d.alerts"]
+forbidden_modules = [
+    "nexus3d.api", "nexus3d.connectors", "nexus3d.diagnosis", "nexus3d.llm", "nexus3d.sources",
+    "nexus3d.tools",
+]
+
+[[tool.importlinter.contracts]]
 name = "Audit, auth and console settings stay independent of infrastructure"
 type = "forbidden"
 source_modules = ["nexus3d.audit", "nexus3d.auth", "nexus3d.preferences"]

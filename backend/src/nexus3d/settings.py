@@ -59,6 +59,12 @@ class Settings(BaseSettings):
     the console."""
     webauthn_rp_id: str | None = None
     """Host name passkeys are bound to; default: the host the console is served from."""
+    alert_webhook_hosts: list[str] = []
+    """Hosts (``name`` or ``name:port``) of Slack-compatible servers on the operator's
+    own network (Mattermost, Rocket.Chat) that alert channels may send to, also over
+    plain HTTP (ADR 0023). Discord, Slack and Telegram need nothing here."""
+    alert_interval_seconds: float = Field(default=15, ge=0.2, le=300)
+    """How often alerts are evaluated besides after every sync."""
     cookie_secure: bool = False
     """Mark the session cookie Secure. Enable when served over HTTPS (recommended)."""
     setup_token: str | None = Field(default=None, min_length=16)

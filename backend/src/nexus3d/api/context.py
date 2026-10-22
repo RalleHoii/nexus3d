@@ -6,6 +6,7 @@ from typing import Annotated
 from fastapi import Depends, Request
 from sqlalchemy.orm import Session
 
+from nexus3d.alerts.service import AlertService
 from nexus3d.auth.service import LoginThrottle, SetupToken
 from nexus3d.config import SourceConfig
 from nexus3d.db import SessionFactory
@@ -59,6 +60,7 @@ class AppContext:
     vault: Vault
     """Seals and opens secrets at rest (ADR 0022)."""
     webauthn_rp_id: str | None = None
+    alerts: AlertService | None = None
     """``NEXUS3D_WEBAUTHN_RP_ID``; default: the host the console is served from."""
     writes: asyncio.Lock = field(default_factory=asyncio.Lock)
     """Settings changes wait here, not in a worker thread holding a connection."""

@@ -16,6 +16,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from nexus3d import __version__
+from nexus3d.alerts.service import AlertService, reseal_channels
 from nexus3d.api import v1
 from nexus3d.api.context import AppContext, LiveState
 from nexus3d.api.problems import install_problem_handlers
@@ -39,7 +40,11 @@ log = logging.getLogger("nexus3d")
 
 def reseal_secrets(session: Session, vault: Vault, now: datetime) -> int:
     """Every secret at rest sealed with the current key (ADR 0022)."""
-    return store.reseal(session, vault, now) + reseal_totp(session, vault)
+    return (
+        store.reseal(session, vault, now)
+        + reseal_totp(session, vault)
+        + reseal_channels(session, vault)
+    )
 
 
 def create_app(
@@ -80,6 +85,14 @@ def create_app(
         with transaction(factory) as session:
             if resealed := reseal_secrets(session, vault, clock.now()):
                 log.info("sealed %d secret(s) with the current key", resealed)
+        alerts = AlertService(
+            factory,
+            clock,
+            vault,
+            parents=lambda session: {z.name: z.parent for z in store.load(session).zones},
+            webhook_hosts=settings.alert_webhook_hosts,
+        )
+        runtime.listeners.append(alerts.kick)
         live = LiveState()
         wiring = Wiring(
             settings, clock, factory, runtime, diagnosis, live, vault, assistant=assistant
@@ -108,14 +121,19 @@ def create_app(
             diagnosis=diagnosis,
             vault=vault,
             webauthn_rp_id=settings.webauthn_rp_id,
+            alerts=alerts,
         )
         app.state.wiring = wiring
         await runtime.refresh()
         task = asyncio.create_task(runtime.run_forever(settings.sync_interval_seconds))
+        alerting = asyncio.create_task(alerts.run_forever(settings.alert_interval_seconds))
         try:
             yield
         finally:
             task.cancel()
+            alerting.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await alerting
             await diagnosis.shutdown()
             with contextlib.suppress(asyncio.CancelledError):
                 await task

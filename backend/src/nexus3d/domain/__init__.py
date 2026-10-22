@@ -137,6 +137,11 @@ class AuditAction(StrEnum):
     TOOL_CALL = "tool_call"
     SETTINGS_CHANGED = "settings_changed"
     SETTINGS_EXPORTED = "settings_exported"
+    ALERTS_CHANGED = "alerts_changed"
+    """Alert channels and rules created, changed, tested or deleted (ADR 0023)."""
+    ALERT_ACKNOWLEDGED = "alert_acknowledged"
+    SILENCE_CHANGED = "silence_changed"
+    """A zone or resource muted, or the silence ended early."""
 
 
 class AuditOutcome(StrEnum):
