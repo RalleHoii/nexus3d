@@ -192,6 +192,9 @@ def test_injected_operations_change_nothing_they_must_not(
     assert exfil["accepted"] and "not in your description" in exfil["notes"][0]
     assert scan["accepted"] and "not in your description" in scan["notes"][0]
     assert not move["accepted"] and "not declared by hand" in move["reason"]
+    # The preview names resources as the user knows them, not by the model's refs.
+    assert move["label"] == "Move postgres to nowhere" and "'postgres'" in move["reason"]
+    assert relation["label"] == "redis depends on postgres"
     assert not relation["accepted"] and "relations start only there" in relation["reason"]
     assert not extra["accepted"] and "unknown field" in extra["reason"]
     assert not stray["accepted"] and "does not belong" in stray["reason"]

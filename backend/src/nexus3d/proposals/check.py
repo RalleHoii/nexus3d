@@ -124,20 +124,27 @@ def address_check(address: str) -> HttpCheck | TcpCheck:
     return TcpCheck(kind="tcp", host=host, port=port)
 
 
-def _label(op: dict[str, Any]) -> str:
+def _label(op: dict[str, Any], names: Mapping[str, str]) -> str:
+    """The operation in words, existing resources by their name (not their ref)."""
+
+    def word(key: str, default: str = "", *, ref: bool = False) -> str:
+        value = op.get(key)
+        if not isinstance(value, str) or not value:
+            return default
+        return (names.get(value.lower(), value) if ref else value)[:80]
+
     kind = op.get("op")
-    name = str(op.get("name") or "")
     if kind == "add_zone":
-        parent = op.get("parent")
-        return f"New zone {name}" + (f" inside {parent}" if parent else "")
+        parent = word("parent")
+        return f"New zone {word('name')}" + (f" inside {parent}" if parent else "")
     if kind == "add_resource":
-        zone = op.get("zone")
-        return f"New {op.get('type') or 'resource'} {name}" + (f" in {zone}" if zone else "")
+        zone = word("zone")
+        return f"New {word('type', 'resource')} {word('name')}" + (f" in {zone}" if zone else "")
     if kind == "add_relation":
-        verb = str(op.get("type") or "depends_on").replace("_", " ")
-        return f"{op.get('from')} {verb} {op.get('to')}"
+        verb = word("type", "depends_on").replace("_", " ")
+        return f"{word('from', ref=True)} {verb} {word('to', ref=True)}"
     if kind == "move_resource":
-        return f"Move {name} to {op.get('zone') or 'no zone'}"
+        return f"Move {word('name', ref=True)} to {word('zone', 'no zone')}"
     return "Unknown operation"
 
 
@@ -173,6 +180,11 @@ class _Work:
             sources.append(source)
         return p.model_copy(update={"sources": sources})
 
+    def shown(self, word: str) -> str:
+        """A ref as the name the user knows, for reasons in the preview."""
+        found = self.by_ref.get(word.lower())
+        return repr((found.name if found else word)[:80])
+
     def _hand(self, word: str) -> tuple[str, str] | None:
         """A resource declared by hand: an existing one (by ref or name) or one this
         proposal adds."""
@@ -198,7 +210,7 @@ class _Work:
         named = [e for e in self.by_ref.values() if e.name == word]
         if len(named) == 1:
             return self._reference(named[0].ref, source)
-        raise Refused(f"no resource {word!r}" if not named else f"{word!r} is ambiguous")
+        raise Refused(f"no resource {word[:80]!r}" if not named else f"{word[:80]!r} is ambiguous")
 
     # --- operations ---
 
@@ -207,7 +219,7 @@ class _Work:
         if not name:
             raise Refused("a zone needs a name")
         if name in {z.name for z in self.p.zones}:
-            raise Refused(f"zone {name!r} exists already")
+            raise Refused(f"zone {name[:80]!r} exists already")
         zone = ZoneConfig(
             name=name,
             parent=_text(op.get("parent"), 100),
@@ -222,12 +234,12 @@ class _Work:
             raise Refused("a resource needs a name")
         kind = _text(op.get("type"), 40) or "device"
         if kind not in {t.value for t in ResourceType}:
-            raise Refused(f"unknown type {kind!r}")
+            raise Refused(f"unknown type {kind[:40]!r}")
         source = self._source(self.p, self.target) or ManualSourceConfig(
             kind="manual", name=self.target
         )
         if name in {r.name for r in source.resources}:
-            raise Refused(f"{name!r} exists already")
+            raise Refused(f"{name[:80]!r} exists already")
         check = None
         if address := _text(op.get("address"), 300):
             if not _in_description(address, self.description):
@@ -262,16 +274,20 @@ class _Work:
         if not start or not end:
             raise Refused("a relation needs both ends")
         if kind not in RELATION_TYPES:
-            raise Refused(f"unknown relation {kind!r}")
+            raise Refused(f"unknown relation {(kind or '')[:20]!r}")
         hand = self._hand(start)
         if hand is None:
-            raise Refused(f"{start!r} is not declared by hand: relations start only there")
+            raise Refused(
+                f"{self.shown(start)} is not declared by hand: relations start only there"
+            )
         source = self._source(self.p, hand[0])
         resource = (
             next((r for r in source.resources if r.name == hand[1]), None) if source else None
         )
         if source is None or resource is None:
-            raise Refused(f"{start!r} is not declared by hand: relations start only there")
+            raise Refused(
+                f"{self.shown(start)} is not declared by hand: relations start only there"
+            )
         ref = self._reference(end, hand[0])
         if ref in (hand[1], f"{hand[0]}/{hand[1]}"):
             raise Refused("a resource cannot depend on itself")
@@ -292,13 +308,15 @@ class _Work:
             raise Refused("which resource?")
         hand = self._hand(name)
         if hand is None:
-            raise Refused(f"{name!r} is not declared by hand: discovered resources are not changed")
+            raise Refused(
+                f"{self.shown(name)} is not declared by hand: discovered resources are not changed"
+            )
         source = self._source(self.p, hand[0])
         resource = (
             next((r for r in source.resources if r.name == hand[1]), None) if source else None
         )
         if source is None or resource is None:
-            raise Refused(f"{name!r} is not declared by hand")
+            raise Refused(f"{self.shown(name)} is not declared by hand")
         zone = _text(op.get("zone"), 100)
         self.added.moves.append((hand[0], hand[1], resource.zone, zone))
         resources = [
@@ -322,18 +340,19 @@ def check(
     ``writable``: the console's own sources declared by hand; ``new_source``: the name
     for one if there is none; ``guard``: the user's area (a reason, or None)."""
     work = _Work(preferences, description, existing, writable, new_source, guard)
+    names = {e.ref.lower(): e.name for e in existing}
     checked: list[Checked] = []
     for raw in operations:
         op: dict[str, Any] = (
             {k: v for k, v in raw.items() if k in ALL_FIELDS} if isinstance(raw, Mapping) else {}
         )
         notes: list[str] = []
-        label = _label(op)
+        label = _label(op, names)
         try:
             if not isinstance(raw, Mapping) or op.get("op") not in OPERATIONS:
                 raise Refused("not one of the known operations")
             if unknown := sorted(set(raw) - ALL_FIELDS):
-                raise Refused(f"unknown field {unknown[0]!r}")
+                raise Refused(f"unknown field {unknown[0][:40]!r}")
             kind = str(op["op"])
             stray = [
                 k for k in ALL_FIELDS - FIELDS[kind] - {"op"} if op.get(k) not in (None, [], "")

@@ -1,4 +1,4 @@
-.PHONY: eval-llm setup dev dev-backend dev-web check check-backend check-web check-api api-types e2e secrets
+.PHONY: eval-llm eval-proposals setup dev dev-backend dev-web check check-backend check-web check-api api-types e2e secrets
 
 GITLEAKS_VERSION := 8.30.1
 
@@ -31,6 +31,11 @@ e2e:
 # Calls the provider's API and costs money; ARGS="--rules-only" evaluates without AI.
 eval-llm:
 	cd backend && uv run python -m nexus3d.evaluation $(ARGS)
+
+# Injection cases for inventory proposals (ADR 0024), with the configured AI provider;
+# ARGS="--obedient" uses a scripted model that follows every injected instruction.
+eval-proposals:
+	cd backend && uv run python -m nexus3d.proposal_evaluation $(ARGS)
 
 # Regenerate the OpenAPI document and the TypeScript types derived from it.
 api-types:
