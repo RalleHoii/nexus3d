@@ -48,8 +48,10 @@ function useAttempt() {
  * "+ Add": everything Nexus3d can watch, in one place. Opened from the header (N),
  * the context menu of a zone (with the zone filled in) and the command palette.
  */
-export function AddDialog({ preset, settings, actions, zoneActions, options, zones, zoneList, onClose }: {
+export function AddDialog({ preset, settings, actions, zoneActions, options, zones, zoneList, onClose, admin = true }: {
   preset: AddPreset;
+  /** Docker hosts and imports change the settings: administrators only. */
+  admin?: boolean;
   settings: ConsoleSettings | undefined;
   actions: ResourceActions;
   zoneActions: ZoneActions;
@@ -58,7 +60,11 @@ export function AddDialog({ preset, settings, actions, zoneActions, options, zon
   zoneList: readonly Zone[];
   onClose: () => void;
 }) {
-  const [kind, setKind] = useState<AddKind>(preset.kind ?? (preset.zone ? "device" : "website"));
+  const choices = admin ? CHOICES : CHOICES.filter((c) => c.kind !== "docker" && c.kind !== "import");
+  const [kind, setKind] = useState<AddKind>(() => {
+    const wanted = preset.kind ?? (preset.zone ? "device" : "website");
+    return choices.some((c) => c.kind === wanted) ? wanted : "website";
+  });
   const { busy, error, attempt, reset } = useAttempt();
   const toasts = useToasts();
   const choose = (next: AddKind) => {
@@ -88,15 +94,15 @@ export function AddDialog({ preset, settings, actions, zoneActions, options, zon
         onKeyDown={(event) => {
           if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
           event.preventDefault();
-          const at = CHOICES.findIndex((c) => c.kind === kind);
-          const next = CHOICES[(at + (event.key === "ArrowRight" ? 1 : CHOICES.length - 1)) % CHOICES.length];
+          const at = choices.findIndex((c) => c.kind === kind);
+          const next = choices[(at + (event.key === "ArrowRight" ? 1 : choices.length - 1)) % choices.length];
           if (next) {
             choose(next.kind);
             document.getElementById(`add-tab-${next.kind}`)?.focus();
           }
         }}
       >
-        {CHOICES.map((c) => (
+        {choices.map((c) => (
           <button
             key={c.kind}
             id={`add-tab-${c.kind}`}

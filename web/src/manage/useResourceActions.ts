@@ -13,7 +13,7 @@ import {
   type Source,
 } from "../api/client";
 import { errorText } from "../settings/save";
-import { type Handle, type Managed, managedOf } from "./managed";
+import { type Handle, locked, type Managed, managedOf, READ_ONLY } from "./managed";
 import { type HandRelation, RELATION_LABEL, targetOf } from "./relations";
 import { useToasts } from "./toast";
 
@@ -66,9 +66,11 @@ function siteTarget(source: string, name: string): Target {
 }
 
 export function useResourceActions(
-  { sourceById, settings }: {
+  { sourceById, settings, readOnly = false }: {
     sourceById: ReadonlyMap<string, Source>;
     settings: ConsoleSettings | undefined;
+    /** A viewer: nothing can be changed (ADR 0020). */
+    readOnly?: boolean;
   },
   view: ViewChanges,
 ): ResourceActions {
@@ -87,7 +89,7 @@ export function useResourceActions(
 
   return useMemo<ResourceActions>(() => {
     const sourceOf = (r: Resource) => sourceById.get(r.source_id);
-    const managed = (r: Resource) => managedOf(r, sourceOf(r));
+    const managed = (r: Resource) => (readOnly ? locked(READ_ONLY) : managedOf(r, sourceOf(r)));
     const manualOf = (h: Handle) =>
       settings?.sources
         .find((s): s is ManualSource => s.kind === "manual" && s.name === h.source)
@@ -359,7 +361,7 @@ export function useResourceActions(
         settle();
       },
     };
-  }, [sourceById, settings, toasts, view, settle]);
+  }, [sourceById, settings, readOnly, toasts, view, settle]);
 }
 
 /** Resolve a `Target` once the topology contains it. */

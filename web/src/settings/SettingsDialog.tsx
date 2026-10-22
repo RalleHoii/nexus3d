@@ -12,7 +12,10 @@ import {
   ProxyPanel,
   WebsitesPanel,
 } from "./panels";
-import { SETTINGS_TABS, type SettingsTab } from "./tabs";
+import { useRole } from "../auth/session";
+import { SecurityPanel } from "./SecurityPanel";
+import { type SettingsTab, tabsFor } from "./tabs";
+import { UsersPanel } from "./UsersPanel";
 import { useSettings } from "./useSettings";
 import { ZonesPanel } from "./ZonesPanel";
 
@@ -30,12 +33,15 @@ const PANELS: Record<SettingsTab, ComponentType<PanelProps>> = {
   Demo: DemoPanel,
   Proxy: ProxyPanel,
   Backup: BackupPanel,
+  Users: UsersPanel,
+  Security: SecurityPanel,
 };
-const TABS: Tab[] = SETTINGS_TABS.map((label) => ({ label, Panel: PANELS[label] }));
 const FIRST: Tab = { label: "Websites", Panel: WebsitesPanel };
 
 export function SettingsDialog({ onClose, initialTab }: { onClose: () => void; initialTab?: string }) {
   const { data, refetch } = useSettings();
+  const role = useRole();
+  const TABS: Tab[] = tabsFor(role).map((label) => ({ label, Panel: PANELS[label] }));
   const [tab, setTab] = useState(() => Math.max(0, TABS.findIndex((t) => t.label === initialTab)));
   // A new generation starts the panel over from the stored state (after a 409).
   const [generation, setGeneration] = useState(0);
@@ -48,12 +54,12 @@ export function SettingsDialog({ onClose, initialTab }: { onClose: () => void; i
   };
 
   return (
-    <Dialog label="Settings" onClose={onClose} className="max-w-2xl">
+    <Dialog label="Settings" onClose={onClose} className="max-w-3xl">
       <div className="flex items-center justify-between gap-4 border-b border-line p-4">
         <div role="tablist" aria-label="Settings sections" className="flex rounded-md border border-line p-0.5">
           {TABS.map((t, i) => [
             // Sources first, then what applies to the whole console.
-            t.label === "AI" ? <span key="divider" aria-hidden className="mx-1 my-1 w-px bg-line" /> : null,
+            t.label === "AI" || t.label === "Users" ? <span key={`divider-${t.label}`} aria-hidden className="mx-1 my-1 w-px bg-line" /> : null,
             <button
               key={t.label}
               type="button"
@@ -62,7 +68,7 @@ export function SettingsDialog({ onClose, initialTab }: { onClose: () => void; i
               onClick={() => {
                 setTab(i);
               }}
-              className="mono-label rounded px-2.5 py-1 text-muted aria-selected:bg-elev aria-selected:text-fg"
+              className="mono-label whitespace-nowrap rounded px-2.5 py-1 text-muted aria-selected:bg-elev aria-selected:text-fg"
             >
               {t.label}
             </button>,

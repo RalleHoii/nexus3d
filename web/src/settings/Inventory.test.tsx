@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -6,6 +6,7 @@ import type { ConsoleSettings, ImportPreview, ManualResource } from "../api/clie
 import { BackupPanel } from "./BackupPanel";
 import { parseCsv } from "./csv";
 import { InventoryPanel } from "./InventoryPanel";
+import { signedIn } from "../test/session";
 
 const base: ConsoleSettings = {
   demo: { enabled: true, pinned: false },
@@ -17,6 +18,7 @@ const base: ConsoleSettings = {
   onboarding_done: true,
   revision: "r1",
   require_2fa_admins: false,
+  require_2fa_pinned: false,
 };
 
 type Call = { url: string; method: string; body: unknown };
@@ -50,7 +52,7 @@ function stub(routes: Record<string, (body: unknown) => unknown> = {}) {
 }
 
 function renderPanel(node: React.ReactNode) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = signedIn();
   render(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
 }
 

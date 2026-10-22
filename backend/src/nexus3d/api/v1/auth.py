@@ -437,8 +437,10 @@ def complete_with_passkey(
 
 # --- invitations (ADR 0020) ---
 
-INVITE_LIMIT = 10
-"""Look-ups and acceptances of invitations per client address and window."""
+INVITE_LIMIT = 30
+"""Look-ups and acceptances of invitations per client address and window. The tokens
+cannot be guessed (256 bits); the limit only keeps scripted look-ups down, and leaves
+room for several people behind one address."""
 
 
 class InvitationInfo(BaseModel):

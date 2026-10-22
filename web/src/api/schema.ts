@@ -2680,6 +2680,11 @@ export interface components {
              * @default false
              */
             require_2fa_admins: boolean;
+            /**
+             * Require 2Fa Pinned
+             * @default false
+             */
+            require_2fa_pinned: boolean;
             /** Revision */
             revision: string;
             /** Shadowed Sources */

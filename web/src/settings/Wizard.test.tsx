@@ -1,9 +1,10 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ConsoleSettings } from "../api/client";
 import { Onboarding } from "./Onboarding";
+import { signedIn } from "../test/session";
 
 const fresh: ConsoleSettings = {
   demo: { enabled: true, pinned: false },
@@ -25,6 +26,7 @@ const fresh: ConsoleSettings = {
   onboarding_done: false,
   revision: "r1",
   require_2fa_admins: false,
+  require_2fa_pinned: false,
 };
 
 type Call = { url: string; method: string; body: unknown };
@@ -61,7 +63,7 @@ function stub(settings: ConsoleSettings) {
 }
 
 function renderOnboarding() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = signedIn();
   render(
     <QueryClientProvider client={client}>
       <Onboarding>

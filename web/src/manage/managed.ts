@@ -9,7 +9,7 @@ export type Managed = { handle: Handle; reason: null } | { handle: null; reason:
 
 const SITE = "site:";
 
-function locked(reason: string): Managed {
+export function locked(reason: string): Managed {
   return { handle: null, reason };
 }
 
@@ -42,6 +42,8 @@ export function managedOf(resource: Resource, source: Source | undefined): Manag
   }
   return locked(`Discovered by ${source.name}.`);
 }
+
+export const READ_ONLY = "Viewers only look: ask an administrator for the operator role to change things.";
 
 /** `<source>/<external id>`: how a hand-made resource refers to any other. */
 export function reference(resource: Resource, source: Source | undefined): string | null {

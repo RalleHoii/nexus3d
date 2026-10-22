@@ -292,6 +292,10 @@ def test_the_operator_can_pin_the_requirement(database_url: str, clock: FixedClo
         body = {"require_2fa_admins": False}
         assert c.put("/api/v1/settings/security", json=body).status_code == 403
         assert c.get("/api/v1/settings").status_code == 403
+        _enable_totp(c, clock)
+        view = c.get("/api/v1/settings").json()
+        assert view["require_2fa_admins"] is True and view["require_2fa_pinned"] is True
+        assert c.put("/api/v1/settings/security", json=body).status_code == 409
 
 
 def test_the_requirement_does_not_apply_to_other_roles(

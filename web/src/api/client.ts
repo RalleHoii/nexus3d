@@ -51,6 +51,22 @@ export type Zone = Schemas["ZoneView"];
 export type ZoneConfig = Schemas["ZoneConfig"];
 export type ZoneChange = Schemas["ZoneChange"];
 export type DeletedZone = Schemas["DeletedZone"];
+export type Role = Schemas["Role"];
+export type Account = Schemas["AccountView"];
+export type SecondFactors = Schemas["SecondFactors"];
+export type TotpSetup = Schemas["TotpSetup"];
+export type RecoveryCodes = Schemas["RecoveryCodes"];
+export type AccountSession = Schemas["SessionInfo"];
+export type User = Schemas["UserView"];
+export type UserUpdate = Schemas["UserUpdate"];
+export type Group = Schemas["GroupView"];
+export type GroupInput = Schemas["GroupInput"];
+export type Invitation = Schemas["InvitationView"];
+export type InvitationCreated = Schemas["InvitationCreated"];
+export type InvitationInput = Schemas["InvitationInput"];
+export type InvitationInfo = Schemas["InvitationInfo"];
+/** WebAuthn options and answers travel as JSON (base64url for binary fields). */
+export type WebAuthnJson = Record<string, unknown>;
 
 export class ApiError extends Error {
   constructor(
@@ -113,6 +129,7 @@ async function request<T>(
       await problemDetail(response),
     );
   }
+  if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }
 
@@ -137,6 +154,8 @@ async function getSimulation(signal?: AbortSignal): Promise<Simulation | null> {
  */
 const managed = (kind: "manual" | "websites", source: string, name: string) =>
   `/api/v1/inventory/${kind}/${encodeURIComponent(source)}/${encodeURIComponent(name)}`;
+
+const id = (value: string) => encodeURIComponent(value);
 
 const fault = (name: string) => `/api/v1/simulation/faults/${encodeURIComponent(name)}`;
 
@@ -255,4 +274,57 @@ export const api = {
       `/api/v1/audit?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
       signal,
     ),
+  // --- second sign-in step (ADR 0021) ---
+  finishWithCode: (code: string) =>
+    request<SessionInfo>("POST", "/api/v1/auth/mfa", undefined, { code }),
+  finishWithRecoveryCode: (recoveryCode: string) =>
+    request<SessionInfo>("POST", "/api/v1/auth/mfa", undefined, { recovery_code: recoveryCode }),
+  passkeySignInOptions: () => request<WebAuthnJson>("POST", "/api/v1/auth/mfa/passkey/options"),
+  finishWithPasskey: (credential: WebAuthnJson) =>
+    request<SessionInfo>("POST", "/api/v1/auth/mfa/passkey", undefined, { credential }),
+  // --- invitations, from the invited person's side (ADR 0020) ---
+  invitation: (token: string, signal?: AbortSignal) =>
+    getJson<InvitationInfo>(`/api/v1/auth/invitation?token=${id(token)}`, signal),
+  acceptInvitation: (token: string, username: string, password: string) =>
+    request<SessionInfo>("POST", "/api/v1/auth/invitation/accept", undefined, { token, username, password }),
+  // --- one's own account ---
+  account: (signal?: AbortSignal) => getJson<Account>("/api/v1/account", signal),
+  changePassword: (current: string, next: string) =>
+    request<undefined>("PUT", "/api/v1/account/password", undefined, { current, new: next }),
+  mySessions: (signal?: AbortSignal) => getJson<AccountSession[]>("/api/v1/account/sessions", signal),
+  endMySession: (sessionId: string) => request<undefined>("DELETE", `/api/v1/account/sessions/${id(sessionId)}`),
+  secondFactors: (signal?: AbortSignal) => getJson<SecondFactors>("/api/v1/account/second-factors", signal),
+  setupTotp: () => request<TotpSetup>("POST", "/api/v1/account/totp/setup"),
+  enableTotp: (code: string) => request<RecoveryCodes>("POST", "/api/v1/account/totp/enable", undefined, { code }),
+  disableTotp: (password: string, code: string) =>
+    request<undefined>("POST", "/api/v1/account/totp/disable", undefined, { password, code }),
+  renewRecoveryCodes: (password: string) =>
+    request<RecoveryCodes>("POST", "/api/v1/account/recovery-codes", undefined, { password }),
+  passkeyOptions: () => request<WebAuthnJson>("POST", "/api/v1/account/passkeys/options"),
+  addPasskey: (name: string, credential: WebAuthnJson) =>
+    request<SecondFactors>("POST", "/api/v1/account/passkeys", undefined, { name, credential }),
+  removePasskey: (passkeyId: string, password: string) =>
+    request<undefined>("DELETE", `/api/v1/account/passkeys/${id(passkeyId)}`, undefined, { password }),
+  // --- accounts, groups, invitations (administrators) ---
+  users: (signal?: AbortSignal) => getJson<User[]>("/api/v1/users", signal),
+  updateUser: (userId: string, update: UserUpdate) =>
+    request<User>("PUT", `/api/v1/users/${id(userId)}`, undefined, update),
+  deleteUser: (userId: string) => request<undefined>("DELETE", `/api/v1/users/${id(userId)}`),
+  endUserSessions: (userId: string) => request<undefined>("DELETE", `/api/v1/users/${id(userId)}/sessions`),
+  resetSecondFactors: (userId: string) =>
+    request<undefined>("DELETE", `/api/v1/users/${id(userId)}/second-factors`),
+  groups: (signal?: AbortSignal) => getJson<Group[]>("/api/v1/groups", signal),
+  addGroup: (group: GroupInput) => request<Group>("POST", "/api/v1/groups", undefined, group),
+  updateGroup: (groupId: string, group: GroupInput) =>
+    request<Group>("PUT", `/api/v1/groups/${id(groupId)}`, undefined, group),
+  deleteGroup: (groupId: string) => request<undefined>("DELETE", `/api/v1/groups/${id(groupId)}`),
+  invitations: (signal?: AbortSignal) => getJson<Invitation[]>("/api/v1/invitations", signal),
+  invite: (invitation: InvitationInput) =>
+    request<InvitationCreated>("POST", "/api/v1/invitations", undefined, invitation),
+  revokeInvitation: (invitationId: string) =>
+    request<undefined>("DELETE", `/api/v1/invitations/${id(invitationId)}`),
+  setSecurity: (requireAdmins: boolean) =>
+    request<ConsoleSettings>("PUT", "/api/v1/settings/security", undefined, {
+      require_2fa_admins: requireAdmins,
+    }),
 };

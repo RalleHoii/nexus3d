@@ -1,7 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 
+import { AccountDialog } from "../account/AccountDialog";
 import { api } from "../api/client";
 import { useSources } from "../api/queries";
+import { ROLE_LABEL, useCan, useSession } from "../auth/session";
 import { MOD } from "../ui/keys";
 import { SimulationMenu } from "./Simulation";
 import { timeAgo } from "../ui/time";
@@ -58,19 +61,34 @@ function SourcesStatus() {
   );
 }
 
-function UserMenu({ onSettings }: { onSettings: () => void }) {
+function UserMenu({ onSettings }: { onSettings: (() => void) | null }) {
   const client = useQueryClient();
-  const session = client.getQueryData<{ username?: string | null }>(["session"]);
+  const session = useSession().data;
+  const [account, setAccount] = useState(false);
   return (
     <div className="flex items-center gap-2 border-l border-line pl-4">
+      {onSettings ? (
+        <button
+          type="button"
+          onClick={onSettings}
+          className="mono-label rounded-md border border-line px-2 py-1 text-muted hover:border-line-strong hover:text-fg"
+        >
+          Settings
+        </button>
+      ) : null}
       <button
         type="button"
-        onClick={onSettings}
-        className="mono-label rounded-md border border-line px-2 py-1 text-muted hover:border-line-strong hover:text-fg"
+        onClick={() => {
+          setAccount(true);
+        }}
+        title={session?.role ? `${ROLE_LABEL[session.role]}: account, password, two-factor` : undefined}
+        className="mono-label flex items-center gap-1.5 rounded-md px-2 py-1 normal-case text-muted hover:bg-elev hover:text-fg"
       >
-        Settings
+        {session?.username}
+        {session?.role && session.role !== "admin" ? (
+          <span className="rounded border border-line px-1 text-[0.6rem] uppercase text-faint">{session.role}</span>
+        ) : null}
       </button>
-      <span className="mono-label normal-case text-muted">{session?.username}</span>
       <button
         type="button"
         onClick={() => {
@@ -87,6 +105,13 @@ function UserMenu({ onSettings }: { onSettings: () => void }) {
       >
         Sign out
       </button>
+      {account ? (
+        <AccountDialog
+          onClose={() => {
+            setAccount(false);
+          }}
+        />
+      ) : null}
     </div>
   );
 }
@@ -101,8 +126,10 @@ export function Header({ view, onView, canRender3d, onAdd, onPalette, onSettings
   canRender3d: boolean;
   onAdd: () => void;
   onPalette: () => void;
-  onSettings: () => void;
+  /** null: the role has no settings to change. */
+  onSettings: (() => void) | null;
 }) {
+  const can = useCan();
   return (
     <header className="flex h-12 shrink-0 items-center gap-6 border-b border-line px-4">
       <Wordmark />
@@ -122,14 +149,16 @@ export function Header({ view, onView, canRender3d, onAdd, onPalette, onSettings
           </button>
         ))}
       </div>
-      <button
-        type="button"
-        onClick={onAdd}
-        aria-keyshortcuts="N"
-        className="flex items-center gap-1.5 rounded-md bg-ember px-2.5 py-1 text-sm font-medium text-bg hover:brightness-110"
-      >
-        <span aria-hidden>+</span> Add
-      </button>
+      {can.change ? (
+        <button
+          type="button"
+          onClick={onAdd}
+          aria-keyshortcuts="N"
+          className="flex items-center gap-1.5 rounded-md bg-ember px-2.5 py-1 text-sm font-medium text-bg hover:brightness-110"
+        >
+          <span aria-hidden>+</span> Add
+        </button>
+      ) : null}
       <button
         type="button"
         onClick={onPalette}

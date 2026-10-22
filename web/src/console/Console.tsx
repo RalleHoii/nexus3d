@@ -18,9 +18,11 @@ import { findTarget, type Target, useResourceActions, type ViewChanges } from ".
 import { isHandRelation } from "../manage/relations";
 import { useZoneActions } from "../manage/useZoneActions";
 import { ZoneDialog } from "../manage/ZoneDialog";
+import { useCan } from "../auth/session";
 import { errorText } from "../settings/save";
 import { SettingsDialog } from "../settings/SettingsDialog";
-import { SETTINGS_TABS } from "../settings/tabs";
+import { tabsFor } from "../settings/tabs";
+import type { MenuEntry } from "../ui/Menu";
 import { useSettings } from "../settings/useSettings";
 import { type Filters, isFiltering, matches, NO_FILTERS } from "../topology/filters";
 import { SHARED_ZONE } from "../topology/layout";
@@ -72,6 +74,15 @@ function withoutHidden(topology: Topology, hidden: ReadonlySet<string>): Topolog
 }
 
 function EmptyInventory({ onAdd }: { onAdd: (preset: AddPreset) => void }) {
+  const can = useCan();
+  if (!can.change) {
+    return (
+      <div className="space-y-2">
+        <p className="text-fg">Nothing to see here yet.</p>
+        <p>Your area has no resources, or no zones are assigned to you yet. An administrator sets this under Users.</p>
+      </div>
+    );
+  }
   return (
     <div className="space-y-3">
       <p className="text-fg">Nothing to watch yet.</p>
@@ -83,9 +94,11 @@ function EmptyInventory({ onAdd }: { onAdd: (preset: AddPreset) => void }) {
         <button type="button" onClick={() => { onAdd({ kind: "device" }); }} className="rounded-md border border-line-strong px-3 py-1.5 text-sm text-fg hover:border-ember">
           + Device or service
         </button>
-        <button type="button" onClick={() => { onAdd({ kind: "import" }); }} className="mono-label px-2 py-1.5 text-muted hover:text-fg">
-          Import a configuration
-        </button>
+        {can.admin ? (
+          <button type="button" onClick={() => { onAdd({ kind: "import" }); }} className="mono-label px-2 py-1.5 text-muted hover:text-fg">
+            Import a configuration
+          </button>
+        ) : null}
       </div>
     </div>
   );
@@ -108,6 +121,25 @@ function ConnectBanner({ from, onCancel }: { from: Resource; onCancel: () => voi
 
 const NO_ZONES: Zone[] = [];
 
+/** Palette commands a role cannot use (the server refuses them anyway, ADR 0020). */
+function allowedCommand(id: string, can: { change: boolean; admin: boolean }): boolean {
+  if (!can.admin && (id === "add-docker" || id === "import" || id === "export")) return false;
+  if (can.change) return true;
+  return !(
+    id.startsWith("add-") ||
+    id.startsWith("template-") ||
+    id.startsWith("connect-") ||
+    id.startsWith("zone-") ||
+    id === "sel-investigate"
+  );
+}
+
+/** Investigations are started by operators and administrators. */
+function withRole(entries: MenuEntry[], change: boolean): MenuEntry[] {
+  if (change) return entries;
+  return entries.map((e) => (e !== "separator" && e.id === "investigate" ? { ...e, disabled: true } : e));
+}
+
 export function Console() {
   return (
     <ToastProvider>
@@ -122,6 +154,8 @@ function ConsoleView() {
   const sourcesQuery = useSources();
   const settings = useSettings().data;
   const toasts = useToasts();
+  const can = useCan();
+  const settingsTabs = tabsFor(can.role);
   const canRender3d = useMemo(() => supportsWebGL(), []);
   const [view, setView] = useState<View>(canRender3d ? "3d" : "list");
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
@@ -246,11 +280,15 @@ function ConsoleView() {
     }),
     [selectResource],
   );
-  const actions = useResourceActions({ sourceById, settings }, changes);
+  const actions = useResourceActions({ sourceById, settings, readOnly: !can.change }, changes);
 
   const intents = useMemo(
     () => ({
       investigate: (r: Resource) => {
+        if (!can.change) {
+          toasts.show({ message: "Investigations are started by operators and administrators.", tone: "error" });
+          return;
+        }
         setSelection({ kind: "resource", id: r.id });
         setEditing(null); // the Investigate section is not shown while editing
         setInvestigate(r.id);
@@ -277,7 +315,7 @@ function ConsoleView() {
         setConnecting(r);
       },
     }),
-    [actions, toasts],
+    [actions, toasts, can.change],
   );
   // Escape stops connecting before it closes anything else.
   useEffect(() => {
@@ -336,6 +374,7 @@ function ConsoleView() {
 
   useShortcuts({
     n: () => {
+      if (!can.change) return false;
       setAdding({});
       return true;
     },
@@ -382,7 +421,8 @@ function ConsoleView() {
   });
 
   const menuResource = menu?.kind === "resource" ? byId.get(menu.id) : undefined;
-  const openMenu = menuResource ? resourceMenu(menuResource, removeAction, intents) : null;
+  const built = menuResource ? resourceMenu(menuResource, removeAction, intents) : null;
+  const openMenu = built ? { ...built, entries: withRole(built.entries, can.change) } : null;
   const closeMenu = useCallback(() => {
     setMenu(null);
   }, []);
@@ -400,9 +440,13 @@ function ConsoleView() {
         onPalette={() => {
           setPalette(true);
         }}
-        onSettings={() => {
-          setSettingsTab("");
-        }}
+        onSettings={
+          settingsTabs.length > 0
+            ? () => {
+                setSettingsTab("");
+              }
+            : null
+        }
       />
       <SimulationBanner />
       {connecting ? (
@@ -513,7 +557,7 @@ function ConsoleView() {
                     />
                   </Suspense>
                 )}
-                {topology && resources.length === 0 ? (
+                {topology && resources.length === 0 && can.change ? (
                   <div className="pointer-events-none absolute inset-0 grid place-items-center">
                     <p className="pointer-events-auto rounded-lg border border-line bg-raised/90 px-4 py-3 text-sm text-muted">
                       Empty so far. Press <kbd className="font-mono text-fg">N</kbd> or right-click here to add something.
@@ -628,19 +672,24 @@ function ConsoleView() {
       {menu?.kind === "zone" ? (
         <Menu
           label={menu.zone ? `Zone ${menu.zone}` : "Topology"}
-          entries={zoneMenu(menu.zone, {
-            add: setAdding,
-            fit,
-            editZone: (zone) => {
-              setZoneEdit(zone);
-            },
-          })}
+          entries={
+            can.change
+              ? zoneMenu(menu.zone, {
+                  add: setAdding,
+                  fit,
+                  editZone: (zone) => {
+                    setZoneEdit(zone);
+                  },
+                })
+              : [{ id: "fit", label: "Fit view", onSelect: fit }]
+          }
           at={menu.at}
           onClose={closeMenu}
         />
       ) : null}
-      {adding ? (
+      {adding && can.change ? (
         <AddDialog
+          admin={can.admin}
           preset={adding}
           settings={settings}
           actions={actions}
@@ -689,8 +738,8 @@ function ConsoleView() {
                 setZoneEdit(zone);
               },
             },
-            settingsTabs: [...SETTINGS_TABS],
-          })}
+            settingsTabs,
+          }).filter((c) => allowedCommand(c.id, can))}
           onClose={() => {
             setPalette(false);
           }}

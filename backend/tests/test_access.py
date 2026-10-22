@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from nexus3d.api.security import CurrentUser
+from nexus3d.api.v1.auth import INVITE_LIMIT
 from nexus3d.api.v1.incidents import _selector
 from nexus3d.auth import service
 from nexus3d.domain import Role
@@ -391,6 +392,23 @@ def test_an_invitation_works_once_and_not_after_expiry(
     client.cookies.clear()
     expired = {"token": late, "username": "eve", "password": PASSWORD}
     assert client.post("/api/v1/auth/invitation/accept", json=expired).status_code == 403
+
+
+def test_invitation_look_ups_are_throttled_per_address(client: TestClient) -> None:
+    client.cookies.clear()
+    client.headers.pop("X-CSRF-Token", None)
+    guess = {"token": "x" * 43}
+    for _ in range(INVITE_LIMIT):
+        response = client.get("/api/v1/auth/invitation", params=guess)
+        assert response.status_code == 200 and response.json() == {
+            "valid": False,
+            "role": None,
+            "expires_at": None,
+        }
+    blocked = client.get("/api/v1/auth/invitation", params=guess)
+    assert blocked.status_code == 429 and "Retry-After" in blocked.headers
+    body = {**guess, "username": "eve", "password": PASSWORD}
+    assert client.post("/api/v1/auth/invitation/accept", json=body).status_code == 429
 
 
 def test_disabling_ends_sessions_and_the_last_admin_stays(client: TestClient) -> None:

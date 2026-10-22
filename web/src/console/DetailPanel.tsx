@@ -11,6 +11,9 @@ import { InvestigateSection } from "./Investigate";
 import { Section } from "./Section";
 import { SimBadge } from "./SimBadge";
 
+/** The other end of a relation into a zone the user does not see (ADR 0020). */
+const OUTSIDE = "00000000-0000-0000-0000-000000000000";
+
 function RelationList({ relations, direction, byId, onSelect, onRemove }: {
   relations: readonly Relation[];
   direction: "out" | "in";
@@ -38,6 +41,10 @@ function RelationList({ relations, direction, byId, onSelect, onRemove }: {
                 <StatusIcon status={other.status} />
                 <span className="truncate">{other.name}</span>
               </button>
+            ) : otherId === OUTSIDE ? (
+              <span className="text-faint" title="This resource is in a zone you do not see.">
+                outside your area
+              </span>
             ) : (
               <span className="text-faint">unknown resource</span>
             )}

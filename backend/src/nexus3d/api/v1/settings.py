@@ -80,6 +80,8 @@ class SettingsView(BaseModel):
     """Send it back with ``PUT /sources``: a save based on an older state is refused."""
     require_2fa_admins: bool = False
     """Administrators must set up a second factor (ADR 0021)."""
+    require_2fa_pinned: bool = False
+    """Set by ``NEXUS3D_REQUIRE_2FA_ADMINS``; cannot be changed in the console."""
 
 
 class _Update(BaseModel):
@@ -195,7 +197,8 @@ def _view(context: AppContext, request: Request, user: CurrentUser | None = None
             proxy=ProxySetting(behind_proxy=context.live.behind_proxy, pinned=True, detected=False),
             onboarding_done=True,
             revision=store.revision(preferences),
-            require_2fa_admins=preferences.require_2fa_admins,
+            require_2fa_admins=context.pinned.require_2fa or preferences.require_2fa_admins,
+            require_2fa_pinned=context.pinned.require_2fa,
         )
     pinned = context.pinned
     assistant = preferences.assistant
@@ -224,6 +227,7 @@ def _view(context: AppContext, request: Request, user: CurrentUser | None = None
         onboarding_done=preferences.onboarding_done,
         revision=store.revision(preferences),
         require_2fa_admins=context.pinned.require_2fa or preferences.require_2fa_admins,
+        require_2fa_pinned=context.pinned.require_2fa,
     )
 
 

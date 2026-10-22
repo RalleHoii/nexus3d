@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import type { AssistantInfo, Run, TargetKind } from "../api/client";
 import { useAssistant, useDiagnosesFor, useStartDiagnosis } from "../api/queries";
+import { useCan } from "../auth/session";
 import { localTime, timeAgo } from "../ui/time";
 import { Section } from "./Section";
 
@@ -78,6 +79,7 @@ export function InvestigateSection({ kind, targetId, onOpen, startRequested = fa
   onStartHandled?: () => void;
 }) {
   const start = useStartDiagnosis(onOpen);
+  const can = useCan();
   const recent = useDiagnosesFor(targetId);
   const assistant = useAssistant();
   const [useAi, setUseAi] = useState(true);
@@ -86,18 +88,20 @@ export function InvestigateSection({ kind, targetId, onOpen, startRequested = fa
   const enabled = assistant.data?.enabled;
   const { mutate } = start;
   useEffect(() => {
-    if (!startRequested || enabled === undefined) return;
+    if (!startRequested || enabled === undefined || !can.change) return;
     onStartHandled?.();
     if (enabled) {
       button.current?.focus(); // also scrolls it into view
     } else {
       mutate({ kind, id: targetId, useAssistant: false });
     }
-  }, [startRequested, enabled, mutate, kind, targetId, onStartHandled]);
+  }, [startRequested, enabled, mutate, kind, targetId, onStartHandled, can.change]);
   const runs = recent.data ?? [];
 
   return (
     <Section title="Investigate">
+      {can.change ? (
+      <>
       <button
         ref={button}
         type="button"
@@ -117,6 +121,13 @@ export function InvestigateSection({ kind, targetId, onOpen, startRequested = fa
       {start.isError && (
         <p role="alert" className="mt-2 text-sm text-down">
           Could not start the investigation.
+        </p>
+      )}
+      </>
+      ) : (
+        <p className="text-xs text-faint">
+          Investigations are started by operators and administrators. Earlier ones are listed
+          here.
         </p>
       )}
       {runs.length > 0 && (

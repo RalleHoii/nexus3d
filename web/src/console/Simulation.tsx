@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 
 import { useSimulation, useSimulationControl } from "../api/queries";
+import { useCan } from "../auth/session";
 
 /** Header control to start and stop simulated faults (demo source only). */
 export function SimulationMenu() {
   const { data: simulation } = useSimulation();
   const { activate, deactivate, clear } = useSimulationControl();
+  const can = useCan();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -22,7 +24,7 @@ export function SimulationMenu() {
   }, [open]);
 
   if (!simulation) return null;
-  const busy = activate.isPending || deactivate.isPending || clear.isPending;
+  const busy = activate.isPending || deactivate.isPending || clear.isPending || !can.change;
   const active = simulation.faults.filter((f) => f.active);
 
   return (
@@ -57,6 +59,7 @@ export function SimulationMenu() {
           <p className="px-2 pb-2 pt-1 text-xs text-faint">
             Fault simulation changes only what the demo source reports. No real infrastructure is
             touched.
+            {can.change ? "" : " Operators and administrators start and stop faults."}
           </p>
           <ul aria-label="Faults" className="space-y-0.5">
             {simulation.faults.map((f) => (

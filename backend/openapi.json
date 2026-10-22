@@ -3835,6 +3835,11 @@
             "title": "Require 2Fa Admins",
             "type": "boolean"
           },
+          "require_2fa_pinned": {
+            "default": false,
+            "title": "Require 2Fa Pinned",
+            "type": "boolean"
+          },
           "revision": {
             "title": "Revision",
             "type": "string"

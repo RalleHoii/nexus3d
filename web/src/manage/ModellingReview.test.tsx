@@ -1,5 +1,5 @@
 // Findings of the independent review of stage 2a, one test each.
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -12,6 +12,7 @@ import { ResourceForm } from "./ResourceForm";
 import { ToastProvider } from "./Toasts";
 import type { ResourceActions } from "./useResourceActions";
 import { type ZoneActions, useZoneActions } from "./useZoneActions";
+import { signedIn } from "../test/session";
 
 afterEach(() => {
   cleanup();
@@ -48,7 +49,7 @@ describe("where the data goes (F5)", () => {
       assistant: { provider: "openai-compatible", model: "m", base_url: "https://llm.example.net/v1", effort: "high", preset: "ollama", require_zdr: false, api_key_set: true, pinned: false, active: true },
     } as unknown as ConsoleSettings;
     render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={signedIn()}>
         <AssistantPanel settings={settings} submitLabel="Save" />
       </QueryClientProvider>,
     );
@@ -113,7 +114,7 @@ describe("deleting a zone (F10)", () => {
       return null;
     }
     render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={signedIn()}>
         <ToastProvider>
           <Probe />
         </ToastProvider>
