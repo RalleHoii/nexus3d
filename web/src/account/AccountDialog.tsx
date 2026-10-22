@@ -7,11 +7,12 @@ import { ROLE_LABEL } from "../auth/session";
 import { errorText, inputClass } from "../settings/save";
 import { Dialog } from "../ui/Dialog";
 import { localTime, timeAgo } from "../ui/time";
-import { browserOf } from "./factors";
+import { ACCOUNT_TABS, type AccountTab, browserOf } from "./factors";
 import { SecondFactorsPanel } from "./SecondFactors";
+import { BUILD } from "../build";
 
-const TABS = ["Two-factor", "Password", "Sessions"] as const;
-type Tab = (typeof TABS)[number];
+const TABS = ACCOUNT_TABS;
+type Tab = AccountTab;
 
 function PasswordTab() {
   const client = useQueryClient();
@@ -119,8 +120,8 @@ function SessionsTab() {
   );
 }
 
-export function AccountDialog({ onClose }: { onClose: () => void }) {
-  const [tab, setTab] = useState<Tab>("Two-factor");
+export function AccountDialog({ onClose, initialTab = "Two-factor" }: { onClose: () => void; initialTab?: Tab }) {
+  const [tab, setTab] = useState<Tab>(initialTab);
   const { data: account } = useQuery({ queryKey: ["account"], queryFn: ({ signal }) => api.account(signal) });
   return (
     <Dialog label="Account" onClose={onClose} className="max-w-xl">
@@ -161,6 +162,10 @@ export function AccountDialog({ onClose }: { onClose: () => void }) {
       <div role="tabpanel" className="max-h-[70svh] overflow-y-auto p-5">
         {tab === "Two-factor" ? <SecondFactorsPanel /> : tab === "Password" ? <PasswordTab /> : <SessionsTab />}
       </div>
+      <p className="mono-label border-t border-line px-5 py-2 text-faint" title="When this console was built">
+        Build {BUILD.time ? localTime(BUILD.time) : "unknown"}
+        {BUILD.commit ? ` · ${BUILD.commit}` : ""}
+      </p>
     </Dialog>
   );
 }

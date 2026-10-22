@@ -61,6 +61,12 @@ beforeEach(() => {
       if (url === "/api/v1/sources") return json([inventory]);
       if (url === "/api/v1/settings") return json(current);
       if (url === "/api/v1/zones") return json([]);
+      if (url === "/api/v1/account") {
+        return json({ username: "admin", role: "admin", zones: null, second_factor: false, needs_second_factor: false });
+      }
+      if (url === "/api/v1/account/second-factors") {
+        return json({ totp: false, recovery_codes_left: 0, passkeys: [], required: false });
+      }
       if (url === "/api/v1/diagnoses/assistant") {
         return json({ enabled: false, provider: "none", model: null, endpoint: null, sends: [] });
       }
@@ -179,5 +185,28 @@ describe("relations into hidden zones", () => {
     renderAs("viewer");
     const panel = await openDetails();
     expect(await within(panel).findByText("outside your area")).toBeDefined();
+  });
+});
+
+describe("the account", () => {
+  it("is a visible button that says when two-factor sign-in is off and opens it", async () => {
+    current = { ...settings, onboarding_done: true };
+    renderAs("admin");
+    const button = await screen.findByRole("button", { name: /Account of admin/ });
+    expect(await within(button).findByText("2FA off")).toBeDefined();
+    fireEvent.click(button);
+    const dialog = await screen.findByRole("dialog", { name: "Account" });
+    expect(await within(dialog).findByRole("region", { name: "Authenticator app" })).toBeDefined();
+    expect(within(dialog).getByText(/^Build /)).toBeDefined();
+  });
+
+  it("is in the command palette", async () => {
+    current = { ...settings, onboarding_done: true };
+    renderAs("viewer");
+    await screen.findByText("1 resources");
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const palette = await screen.findByRole("dialog");
+    fireEvent.click(within(palette).getByText(/Two-factor sign-in \(2FA\)/));
+    expect(await screen.findByRole("dialog", { name: "Account" })).toBeDefined();
   });
 });

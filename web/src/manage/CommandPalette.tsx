@@ -3,7 +3,7 @@ import { useId, useMemo, useState } from "react";
 import { Dialog } from "../ui/Dialog";
 import { score } from "./score";
 
-export type CommandGroup = "Selected" | "Connect" | "Actions" | "Resources" | "Zones" | "Views" | "Settings";
+export type CommandGroup = "Selected" | "Connect" | "Actions" | "Resources" | "Zones" | "Views" | "Account" | "Settings";
 
 export interface Command {
   id: string;
@@ -17,7 +17,7 @@ export interface Command {
   run: () => void;
 }
 
-const ORDER: CommandGroup[] = ["Selected", "Connect", "Actions", "Resources", "Zones", "Views", "Settings"];
+const ORDER: CommandGroup[] = ["Selected", "Connect", "Actions", "Resources", "Zones", "Views", "Account", "Settings"];
 const LIMIT = 60;
 const RESOURCES_WITHOUT_QUERY = 6;
 

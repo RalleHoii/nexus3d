@@ -1,7 +1,5 @@
-import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { AccountDialog } from "../account/AccountDialog";
 import { api } from "../api/client";
 import { useSources } from "../api/queries";
 import { ROLE_LABEL, useCan, useSession } from "../auth/session";
@@ -61,10 +59,11 @@ function SourcesStatus() {
   );
 }
 
-function UserMenu({ onSettings }: { onSettings: (() => void) | null }) {
+function UserMenu({ onSettings, onAccount }: { onSettings: (() => void) | null; onAccount: () => void }) {
   const client = useQueryClient();
   const session = useSession().data;
-  const [account, setAccount] = useState(false);
+  const account = useQuery({ queryKey: ["account"], queryFn: ({ signal }) => api.account(signal) }).data;
+  const noSecondFactor = account !== undefined && !account.second_factor;
   return (
     <div className="flex items-center gap-2 border-l border-line pl-4">
       {onSettings ? (
@@ -78,15 +77,21 @@ function UserMenu({ onSettings }: { onSettings: (() => void) | null }) {
       ) : null}
       <button
         type="button"
-        onClick={() => {
-          setAccount(true);
-        }}
-        title={session?.role ? `${ROLE_LABEL[session.role]}: account, password, two-factor` : undefined}
-        className="mono-label flex items-center gap-1.5 rounded-md px-2 py-1 normal-case text-muted hover:bg-elev hover:text-fg"
+        onClick={onAccount}
+        aria-label={`Account of ${session?.username ?? ""}: two-factor sign-in, password, sessions`}
+        title={session?.role ? `${ROLE_LABEL[session.role]}: two-factor sign-in, password, sessions` : undefined}
+        className="mono-label flex items-center gap-1.5 rounded-md border border-line px-2 py-1 text-muted hover:border-line-strong hover:text-fg"
       >
-        {session?.username}
+        <svg aria-hidden viewBox="0 0 16 16" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="1.5">
+          <circle cx="8" cy="5.5" r="2.75" />
+          <path d="M2.75 14c.6-2.9 2.7-4.25 5.25-4.25S12.65 11.1 13.25 14" />
+        </svg>
+        <span className="normal-case">{session?.username}</span>
         {session?.role && session.role !== "admin" ? (
           <span className="rounded border border-line px-1 text-[0.6rem] uppercase text-faint">{session.role}</span>
+        ) : null}
+        {noSecondFactor ? (
+          <span className="rounded bg-ember/15 px-1 text-[0.6rem] text-ember">2FA off</span>
         ) : null}
       </button>
       <button
@@ -105,13 +110,6 @@ function UserMenu({ onSettings }: { onSettings: (() => void) | null }) {
       >
         Sign out
       </button>
-      {account ? (
-        <AccountDialog
-          onClose={() => {
-            setAccount(false);
-          }}
-        />
-      ) : null}
     </div>
   );
 }
@@ -120,7 +118,7 @@ export type View = "3d" | "list" | "audit";
 
 const VIEW_LABEL: Record<View, string> = { "3d": "Topology", list: "List", audit: "Audit" };
 
-export function Header({ view, onView, canRender3d, onAdd, onPalette, onSettings }: {
+export function Header({ view, onView, canRender3d, onAdd, onPalette, onSettings, onAccount }: {
   view: View;
   onView: (view: View) => void;
   canRender3d: boolean;
@@ -128,6 +126,7 @@ export function Header({ view, onView, canRender3d, onAdd, onPalette, onSettings
   onPalette: () => void;
   /** null: the role has no settings to change. */
   onSettings: (() => void) | null;
+  onAccount: () => void;
 }) {
   const can = useCan();
   return (
@@ -171,7 +170,7 @@ export function Header({ view, onView, canRender3d, onAdd, onPalette, onSettings
       <SimulationMenu />
       <div className="ml-auto flex items-center gap-4">
         <SourcesStatus />
-        <UserMenu onSettings={onSettings} />
+        <UserMenu onSettings={onSettings} onAccount={onAccount} />
       </div>
     </header>
   );

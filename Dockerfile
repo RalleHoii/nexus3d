@@ -12,7 +12,9 @@ RUN --mount=type=secret,id=ca_bundle,required=false \
     if [ -f /run/secrets/ca_bundle ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/ca_bundle; fi \
     && pnpm install --frozen-lockfile
 COPY web/ ./
-RUN pnpm build
+# Shown in the console (Account) so one can tell which version runs.
+ARG SOURCE_COMMIT=""
+RUN SOURCE_COMMIT="$SOURCE_COMMIT" pnpm build
 
 FROM python:3.13-slim AS app
 RUN --mount=type=secret,id=ca_bundle,required=false \

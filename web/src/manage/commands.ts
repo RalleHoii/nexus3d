@@ -19,6 +19,8 @@ export interface CommandContext {
     view: (view: View) => void;
     fit: (() => void) | null;
     settings: (tab?: string) => void;
+    /** One's own account: two-factor sign-in, password, sessions. */
+    account: (tab?: "Two-factor" | "Password" | "Sessions") => void;
     exportConfiguration: () => void;
     help: () => void;
     /** Open the connect dialog for a chosen pair. */
@@ -101,6 +103,9 @@ export function buildCommands({ resources, zones = [], selected, actions, intent
     { id: "import", group: "Actions", label: "Import configuration", keywords: "restore backup yaml", run: () => { intents.add({ kind: "import" }); } },
     { id: "export", group: "Actions", label: "Export configuration", keywords: "download backup yaml", run: intents.exportConfiguration },
     { id: "help", group: "Actions", label: "Keyboard shortcuts", hint: "?", keywords: "help keys", run: intents.help },
+    { id: "account-2fa", group: "Account", label: "Two-factor sign-in (2FA): app, passkeys, recovery codes", keywords: "2fa mfa totp authenticator passkey security account", run: () => { intents.account("Two-factor"); } },
+    { id: "account-password", group: "Account", label: "Change your password", keywords: "account password", run: () => { intents.account("Password"); } },
+    { id: "account-sessions", group: "Account", label: "Your sessions (where you are signed in)", keywords: "account sessions devices sign out", run: () => { intents.account("Sessions"); } },
     { id: "view-3d", group: "Views", label: "Show topology (3D)", run: () => { intents.view("3d"); } },
     { id: "view-list", group: "Views", label: "Show list", run: () => { intents.view("list"); } },
     { id: "view-audit", group: "Views", label: "Show audit log", keywords: "history who", run: () => { intents.view("audit"); } },

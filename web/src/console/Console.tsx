@@ -1,5 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 
+import { AccountDialog } from "../account/AccountDialog";
+import type { AccountTab } from "../account/factors";
 import { api, type Resource, type Status, type Topology, type Zone } from "../api/client";
 import { useDiagnosis, useIncident, useSources, useTopology, useZones } from "../api/queries";
 import { useEventStream } from "../api/stream";
@@ -168,6 +170,7 @@ function ConsoleView() {
   const [palette, setPalette] = useState(false);
   const [help, setHelp] = useState(false);
   const [settingsTab, setSettingsTab] = useState<string | null>(null);
+  const [accountTab, setAccountTab] = useState<AccountTab | null>(null);
   const [editing, setEditing] = useState<{ id: string; focus: "name" | "dependency" } | null>(null);
   const [investigate, setInvestigate] = useState<string | null>(null);
   /** Connecting: the start is chosen, the other end is picked next. */
@@ -443,6 +446,9 @@ function ConsoleView() {
         }}
         onPalette={() => {
           setPalette(true);
+        }}
+        onAccount={() => {
+          setAccountTab("Two-factor");
         }}
         onSettings={
           settingsTabs.length > 0
@@ -723,6 +729,9 @@ function ConsoleView() {
               settings: (tab) => {
                 setSettingsTab(tab ?? "");
               },
+              account: (tab) => {
+                setAccountTab(tab ?? "Two-factor");
+              },
               exportConfiguration: () => {
                 api.exportSettings().then(
                   (text) => {
@@ -774,6 +783,14 @@ function ConsoleView() {
         <ShortcutHelp
           onClose={() => {
             setHelp(false);
+          }}
+        />
+      ) : null}
+      {accountTab !== null ? (
+        <AccountDialog
+          initialTab={accountTab}
+          onClose={() => {
+            setAccountTab(null);
           }}
         />
       ) : null}

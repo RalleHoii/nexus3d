@@ -2,6 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 
 import { api } from "../api/client";
 
+export const ACCOUNT_TABS = ["Two-factor", "Password", "Sessions"] as const;
+export type AccountTab = (typeof ACCOUNT_TABS)[number];
+
 /** "Firefox on Linux"-like, from the user agent; the full string is shown as title. */
 export function browserOf(agent: string | null | undefined): string {
   if (!agent) return "Unknown browser";

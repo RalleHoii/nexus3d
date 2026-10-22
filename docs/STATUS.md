@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-10-21_
+_Last updated: 2026-10-22_
 
 ## Done
 
@@ -269,10 +269,55 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   starting at a discovered resource; nested zones are shown as a path, not nested in
   3D (M8b).
 
+### 2b Users, roles, zone scope, 2FA, encrypted secrets (built and reviewed; ADR 0020–0022 proposed, awaiting approval)
+
+- Roles viewer, operator, admin (ADR 0020); existing accounts became admins
+  (migration 0010, which also ends all sessions once). Groups scoped to zones (a zone
+  includes its child zones); every answer is filtered on the server: topology,
+  resources, relations ("outside your area", nil id), sources, zones, incidents and
+  their titles, events and the live stream (re-checked per message), investigations
+  (tool scope cut to the visible resources), audit (own entries), settings (inventory
+  in scope, no hidden references). Every change by an operator is checked once on its
+  result. A test walks every route with every role.
+- Accounts: invitations by one-time link (72 h), disable, delete, last active admin
+  protected, own and others' sessions, password change per NIST SP 800-63B.
+- Two-factor sign-in (ADR 0021): TOTP with recovery codes, passkeys (py_webauthn), a
+  pending session after the password that only finishes sign-in; new token after the
+  second factor; can be required of admins (setting or `NEXUS3D_REQUIRE_2FA_ADMINS`);
+  admin reset and `nexus3d reset-2fa` on the host.
+- Secrets at rest (ADR 0022): AI key and TOTP secrets sealed with AES-256-GCM;
+  `NEXUS3D_SECRET_KEY(_FILE)` or a generated `secret.key`; rotation with
+  `NEXUS3D_SECRET_KEY_OLD`.
+- UI: account button (top right, shows "2FA off") with two-factor (QR code, recovery
+  codes, passkeys), password and sessions; also in the palette. Settings → Users
+  (accounts, groups, invitations) and → Security. Second sign-in step, invitation
+  page. The console offers only what the role may do. Declared zones are drawn in 3D
+  also while empty. The account dialog shows the build time (and commit, if the
+  platform passes `SOURCE_COMMIT`), to tell which version runs.
+- Independent review (subagent, every finding demonstrated): 13 findings, all fixed
+  with tests that fail without the fix (`test_access_review.py`). High: an operator
+  could widen its area by declaring or renaming zones onto names in use; the live
+  stream kept sending after an account was disabled; investigating an incident named
+  hidden resources. Also: hidden references in the settings, nested zones, renames
+  taking access away, passkey origins of a domain-wide relying party, races (TOTP
+  code, recovery code, invitation, last admin), invitation tokens in access logs,
+  existence oracles, incident titles counting hidden members.
+- Found while testing: a reload after a change could show the state before it (a
+  first load still running); invitation look-ups now 30 per address and 5 minutes.
+- Commit ac3ad6d's message says `cryptography` came with the Anthropic SDK; it came
+  with `trustme` (tests). The dependency is direct now (`cryptography>=50.0.2`).
+- New dependencies: `cryptography` (Apache-2.0/BSD), `webauthn` (BSD-3-Clause),
+  `qrcode-generator` (MIT, web).
+- Tests: 469 backend, 127 frontend, 29 end-to-end (new `e2e/accounts.spec.ts`:
+  invitation into a zone group, TOTP with a computed code, passkey with Chrome's
+  virtual authenticator).
+- Not in 2b: OIDC; a chat with the AI (that is 2d, proposals from a description).
+
 ## Open (maintainer)
 
-- Approve ADR 0017 (modelling by hand) and ADR 0019 (AI provider presets), both
-  proposed with stage 2a.
+- Approve ADR 0017 (modelling by hand) and ADR 0019 (AI provider presets), proposed
+  with stage 2a, and ADR 0020 (roles and zone scope), 0021 (two-factor
+  authentication) and 0022 (encrypted secrets), proposed with stage 2b.
 - Measure `/?perf=300` on a real GPU (ADR 0008).
 - Live evaluation of the AI assistant with your key (`make eval-llm`, costs money).
 - GitHub Actions is paused (manual trigger only) until the monthly minutes reset;
@@ -293,7 +338,8 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
 - Labels in dense rows (e.g. five edge resources in one zone) can still overlap.
 - `THREE.Clock` deprecation warning comes from React Three Fiber internals.
 - The incident panel lists incident events only, not the status changes of its members.
-- Login throttling and the diagnosis run queue are in memory, per process (ADR 0010/0011).
+- Throttling (sign-in, second factor, invitations) and the diagnosis run queue are in
+  memory, per process (ADR 0010/0011).
 - Evidence, tool calls and audit entries are not pruned yet; retention is open.
 - Redaction is pattern-based; connectors must still drop secret fields at the source.
 - No hysteresis yet: a flapping resource opens and resolves incidents on every sync
