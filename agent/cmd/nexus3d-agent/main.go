@@ -1,0 +1,65 @@
+// Command nexus3d-agent connects one Docker host to a Nexus3d console (ADR 0025). It
+// reads the Docker API, never changes anything, and opens no port.
+package main
+
+import (
+	"context"
+	"log/slog"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/rallehoii/nexus3d/agent/internal/agent"
+	"github.com/rallehoii/nexus3d/agent/internal/docker"
+	"github.com/rallehoii/nexus3d/agent/internal/identity"
+	"github.com/rallehoii/nexus3d/agent/internal/protocol"
+)
+
+// version is set at build time (-ldflags "-X main.version=...").
+var version = "dev"
+
+func env(name, fallback string) string {
+	if v, ok := os.LookupEnv(name); ok && v != "" {
+		return v
+	}
+	return fallback
+}
+
+func main() {
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	if err := run(log); err != nil {
+		log.Error("stopped", "error", err.Error())
+		os.Exit(1)
+	}
+}
+
+func run(log *slog.Logger) error {
+	s := Settings{
+		URL:      os.Getenv("NEXUS3D_URL"),
+		Token:    os.Getenv("NEXUS3D_JOIN_TOKEN"),
+		Insecure: os.Getenv("NEXUS3D_AGENT_INSECURE") == "1",
+		Pin:      os.Getenv("NEXUS3D_PIN"),
+		Socket:   env("DOCKER_SOCKET", "/var/run/docker.sock"),
+		Data:     env("NEXUS3D_AGENT_DATA", "/data"),
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	url, err := hubURL(ctx, s, systemResolver)
+	if err != nil {
+		return err
+	}
+	pin, err := parsePin(s.Pin)
+	if err != nil {
+		return err
+	}
+	id, err := identity.Load(s.Data)
+	if err != nil {
+		return err
+	}
+	log.Info("starting", "version", version, "hub", url, "enrolled", id.Server != "")
+	a := agent.New(
+		agent.Config{URL: url, Token: s.Token, Pin: pin, Version: version},
+		id, docker.New(s.Socket, protocol.MaxBody), log,
+	)
+	return a.Run(ctx)
+}

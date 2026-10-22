@@ -1,0 +1,50 @@
+# Nexus3d agent
+
+A small, read-only agent that connects one Docker host to a Nexus3d console
+(ADR 0025, `docs/adr/0025-agent-and-protocol.md`). It connects **out** to the console
+over `wss://`, so it works behind NAT and opens no port.
+
+- It knows six read operations and nothing else: `ping`, `host_info`,
+  `list_containers`, `list_networks`, `container_logs` (at most 500 lines) and
+  `container_stats` (one shot). Each becomes exactly one `GET` on the Docker API
+  (`internal/ops`); the console cannot send paths, URLs or commands.
+- It never calls container inspect (environment variables), `exec`, `attach`,
+  `archive` or `export`.
+- On the first start it creates an Ed25519 key pair in `/data`; the private key never
+  leaves the host. Every connection signs a fresh challenge.
+
+## Run
+
+In the console: **Settings → Servers → Add server**. It shows a command like this,
+with a one-time join token valid for an hour:
+
+```sh
+docker run -d --name nexus3d-agent --restart unless-stopped \
+  --read-only --cap-drop ALL --security-opt no-new-privileges \
+  --group-add "$(stat -c %g /var/run/docker.sock)" \
+  -v /var/run/docker.sock:/var/run/docker.sock:ro \
+  -v nexus3d-agent:/data \
+  -e NEXUS3D_URL=https://nexus3d.example.org \
+  -e NEXUS3D_JOIN_TOKEN=<token> \
+  nexus3d-agent
+```
+
+The token is needed once; afterwards the agent signs in with its key.
+
+| Variable | Meaning |
+|---|---|
+| `NEXUS3D_URL` | The console's address, `https://…` |
+| `NEXUS3D_JOIN_TOKEN` | One-time token from the console (first start only) |
+| `NEXUS3D_PIN` | Optional: SHA-256 of the console certificate's public key, for a certificate of your own |
+| `NEXUS3D_AGENT_INSECURE=1` | Allow `http://`, only to loopback or private addresses |
+| `DOCKER_SOCKET` | Default `/var/run/docker.sock` |
+
+## Develop
+
+```sh
+make check-agent      # gofmt, go vet, go test -race
+docker build -t nexus3d-agent agent/
+```
+
+Images are not published yet: publishing is an external action that the maintainer
+approves separately.

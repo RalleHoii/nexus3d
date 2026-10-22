@@ -1,4 +1,4 @@
-.PHONY: eval-llm eval-proposals setup dev dev-backend dev-web check check-backend check-web check-api api-types e2e secrets
+.PHONY: eval-llm eval-proposals setup dev dev-backend dev-web check check-backend check-web check-agent check-api api-types e2e secrets
 
 GITLEAKS_VERSION := 8.30.1
 
@@ -15,13 +15,16 @@ dev-backend:
 dev-web:
 	cd web && pnpm dev
 
-check: check-backend check-web check-api
+check: check-backend check-web check-api check-agent
 
 check-backend:
 	cd backend && uv run ruff format --check . && uv run ruff check . && uv run mypy && uv run lint-imports && uv run pytest
 
 check-web:
 	cd web && pnpm lint && pnpm typecheck && pnpm test && pnpm build
+
+check-agent:
+	cd agent && test -z "$$(gofmt -l .)" && go vet ./... && go test -race ./...
 
 # End-to-end tests in Chromium (starts its own backend and frontend).
 e2e:
