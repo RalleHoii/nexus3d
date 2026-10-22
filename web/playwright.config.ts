@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { defineConfig, devices } from "@playwright/test";
 
-import { AUTH_FILE, SETUP_TOKEN } from "./e2e/helpers";
+import { AUTH_FILE, SETUP_TOKEN, SINK } from "./e2e/helpers";
 
 const BACKEND_PORT = 8765;
 const WEB_PORT = 5174;
@@ -39,12 +39,23 @@ export default defineConfig({
   ],
   webServer: [
     {
+      // Receives the alerts' e-mails and webhook calls (e2e/alerts.spec.ts).
+      command: `uv run python -m tests.smtp_sink --smtp-port ${String(SINK.smtp)} --http-port ${String(SINK.http)} --webhook-port ${String(SINK.webhook)}`,
+      cwd: "../backend",
+      url: `http://127.0.0.1:${String(SINK.http)}/messages`,
+      reuseExistingServer: false,
+      timeout: 60_000,
+    },
+    {
       command: `uv run uvicorn nexus3d.main:app --host 127.0.0.1 --port ${String(BACKEND_PORT)}`,
       cwd: "../backend",
       env: {
         NEXUS3D_DATABASE_URL: `sqlite:///${database}`,
         NEXUS3D_DEMO: "true",
         NEXUS3D_SETUP_TOKEN: SETUP_TOKEN,
+        // Alerts: evaluated every second; a Slack-compatible webhook on this machine.
+        NEXUS3D_ALERT_INTERVAL_SECONDS: "1",
+        NEXUS3D_ALERT_WEBHOOK_HOSTS: JSON.stringify([`127.0.0.1:${String(SINK.webhook)}`]),
       },
       url: `http://127.0.0.1:${String(BACKEND_PORT)}/api/v1/health`,
       reuseExistingServer: false,

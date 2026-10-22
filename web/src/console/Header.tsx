@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import { useSources } from "../api/queries";
 import { ROLE_LABEL, useCan, useSession } from "../auth/session";
 import { MOD } from "../ui/keys";
+import { AlertBell } from "../alerts/AlertBell";
 import { SimulationMenu } from "./Simulation";
 import { timeAgo } from "../ui/time";
 
@@ -118,7 +119,7 @@ export type View = "3d" | "list" | "audit";
 
 const VIEW_LABEL: Record<View, string> = { "3d": "Topology", list: "List", audit: "Audit" };
 
-export function Header({ view, onView, canRender3d, onAdd, onPalette, onSettings, onAccount }: {
+export function Header({ view, onView, canRender3d, onAdd, onPalette, onSettings, onAccount, onAlertSettings }: {
   view: View;
   onView: (view: View) => void;
   canRender3d: boolean;
@@ -127,6 +128,8 @@ export function Header({ view, onView, canRender3d, onAdd, onPalette, onSettings
   /** null: the role has no settings to change. */
   onSettings: (() => void) | null;
   onAccount: () => void;
+  /** Settings → Alerts, for administrators. */
+  onAlertSettings: (() => void) | null;
 }) {
   const can = useCan();
   return (
@@ -168,6 +171,7 @@ export function Header({ view, onView, canRender3d, onAdd, onPalette, onSettings
         <kbd className="font-mono text-[11px]">{MOD}K</kbd>
       </button>
       <SimulationMenu />
+      <AlertBell onSettings={onAlertSettings} />
       <div className="ml-auto flex items-center gap-4">
         <SourcesStatus />
         <UserMenu onSettings={onSettings} onAccount={onAccount} />

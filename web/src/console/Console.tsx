@@ -450,6 +450,13 @@ function ConsoleView() {
         onAccount={() => {
           setAccountTab("Two-factor");
         }}
+        onAlertSettings={
+          can.admin
+            ? () => {
+                setSettingsTab("Alerts");
+              }
+            : null
+        }
         onSettings={
           settingsTabs.length > 0
             ? () => {

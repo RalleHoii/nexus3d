@@ -10,6 +10,7 @@ export const SETTINGS_TABS = [
   "Demo",
   "Proxy",
   "Backup",
+  "Alerts",
   "Users",
   "Security",
 ] as const;

@@ -1,9 +1,10 @@
 """A minimal SMTP server that keeps what it receives, for tests (no TLS, no relay).
 
-As a program (end-to-end tests) it also answers ``GET /messages`` on an HTTP port with
-the messages received so far, as JSON:
+As a program (end-to-end tests) it also takes webhook calls (any ``POST`` on the
+webhook port, answered ``200 ok``) and answers ``GET /messages`` on an HTTP port with
+what it received so far, as JSON ``{"mails": [...], "webhooks": [...]}``:
 
-    python -m tests.smtp_sink --smtp-port 2525 --http-port 2526
+    python -m tests.smtp_sink --smtp-port 2525 --http-port 2526 --webhook-port 2527
 """
 
 import argparse
@@ -92,13 +93,34 @@ class SmtpSink:
         return self
 
 
-async def _serve(smtp_port: int, http_port: int) -> None:
+async def _request(reader: asyncio.StreamReader) -> tuple[str, bytes]:
+    head = (await reader.readuntil(b"\r\n\r\n")).decode(errors="replace")
+    length = 0
+    for line in head.split("\r\n")[1:]:
+        name, _, value = line.partition(":")
+        if name.strip().lower() == "content-length":
+            length = int(value.strip())
+    body = await reader.readexactly(length) if length else b""
+    return head.split("\r\n", 1)[0], body
+
+
+async def _serve(smtp_port: int, http_port: int, webhook_port: int) -> None:
     sink = SmtpSink(port=smtp_port)
     await sink.start()
+    webhooks: list[object] = []
+
+    async def hook(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        _, body = await _request(reader)
+        webhooks.append(json.loads(body or b"null"))
+        writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+        await writer.drain()
+        writer.close()
 
     async def http(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        await reader.readuntil(b"\r\n\r\n")
-        body = json.dumps([m.__dict__ for m in sink.messages]).encode()
+        await _request(reader)
+        body = json.dumps(
+            {"mails": [m.__dict__ for m in sink.messages], "webhooks": webhooks}
+        ).encode()
         head = (
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
             f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n"
@@ -107,8 +129,9 @@ async def _serve(smtp_port: int, http_port: int) -> None:
         await writer.drain()
         writer.close()
 
+    hooks = await asyncio.start_server(hook, "127.0.0.1", webhook_port)
     server = await asyncio.start_server(http, "127.0.0.1", http_port)
-    async with server:
+    async with server, hooks:
         await server.serve_forever()
 
 
@@ -116,5 +139,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--smtp-port", type=int, required=True)
     parser.add_argument("--http-port", type=int, required=True)
+    parser.add_argument("--webhook-port", type=int, required=True)
     args = parser.parse_args()
-    asyncio.run(_serve(args.smtp_port, args.http_port))
+    asyncio.run(_serve(args.smtp_port, args.http_port, args.webhook_port))

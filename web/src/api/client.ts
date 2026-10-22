@@ -65,6 +65,15 @@ export type Invitation = Schemas["InvitationView"];
 export type InvitationCreated = Schemas["InvitationCreated"];
 export type InvitationInput = Schemas["InvitationInput"];
 export type InvitationInfo = Schemas["InvitationInfo"];
+export type Alert = Schemas["AlertView"];
+export type AlertChannel = Schemas["ChannelView"];
+export type AlertChannelInput = Schemas["ChannelInput"];
+export type AlertRule = Schemas["RuleView"];
+export type AlertRuleInput = Schemas["RuleInput"];
+export type AlertScope = Schemas["Scope"];
+export type Silence = Schemas["SilenceView"];
+export type SilenceInput = Schemas["SilenceInput"];
+export type ChannelTest = Schemas["TestResult"];
 /** WebAuthn options and answers travel as JSON (base64url for binary fields). */
 export type WebAuthnJson = Record<string, unknown>;
 
@@ -328,4 +337,25 @@ export const api = {
     request<ConsoleSettings>("PUT", "/api/v1/settings/security", undefined, {
       require_2fa_admins: requireAdmins,
     }),
+  // --- alerts (ADR 0023) ---
+  alerts: (state: "open" | "resolved" | "all" = "open", signal?: AbortSignal) =>
+    getJson<Alert[]>(`/api/v1/alerts?state=${state}&limit=100`, signal),
+  acknowledgeAlert: (alertId: string) => request<Alert>("POST", `/api/v1/alerts/${id(alertId)}/acknowledge`),
+  silences: (signal?: AbortSignal) => getJson<Silence[]>("/api/v1/alerts/silences", signal),
+  addSilence: (silence: SilenceInput) => request<Silence>("POST", "/api/v1/alerts/silences", undefined, silence),
+  endSilence: (silenceId: string) => request<undefined>("DELETE", `/api/v1/alerts/silences/${id(silenceId)}`),
+  alertChannels: (signal?: AbortSignal) => getJson<AlertChannel[]>("/api/v1/alerts/channels", signal),
+  addAlertChannel: (channel: AlertChannelInput) =>
+    request<AlertChannel>("POST", "/api/v1/alerts/channels", undefined, channel),
+  updateAlertChannel: (channelId: string, channel: AlertChannelInput) =>
+    request<AlertChannel>("PUT", `/api/v1/alerts/channels/${id(channelId)}`, undefined, channel),
+  deleteAlertChannel: (channelId: string) =>
+    request<undefined>("DELETE", `/api/v1/alerts/channels/${id(channelId)}`),
+  testAlertChannel: (channelId: string) =>
+    request<ChannelTest>("POST", `/api/v1/alerts/channels/${id(channelId)}/test`),
+  alertRules: (signal?: AbortSignal) => getJson<AlertRule[]>("/api/v1/alerts/rules", signal),
+  addAlertRule: (rule: AlertRuleInput) => request<AlertRule>("POST", "/api/v1/alerts/rules", undefined, rule),
+  updateAlertRule: (ruleId: string, rule: AlertRuleInput) =>
+    request<AlertRule>("PUT", `/api/v1/alerts/rules/${id(ruleId)}`, undefined, rule),
+  deleteAlertRule: (ruleId: string) => request<undefined>("DELETE", `/api/v1/alerts/rules/${id(ruleId)}`),
 };

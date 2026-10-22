@@ -5,6 +5,8 @@ import type { Page } from "@playwright/test";
 export const ADMIN = { username: "admin", password: "e2e-password-0123456789" };
 export const SETUP_TOKEN = "e2e-setup-token-0123456789";
 export const AUTH_FILE = "test-results/.auth/admin.json";
+/** Ports of the local SMTP and webhook sink (backend/tests/smtp_sink.py). */
+export const SINK = { smtp: 8766, http: 8767, webhook: 8768 };
 
 /** State-changing API call with the session's CSRF token, outside the UI. */
 export async function apiCall(

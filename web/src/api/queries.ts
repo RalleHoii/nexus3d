@@ -133,6 +133,7 @@ export const LIVE_QUERY_KEYS = [
   ["incident"],
   ["events"],
   ["simulation"], // a simulation may be started from another tab or client
+  ["alerts"],
 ] as const;
 
 export function useSimulationControl() {

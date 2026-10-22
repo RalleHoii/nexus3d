@@ -13,6 +13,7 @@ import {
   WebsitesPanel,
 } from "./panels";
 import { useRole } from "../auth/session";
+import { AlertsPanel } from "./AlertsPanel";
 import { SecurityPanel } from "./SecurityPanel";
 import { type SettingsTab, tabsFor } from "./tabs";
 import { UsersPanel } from "./UsersPanel";
@@ -33,6 +34,7 @@ const PANELS: Record<SettingsTab, ComponentType<PanelProps>> = {
   Demo: DemoPanel,
   Proxy: ProxyPanel,
   Backup: BackupPanel,
+  Alerts: AlertsPanel,
   Users: UsersPanel,
   Security: SecurityPanel,
 };
@@ -59,7 +61,7 @@ export function SettingsDialog({ onClose, initialTab }: { onClose: () => void; i
         <div role="tablist" aria-label="Settings sections" className="flex rounded-md border border-line p-0.5">
           {TABS.map((t, i) => [
             // Sources first, then what applies to the whole console.
-            t.label === "AI" || t.label === "Users" ? <span key={`divider-${t.label}`} aria-hidden className="mx-1 my-1 w-px bg-line" /> : null,
+            t.label === "AI" || t.label === "Alerts" ? <span key={`divider-${t.label}`} aria-hidden className="mx-1 my-1 w-px bg-line" /> : null,
             <button
               key={t.label}
               type="button"
