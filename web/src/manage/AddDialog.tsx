@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { ConsoleSettings, ManualResource, ManualSource, Zone } from "../api/client";
 import { BackupPanel } from "../settings/BackupPanel";
 import { Dialog } from "../ui/Dialog";
+import { DescribeForm } from "./DescribeForm";
 import { DockerForm } from "./DockerForm";
 import type { AddKind, AddPreset } from "./menus";
 import { defaultManualSource } from "./options";
@@ -18,6 +19,7 @@ const CHOICES: { kind: AddKind; label: string; hint: string }[] = [
   { kind: "website", label: "Website", hint: "HTTP status, DNS, certificate" },
   { kind: "device", label: "Device or service", hint: "Router, NAS, anything by hand" },
   { kind: "template", label: "From a template", hint: "A host with containers, a network…" },
+  { kind: "describe", label: "Describe (AI)", hint: "In your words, as a proposal to review" },
   { kind: "zone", label: "Zone", hint: "A place: site, room, rack" },
   { kind: "docker", label: "Docker host", hint: "Containers through a socket proxy" },
   { kind: "import", label: "Import", hint: "A configuration file" },
@@ -90,7 +92,7 @@ export function AddDialog({ preset, settings, actions, zoneActions, options, zon
       <div
         role="tablist"
         aria-label="What to add"
-        className="grid grid-cols-3 gap-2 border-b border-line p-3"
+        className="grid grid-cols-2 gap-2 border-b border-line p-3 sm:grid-cols-4"
         onKeyDown={(event) => {
           if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
           event.preventDefault();
@@ -162,6 +164,8 @@ export function AddDialog({ preset, settings, actions, zoneActions, options, zon
               attempt(() => actions.addMany(resources), onClose);
             }}
           />
+        ) : kind === "describe" ? (
+          <DescribeForm key="describe" onCancel={onClose} onApplied={onClose} />
         ) : kind === "zone" ? (
           <ZoneForm
             key="zone"

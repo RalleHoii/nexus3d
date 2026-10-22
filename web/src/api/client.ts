@@ -74,6 +74,8 @@ export type AlertScope = Schemas["Scope"];
 export type Silence = Schemas["SilenceView"];
 export type SilenceInput = Schemas["SilenceInput"];
 export type ChannelTest = Schemas["TestResult"];
+export type Proposal = Schemas["ProposalView"];
+export type ProposalOperation = Schemas["OperationView"];
 /** WebAuthn options and answers travel as JSON (base64url for binary fields). */
 export type WebAuthnJson = Record<string, unknown>;
 
@@ -358,4 +360,10 @@ export const api = {
   updateAlertRule: (ruleId: string, rule: AlertRuleInput) =>
     request<AlertRule>("PUT", `/api/v1/alerts/rules/${id(ruleId)}`, undefined, rule),
   deleteAlertRule: (ruleId: string) => request<undefined>("DELETE", `/api/v1/alerts/rules/${id(ruleId)}`),
+  // --- proposals from a description (ADR 0024) ---
+  propose: (description: string) => request<Proposal>("POST", "/api/v1/proposals", undefined, { description }),
+  applyProposal: (proposalId: string) =>
+    request<Proposal>("POST", `/api/v1/proposals/${id(proposalId)}/apply`),
+  undoProposal: (proposalId: string) =>
+    request<Proposal>("POST", `/api/v1/proposals/${id(proposalId)}/undo`),
 };

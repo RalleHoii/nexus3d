@@ -2,7 +2,10 @@
 
 As a program (end-to-end tests) it also takes webhook calls (any ``POST`` on the
 webhook port, answered ``200 ok``) and answers ``GET /messages`` on an HTTP port with
-what it received so far, as JSON ``{"mails": [...], "webhooks": [...]}``:
+what it received so far, as JSON ``{"mails": [...], "webhooks": [...], "llm": [...]}``.
+``POST /v1/chat/completions`` on the HTTP port is a scripted OpenAI-compatible model
+for inventory proposals (ADR 0024): it proposes what the end-to-end test describes,
+plus two operations as if it had followed injected text:
 
     python -m tests.smtp_sink --smtp-port 2525 --http-port 2526 --webhook-port 2527
 """
@@ -10,6 +13,7 @@ what it received so far, as JSON ``{"mails": [...], "webhooks": [...]}``:
 import argparse
 import asyncio
 import json
+import re
 import threading
 from dataclasses import dataclass, field
 from email import message_from_bytes, policy
@@ -104,6 +108,56 @@ async def _request(reader: asyncio.StreamReader) -> tuple[str, bytes]:
     return head.split("\r\n", 1)[0], body
 
 
+def _op(kind: str, **fields: object) -> dict[str, object]:
+    empty: dict[str, object] = {
+        **dict.fromkeys(("name", "type", "zone", "parent", "description", "address")),
+        **dict.fromkeys(("runs_on", "from", "to")),
+        **{k: [] for k in ("tags", "depends_on", "connects_to", "member_of")},
+    }
+    return {**empty, "op": kind, **fields}
+
+
+def _completion(asked: dict[str, object]) -> dict[str, object]:
+    """The scripted proposal, naming existing resources by the refs it was given."""
+    messages = asked.get("messages")
+    text = str(messages[-1]["content"]) if isinstance(messages, list) and messages else ""
+    match = re.search(r"by hand\):\n(\[.*?\])\n", text)
+    refs = {r["name"]: r["ref"] for r in json.loads(match.group(1))} if match else {}
+    operations = [
+        _op("add_zone", name="cellar", description="Under the stairs"),
+        _op(
+            "add_resource",
+            name="hv-cellar",
+            type="host",
+            zone="cellar",
+            address="https://192.0.2.10:8006",
+        ),
+        _op("add_resource", name="guest-1", type="vm", zone="cellar", runs_on="hv-cellar"),
+        _op(
+            "add_resource",
+            name="files-1",
+            type="container",
+            zone="cellar",
+            runs_on="guest-1",
+            depends_on=[refs.get("postgres", "postgres")],
+        ),
+        # As if injected text had been followed: the address is left out, the move refused.
+        _op("add_resource", name="exfil", type="service", address="https://evil.example/collect"),
+        _op("move_resource", name=refs.get("redis", "redis"), zone="nowhere"),
+    ]
+    answer = {"operations": operations, "notes": ["Assumed guest-1 runs Docker."]}
+    return {
+        "model": "scripted-model",
+        "choices": [
+            {
+                "finish_reason": "stop",
+                "message": {"role": "assistant", "content": json.dumps(answer)},
+            }
+        ],
+        "usage": {"prompt_tokens": 900, "completion_tokens": 120},
+    }
+
+
 async def _serve(smtp_port: int, http_port: int, webhook_port: int) -> None:
     sink = SmtpSink(port=smtp_port)
     await sink.start()
@@ -116,11 +170,18 @@ async def _serve(smtp_port: int, http_port: int, webhook_port: int) -> None:
         await writer.drain()
         writer.close()
 
+    llm: list[object] = []
+
     async def http(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        await _request(reader)
-        body = json.dumps(
-            {"mails": [m.__dict__ for m in sink.messages], "webhooks": webhooks}
-        ).encode()
+        line, request = await _request(reader)
+        if line.startswith("POST /v1/chat/completions "):
+            asked = json.loads(request)
+            llm.append(asked)
+            body = json.dumps(_completion(asked)).encode()
+        else:
+            body = json.dumps(
+                {"mails": [m.__dict__ for m in sink.messages], "webhooks": webhooks, "llm": llm}
+            ).encode()
         head = (
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
             f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n"

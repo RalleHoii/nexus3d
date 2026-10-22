@@ -98,6 +98,7 @@ export function buildCommands({ resources, zones = [], selected, actions, intent
       keywords: "new several template vorlage",
       run: () => { intents.add({ kind: "template", template: t.id }); },
     })),
+    { id: "add-describe", group: "Actions", label: "Describe your setup (AI proposal)", keywords: "ai assistant llm describe text proposal beschreiben ki", run: () => { intents.add({ kind: "describe" }); } },
     { id: "add-zone", group: "Actions", label: "New zone", keywords: "add site room rack place", run: () => { intents.add({ kind: "zone" }); } },
     { id: "add-docker", group: "Actions", label: "Add Docker host", keywords: "new containers socket proxy", run: () => { intents.add({ kind: "docker" }); } },
     { id: "import", group: "Actions", label: "Import configuration", keywords: "restore backup yaml", run: () => { intents.add({ kind: "import" }); } },

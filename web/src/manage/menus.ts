@@ -2,7 +2,7 @@ import type { Resource } from "../api/client";
 import type { MenuEntry } from "../ui/Menu";
 import type { ResourceActions } from "./useResourceActions";
 
-export type AddKind = "website" | "device" | "template" | "zone" | "docker" | "import";
+export type AddKind = "website" | "device" | "template" | "describe" | "zone" | "docker" | "import";
 
 export interface AddPreset {
   kind?: AddKind;
