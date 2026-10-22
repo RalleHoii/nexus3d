@@ -8,7 +8,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from sqlalchemy import or_, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
 from nexus3d.alerts.models import (
@@ -171,15 +171,21 @@ def active_silences(session: Session, now: datetime) -> list[SilenceRow]:
 
 
 def silenced(condition: Condition, silences: list[SilenceRow], inv: Inventory) -> bool:
-    if not silences or not condition.subject_ids:
+    """A silence mutes an alert when it covers the alert's subject (the suspected origin,
+    the certificate) and the alert lies wholly within the area of whoever set the
+    silence: an operator cannot mute what reaches beyond its zones (ADR 0020)."""
+    if not condition.subject_ids:
         return False
-    zones = {s.zone for s in silences if s.zone}
-    zones = expand(zones, inv.parents)
-    ids = {str(s.resource_id) for s in silences if s.resource_id}
-    for rid in condition.subject_ids:
-        row = inv.resources.get(uuid.UUID(rid))
-        if rid in ids or (row is not None and row.zone in zones):
-            return True
+    for silence in silences:
+        if silence.area is not None and (
+            condition.zones is None or not set(condition.zones) <= expand(silence.area, inv.parents)
+        ):
+            continue
+        zones = expand({silence.zone}, inv.parents) if silence.zone else set()
+        for rid in condition.subject_ids:
+            row = inv.resources.get(uuid.UUID(rid))
+            if rid == str(silence.resource_id) or (row is not None and row.zone in zones):
+                return True
     return False
 
 
@@ -229,6 +235,10 @@ def evaluate(session: Session, now: datetime, parents: dict[str, str | None]) ->
         targets = [channels[uuid.UUID(c)] for c in rule.channel_ids if _known(c, channels)]
 
         def queue(alert: AlertRow, kind: MessageKind, targets: list[ChannelRow] = targets) -> None:
+            if kind is not MessageKind.FIRING:
+                # Worse, repeats and the resolution only where the alert itself went.
+                alerted = _alerted(session, alert)
+                targets = [c for c in targets if c.id in alerted]
             for channel in targets:
                 session.add(
                     DeliveryRow(
@@ -269,10 +279,11 @@ def evaluate(session: Session, now: datetime, parents: dict[str, str | None]) ->
             alert.zones = condition.zones
             alert.resource_ids = condition.resource_ids
             alert.simulated = alert.simulated or condition.simulated
-            if worse:
-                alert.severity = condition.severity
             quiet = silenced(condition, silences, inv)
             alert.silenced = quiet
+            if worse and (not quiet or not alert.notified):
+                # While silenced after its message, the worse state waits for its own.
+                alert.severity = condition.severity
             if alert.state is AlertState.PENDING:
                 if now - alert.started_at < timedelta(seconds=rule.delay_seconds):
                     continue
@@ -303,7 +314,40 @@ def evaluate(session: Session, now: datetime, parents: dict[str, str | None]) ->
             if send:
                 queue(alert, MessageKind.RESOLVED)
             outcome.resolved += 1
+    prune(session)
     return outcome
+
+
+RESOLVED_KEPT = 500
+TESTS_KEPT = 100
+
+
+def prune(session: Session) -> None:
+    """The newest resolved alerts (their deliveries go with them) and test messages
+    are kept; older ones are deleted, as incidents are."""
+    old = select(AlertRow.id).where(AlertRow.state == AlertState.RESOLVED)
+    stale = list(session.scalars(old.order_by(AlertRow.resolved_at.desc()).offset(RESOLVED_KEPT)))
+    if stale:
+        session.execute(delete(AlertRow).where(AlertRow.id.in_(stale)))
+    tests = select(DeliveryRow.id).where(DeliveryRow.alert_id.is_(None))
+    stale = list(session.scalars(tests.order_by(DeliveryRow.id.desc()).offset(TESTS_KEPT)))
+    if stale:
+        session.execute(delete(DeliveryRow).where(DeliveryRow.id.in_(stale)))
+
+
+def _alerted(session: Session, alert: AlertRow) -> set[uuid.UUID]:
+    """Channels the firing message went to (or is on its way to)."""
+    return {
+        c
+        for c in session.scalars(
+            select(DeliveryRow.channel_id).where(
+                DeliveryRow.alert_id == alert.id,
+                DeliveryRow.kind == MessageKind.FIRING,
+                DeliveryRow.state != DeliveryState.FAILED,
+            )
+        )
+        if c is not None
+    }
 
 
 def _known(channel_id: str, channels: dict[uuid.UUID, ChannelRow]) -> bool:

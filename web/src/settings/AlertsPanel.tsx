@@ -94,6 +94,8 @@ interface ChannelDraft {
   username: string;
   chatId: string;
   secret: string;
+  /** Remove the stored SMTP password. */
+  clear: boolean;
 }
 
 function draftOf(channel: AlertChannel | null): ChannelDraft {
@@ -114,6 +116,7 @@ function draftOf(channel: AlertChannel | null): ChannelDraft {
     username: text("username"),
     chatId: text("chat_id"),
     secret: "",
+    clear: false,
   };
 }
 
@@ -132,7 +135,7 @@ function inputOf(draft: ChannelDraft): AlertChannelInput {
         ? { chat_id: draft.chatId.trim() }
         : {};
   // On a change, an empty secret field keeps the stored one.
-  const secret = draft.secret.trim() ? { secret: draft.secret.trim() } : {};
+  const secret = draft.secret.trim() ? { secret: draft.secret.trim() } : draft.clear ? { secret: "" } : {};
   return { name: draft.name.trim(), kind: draft.kind, enabled: draft.enabled, settings, ...secret };
 }
 
@@ -204,7 +207,13 @@ function ChannelForm({ channel, onDone }: { channel: AlertChannel | null; onDone
       ) : null}
       <Field
         label={SECRET_LABEL[draft.kind]}
-        hint={channel?.secret_set ? "Set. Leave empty to keep it." : SECRET_HINT[draft.kind]}
+        hint={
+          channel?.secret_set
+            ? draft.kind === "email"
+              ? "Set. Leave empty to keep it; a new server, port, encryption or user needs it again."
+              : "Set. Leave empty to keep it."
+            : SECRET_HINT[draft.kind]
+        }
       >
         <input
           type="password"
@@ -215,6 +224,12 @@ function ChannelForm({ channel, onDone }: { channel: AlertChannel | null; onDone
           className={`mt-1 ${inputClass}`}
         />
       </Field>
+      {channel?.secret_set && draft.kind === "email" && !draft.secret ? (
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={draft.clear} onChange={(e) => { set("clear", e.target.checked); }} className="accent-[var(--ember)]" />
+          Remove the stored password
+        </label>
+      ) : null}
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={draft.enabled} onChange={(e) => { set("enabled", e.target.checked); }} className="accent-[var(--ember)]" />
         Enabled

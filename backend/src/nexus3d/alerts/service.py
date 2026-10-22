@@ -145,6 +145,27 @@ class AlertService:
             if channel is None or alert is None or rule is None or not channel.enabled:
                 delivery.state, delivery.error = DeliveryState.FAILED, "gone"
                 return None
+            earlier = session.scalar(
+                select(DeliveryRow.id).where(
+                    DeliveryRow.alert_id == delivery.alert_id,
+                    DeliveryRow.channel_id == delivery.channel_id,
+                    DeliveryRow.state == DeliveryState.QUEUED,
+                    DeliveryRow.id < delivery.id,
+                )
+            )
+            if earlier is not None:
+                return None  # in order: a resolution never overtakes its alert
+            if delivery.kind is not MessageKind.FIRING and not session.scalar(
+                select(DeliveryRow.id).where(
+                    DeliveryRow.alert_id == delivery.alert_id,
+                    DeliveryRow.channel_id == delivery.channel_id,
+                    DeliveryRow.kind == MessageKind.FIRING,
+                    DeliveryRow.state == DeliveryState.SENT,
+                )
+            ):
+                # The alert itself never reached this channel: no follow-up alone.
+                delivery.state, delivery.error = DeliveryState.FAILED, "not_alerted"
+                return None
             secret = self._secret(channel)
             message = ch.compose(
                 delivery.kind,
@@ -206,6 +227,9 @@ class AlertService:
                 await ch.send(kind, settings, secret, message, http)
             except ch.DeliveryError as exc:
                 code = exc.code
+            except Exception:  # an answer for the administrator, not a 500
+                log.exception("sending a test message failed")
+                code = "error"
 
         def record() -> None:
             with transaction(self._factory) as session:

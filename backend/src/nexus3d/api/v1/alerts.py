@@ -250,7 +250,8 @@ def list_alerts(
     rules = {r.id: r for r in session.scalars(select(RuleRow))}
     names = {c.id: c.name for c in session.scalars(select(ChannelRow))}
     out: list[AlertView] = []
-    for alert in session.scalars(query.limit(1000)):
+    # Resolved alerts are pruned (engine.RESOLVED_KEPT): the whole list stays small.
+    for alert in session.scalars(query):
         if not _sees(alert, user):
             continue
         out.append(_alert_view(session, alert, rules, user, names))
@@ -330,10 +331,11 @@ def add_silence(
     name: str | None = None
     if body.resource_id is not None:
         resource = session.get(ResourceRow, body.resource_id)
-        if resource is None or resource.removed_at is not None:
-            raise HTTPException(404, "No such resource")
+        hidden = not _silence_in_area(session, user, None, body.resource_id)
+        if resource is None or resource.removed_at is not None or hidden:
+            raise HTTPException(404, "No such resource")  # alike, hidden or missing
         name = resource.name
-    if not _silence_in_area(session, user, body.zone, body.resource_id):
+    elif not _silence_in_area(session, user, body.zone, None):
         raise HTTPException(403, area.OUTSIDE.capitalize())
     now = context.clock.now()
     row = SilenceRow(
@@ -343,6 +345,7 @@ def add_silence(
         starts_at=now,
         ends_at=now + timedelta(minutes=body.minutes),
         created_by=user.username,
+        area=None if user.zones is None else sorted(user.zones),
     )
     session.add(row)
     what = f"zone {body.zone}" if body.zone else f"resource {name}"
@@ -417,6 +420,12 @@ def _checked(
             if body.kind is not ChannelKind.EMAIL:
                 raise ValueError("this channel needs its webhook URL or bot token")
             secret = None
+        moved = current is not None and any(
+            settings.get(k) != current.settings.get(k) for k in ("host", "port", "tls", "username")
+        )
+        if secret is False and moved and current is not None and current.secret is not None:
+            # A stored password goes only to the server it was entered for.
+            raise ValueError("the server or user changed: enter the password again")
         if body.kind is ChannelKind.EMAIL and settings.get("tls") == "none":
             keeps = secret is False and current is not None and current.secret is not None
             if isinstance(secret, str) or keeps:

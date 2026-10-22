@@ -141,6 +141,9 @@ class SilenceRow(Base):
     starts_at: Mapped[datetime] = mapped_column(UTCDateTime)
     ends_at: Mapped[datetime] = mapped_column(UTCDateTime)
     created_by: Mapped[str] = mapped_column(String(64))
+    area: Mapped[list[str] | None] = mapped_column(JSON)
+    """Zones of whoever set it (ADR 0020); None: everything. It mutes only alerts that
+    lie wholly within them."""
     ended_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     ended_by: Mapped[str | None] = mapped_column(String(64))
 

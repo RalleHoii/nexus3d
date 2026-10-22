@@ -29,3 +29,4 @@ To change a decision, add a new ADR that supersedes the old one.
 | [0021](0021-two-factor-authentication.md) | Two-factor authentication: TOTP, recovery codes, passkeys | proposed |
 | [0022](0022-encrypted-secrets.md) | Secrets encrypted at rest | proposed |
 | [0023](0023-alerts-and-notification-channels.md) | Alerts and notification channels | proposed |
+| [0024](0024-inventory-proposals.md) | Inventory proposals from a description | proposed |

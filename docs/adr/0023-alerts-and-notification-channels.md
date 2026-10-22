@@ -38,16 +38,23 @@ suppression of follow-up alerts.
 - **Silences** (maintenance windows) mute a zone or a resource for a limited time (at
   most 7 days), with a reason; who set or ended one is audited. A silenced alert fires
   in the console without a message; when the silence ends while it still fires, the
-  message goes out then. Operators set silences in their area (ADR 0020).
+  message goes out then. Operators set silences in their area (ADR 0020); a silence
+  mutes only alerts that lie wholly within the area of whoever set it, so an operator
+  cannot mute an outage that reaches into zones it does not see. Getting worse while
+  silenced is told when the silence ends.
 - Alerts are evaluated after every sync and every 15 seconds, on stored data only.
   Delivery runs in the background, three attempts with back-off, each recorded with its
-  outcome as a code, never the receiver's answer.
+  outcome as a code, never the receiver's answer. Messages of one alert reach a
+  channel in order, and worse, repeat and resolved messages go only to channels that
+  received the alert itself.
 
 ### Channels
 
 - **E-mail (SMTP)**: host, port, TLS (`starttls`, `tls` or `none`), sender, up to 10
   recipients, optional user and password. Without TLS no password is accepted, so
-  credentials never travel in plain text; certificates are always verified.
+  credentials never travel in plain text; certificates are always verified. A stored
+  password is used only with the server, port, TLS mode and user it was entered for;
+  changing one of them needs the password again.
 - **Discord** and **Slack**: an incoming webhook URL. Only `https://discord.com`,
   `https://discordapp.com` (path `/api/webhooks/…`) and `https://hooks.slack.com`
   (path `/services/…`) are accepted. Slack-compatible servers on the operator's own
@@ -57,7 +64,8 @@ suppression of follow-up alerts.
 - Only administrators create, change, test and delete channels and rules.
 - **Channel secrets** (webhook URLs, the bot token, the SMTP password) are write-only:
   sealed with the vault (ADR 0022), bound to their channel, never returned, logged or
-  exported. A form shows only whether one is set.
+  exported (the HTTP client's request log is off). A form shows only whether one is
+  set. Webhook URLs and tokens are printable ASCII without spaces.
 - **What a message contains**: the rule's name, the state (firing, worse, resolved),
   the incident title, the source or resource name, the status, the zone and the time.
   Never logs, evidence, attributes or addresses. Names come from the infrastructure and

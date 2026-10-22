@@ -313,11 +313,43 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   virtual authenticator).
 - Not in 2b: OIDC; a chat with the AI (that is 2d, proposals from a description).
 
+### 2c Alerts (built and reviewed; ADR 0023 proposed, awaiting approval)
+
+- Rules for incidents (one message per outage), unreadable sources and expiring
+  certificates; scoped to everything, zones, resources or tags; delay against
+  flapping (default 2 minutes), repeats until acknowledged, worse and resolved
+  messages. Evaluated after every sync and every 15 seconds, on stored data.
+- Channels: e-mail (SMTP), Discord, Slack (and Slack-compatible servers the operator
+  lists in `NEXUS3D_ALERT_WEBHOOK_HOSTS`), Telegram. Secrets write-only and sealed;
+  fixed target hosts; messages plain text with status, names and zones only, markup
+  and mentions escaped. Deliveries queued in the evaluation's transaction, three
+  attempts with back-off, outcomes as codes.
+- Maintenance windows per zone or resource, at most 7 days, audited; they mute only
+  what lies within the area of whoever set them.
+- UI: a bell in the header (open alerts, history, acknowledge, mute a zone);
+  Settings → Alerts (channels with a test button, rules).
+- Independent review (subagent, every finding demonstrated): 11 findings, all fixed
+  with tests that fail without the fix (`test_alerts_review.py`). High: a stored SMTP
+  password went to a new server after a change of host. Also: webhook URLs and the
+  Telegram token in the HTTP client's INFO log; a resolution could overtake a retried
+  alert; a channel added during an outage got only the resolution; an operator's
+  silence muted alerts reaching into other zones (migration 0012); Mattermost
+  mentions and links; getting worse during a silence was lost; control characters in
+  webhook URLs gave a 500; silences told hidden from missing resources; resolved
+  alerts were never pruned; the UI could not remove an SMTP password.
+- Found while testing: selects wrapped in their label were named by all their
+  options (bad for screen readers); now labelled by id.
+- Tests: 515 backend, 133 frontend, 30 end-to-end (new `e2e/alerts.spec.ts`: a
+  simulated outage sends exactly one message per channel and its end exactly one,
+  through a local SMTP sink and a Slack-compatible webhook).
+- Not in 2c: ntfy, Gotify, Pushover, Teams, signed generic webhooks (later, plan §6).
+
 ## Open (maintainer)
 
 - Approve ADR 0017 (modelling by hand) and ADR 0019 (AI provider presets), proposed
   with stage 2a, and ADR 0020 (roles and zone scope), 0021 (two-factor
-  authentication) and 0022 (encrypted secrets), proposed with stage 2b.
+  authentication) and 0022 (encrypted secrets), proposed with stage 2b, and ADR 0023
+  (alerts), proposed with stage 2c.
 - Measure `/?perf=300` on a real GPU (ADR 0008).
 - Live evaluation of the AI assistant with your key (`make eval-llm`, costs money).
 - GitHub Actions is paused (manual trigger only) until the monthly minutes reset;

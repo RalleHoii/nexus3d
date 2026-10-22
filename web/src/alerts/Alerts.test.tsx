@@ -41,9 +41,11 @@ const mail: AlertChannel = {
 
 type Call = { url: string; method: string; body: unknown };
 let calls: Call[];
+let mailWithPassword = false;
 
 beforeEach(() => {
   calls = [];
+  mailWithPassword = false;
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string, init?: RequestInit) => {
@@ -57,7 +59,8 @@ beforeEach(() => {
       if (url === "/api/v1/alerts/silences" && method === "GET") return json([]);
       if (url === "/api/v1/alerts/silences" && method === "POST") return json({}, 201);
       if (url === "/api/v1/zones") return json([{ name: "edge-vps", color: null, description: null, parent: null, declared: false, resources: 8, fixed: [] }]);
-      if (url === "/api/v1/alerts/channels" && method === "GET") return json([mail]);
+      if (url === "/api/v1/alerts/channels" && method === "GET") return json([{ ...mail, secret_set: mailWithPassword }]);
+      if (url === "/api/v1/alerts/channels/c1" && method === "PUT") return json(mail);
       if (url === "/api/v1/alerts/channels" && method === "POST") return json({ ...mail, id: "c2" }, 201);
       if (url === "/api/v1/alerts/channels/c1/test") return json({ sent: false, error: "smtp_auth" });
       if (url === "/api/v1/alerts/rules" && method === "GET") return json([]);
@@ -177,6 +180,21 @@ describe("the alerts settings", () => {
         repeat_minutes: 0,
         notify_resolved: true,
       });
+    });
+  });
+
+  it("removes a stored SMTP password only when asked", async () => {
+    mailWithPassword = true;
+    renderPanel();
+    const channels = await screen.findByRole("region", { name: "Channels" });
+    fireEvent.click(await within(channels).findByRole("button", { name: "Edit" }));
+    const form = within(channels).getByRole("form", { name: "Edit channel mail" });
+    expect(within(form).getByText(/a new server, port, encryption or user needs it again/)).toBeDefined();
+    fireEvent.click(within(form).getByLabelText("Remove the stored password"));
+    fireEvent.click(within(form).getByRole("button", { name: "Save channel" }));
+    await waitFor(() => {
+      const put = calls.find((c) => c.url === "/api/v1/alerts/channels/c1" && c.method === "PUT");
+      expect((put?.body as { secret?: string } | undefined)?.secret).toBe("");
     });
   });
 });

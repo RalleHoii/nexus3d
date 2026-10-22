@@ -4,6 +4,7 @@ infrastructure and are untrusted, so every channel gets plain text with markup a
 mentions neutralised."""
 
 import asyncio
+import logging
 import re
 import smtplib
 import socket
@@ -21,6 +22,10 @@ import httpx2 as httpx
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from nexus3d.alerts.models import ChannelKind, MessageKind
+
+# The HTTP client logs every request URL at INFO; a webhook URL or a Telegram URL is a
+# secret (ADR 0023). Only warnings and errors are logged, and those name no URL.
+logging.getLogger("httpx2").setLevel(logging.WARNING)
 
 HOST = re.compile(
     r"^(?=.{1,253}$)[A-Za-z0-9]([A-Za-z0-9-]{0,62}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,62}[A-Za-z0-9])?)*$"
@@ -110,6 +115,8 @@ def check_secret(
     """The secret of a channel, validated: the webhook URL, the bot token or the SMTP
     password (ValueError otherwise, without repeating the secret)."""
     secret = secret.strip()
+    if kind is not ChannelKind.EMAIL and any(ord(c) <= 0x20 or ord(c) >= 0x7F for c in secret):
+        raise ValueError("must not contain spaces, control or non-ASCII characters")
     if kind is ChannelKind.EMAIL:
         if not settings.get("username"):
             raise ValueError("a password needs a user name")
@@ -117,6 +124,8 @@ def check_secret(
             raise ValueError("without TLS no password is sent: choose starttls or tls")
         if not 1 <= len(secret) <= 256:
             raise ValueError("the password must have 1 to 256 characters")
+        if any(ord(c) < 0x20 or ord(c) == 0x7F for c in secret):
+            raise ValueError("the password must not contain control characters")
         return secret
     if kind is ChannelKind.TELEGRAM:
         if not BOT_TOKEN.fullmatch(secret):
@@ -213,8 +222,11 @@ def discord_text(message: Message) -> str:
 
 
 def slack_text(message: Message) -> str:
-    """Slack's control characters escaped (no <!channel>, no links); sent as plain text."""
+    """Slack's control characters escaped (no <!channel>, no links); sent as plain text.
+    Slack-compatible servers (Mattermost, Rocket.Chat) render Markdown and resolve
+    @channel even then: mentions, links and images are broken with a zero-width space."""
     text = message.text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    text = text.replace("@", "@\u200b").replace("](", "]\u200b(").replace("![", "!\u200b[")
     return text[:3000]
 
 
@@ -271,6 +283,8 @@ async def _post(http: httpx.AsyncClient, url: str, body: dict[str, Any]) -> None
         response = await http.post(url, json=body, timeout=TIMEOUT_SECONDS)
     except httpx.TimeoutException:
         raise DeliveryError("timeout") from None
+    except httpx.InvalidURL:
+        raise DeliveryError("invalid_url") from None
     except httpx.HTTPError:
         raise DeliveryError("connect") from None  # the URL holds the secret: not logged
     if not 200 <= response.status_code < 300:
@@ -299,6 +313,8 @@ def _send_mail(settings: EmailSettings, password: str | None, message: Message) 
             if settings.username and password:
                 client.login(settings.username, password)
             client.send_message(mail)
+    except UnicodeError:
+        raise DeliveryError("encoding") from None
     except smtplib.SMTPAuthenticationError:
         raise DeliveryError("smtp_auth") from None
     except smtplib.SMTPRecipientsRefused:
