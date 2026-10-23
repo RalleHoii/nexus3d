@@ -280,6 +280,13 @@ class Runtime:
         self.listeners: list[Callable[[], None]] = []
         """Told after every refresh (e.g. the alerts, to evaluate at once)."""
         self._lock = asyncio.Lock()
+        self.started_at = clock.now()
+        self.last_round_at: datetime | None = None
+        """When the last refresh finished reading every source."""
+
+    def round_age(self) -> float:
+        """Seconds since the last finished round (or since the start, before one)."""
+        return (self.clock.now() - (self.last_round_at or self.started_at)).total_seconds()
 
     async def refresh(
         self, note: Note | None = None, change: Callable[[], None] | None = None
@@ -293,6 +300,7 @@ class Runtime:
             ids: list[uuid.UUID] = []
             for source in list(self.sources):
                 ids += await sync_source(source, self.factory, self.clock)
+            self.last_round_at = self.clock.now()
             ok = True
             try:
                 ids += await asyncio.to_thread(self._evaluate, note)

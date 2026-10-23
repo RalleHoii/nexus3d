@@ -224,6 +224,18 @@ The same settings can also be fixed through `.env` (see `.env.example`), e.g.
 The console then shows them as set by the server. Data lives in the `nexus3d-data`
 volume.
 
+## Watching Nexus3d itself
+
+- `/api/v1/health` (open, no names) reports the version and two checks: the database
+  reads, and the sources were read within the last rounds (at least 5 minutes). It
+  answers 503 when the database cannot be read; the container's health check uses it.
+- An alert rule for **unreadable sources** also fires when Nexus3d has stopped reading
+  its sources altogether.
+- With `NEXUS3D_METRICS_TOKEN` set, Prometheus can scrape `/api/v1/metrics` with that
+  token (`authorization: { credentials: <token> }`): sources up and their last read,
+  resources by status, open incidents, firing alerts, failed alert messages,
+  connected agents, a stalled sync.
+
 ## Other Docker platforms
 
 The image needs nothing but the `Dockerfile` in the repository root, so any platform

@@ -1,6 +1,7 @@
 """Resources declared by hand, their checks and declared relations (ADR 0016)."""
 
 import asyncio
+import gc
 import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -234,13 +235,20 @@ def test_untrusted_documents_have_only_plain_types() -> None:
 
 
 def test_the_largest_documents_are_read_quickly() -> None:
-    started = time.perf_counter()
-    for text in (
-        "[" + ",".join(["{}"] * 99_000) + "]",
-        "\n".join(f"k{i}: v" for i in range(49_000)),
-    ):
-        parse_document(text)
-    assert time.perf_counter() - started < 5  # about one second on a laptop
+    # What earlier tests left in this process is not scanned by the garbage collector
+    # while the parser is timed: only the parser's own work counts.
+    gc.collect()
+    gc.freeze()
+    try:
+        started = time.perf_counter()
+        for text in (
+            "[" + ",".join(["{}"] * 99_000) + "]",
+            "\n".join(f"k{i}: v" for i in range(49_000)),
+        ):
+            parse_document(text)
+        assert time.perf_counter() - started < 5  # about one second on a laptop
+    finally:
+        gc.unfreeze()
 
 
 def test_the_operators_file_may_use_anchors(tmp_path: Path) -> None:

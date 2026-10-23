@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from typing import Annotated
 
 from fastapi import Depends, Request
+from pydantic import SecretStr
 from sqlalchemy.orm import Session
 
 from nexus3d.agents.hub import AgentHub
@@ -64,6 +65,10 @@ class AppContext:
     alerts: AlertService | None = None
     agents: AgentHub | None = None
     """Live links of servers with a Nexus3d agent (ADR 0025)."""
+    stalled: Callable[[], float | None] = lambda: None
+    """Seconds the sync loop has stalled, or None."""
+    metrics_token: SecretStr | None = None
+    """``NEXUS3D_METRICS_TOKEN``: ``/api/v1/metrics`` answers only with it."""
     """``NEXUS3D_WEBAUTHN_RP_ID``; default: the host the console is served from."""
     writes: asyncio.Lock = field(default_factory=asyncio.Lock)
     """Settings changes wait here, not in a worker thread holding a connection."""

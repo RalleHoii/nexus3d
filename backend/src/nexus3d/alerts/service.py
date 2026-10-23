@@ -60,9 +60,12 @@ class AlertService:
         parents: Callable[[Session], dict[str, str | None]] = lambda _: {},
         webhook_hosts: Collection[str] = (),
         http: Callable[[], httpx.AsyncClient] | None = None,
+        stalled: Callable[[], float | None] = lambda: None,
     ) -> None:
-        """``parents``: zone -> parent zone, as the console's settings declare them."""
+        """``parents``: zone -> parent zone, as the console's settings declare them;
+        ``stalled``: seconds the sync loop has stalled, or None."""
         self._parents = parents
+        self._stalled = stalled
         self._factory = factory
         self._clock = clock
         self._vault = vault
@@ -96,7 +99,7 @@ class AlertService:
 
     def _evaluate(self) -> None:
         with transaction(self._factory) as session:
-            evaluate(session, self._clock.now(), self._parents(session))
+            evaluate(session, self._clock.now(), self._parents(session), self._stalled())
 
     def _due(self) -> list[uuid.UUID]:
         with self._factory() as session:

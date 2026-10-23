@@ -847,7 +847,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Health */
+        /**
+         * Get Health
+         * @description Coarse checks only (no names): the console answers, its database reads, its
+         *     sources are read. 503 when the database cannot be read.
+         */
         get: operations["getHealth"];
         put?: never;
         post?: never;
@@ -2275,13 +2279,27 @@ export interface components {
         };
         /** Health */
         Health: {
+            checks: components["schemas"]["HealthChecks"];
             /**
              * Status
-             * @constant
+             * @enum {string}
              */
-            status: "ok";
+            status: "ok" | "degraded" | "failed";
             /** Version */
             version: string;
+        };
+        /** HealthChecks */
+        HealthChecks: {
+            /**
+             * Database
+             * @enum {string}
+             */
+            database: "ok" | "failed";
+            /**
+             * Sync
+             * @enum {string}
+             */
+            sync: "ok" | "stalled";
         };
         /** HttpCheck */
         HttpCheck: {
@@ -6422,6 +6440,15 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Health"];
+                };
+            };
+            /** @description The database cannot be read */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

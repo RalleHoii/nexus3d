@@ -1829,8 +1829,15 @@
       },
       "Health": {
         "properties": {
+          "checks": {
+            "$ref": "#/components/schemas/HealthChecks"
+          },
           "status": {
-            "const": "ok",
+            "enum": [
+              "ok",
+              "degraded",
+              "failed"
+            ],
             "title": "Status",
             "type": "string"
           },
@@ -1841,9 +1848,36 @@
         },
         "required": [
           "status",
-          "version"
+          "version",
+          "checks"
         ],
         "title": "Health",
+        "type": "object"
+      },
+      "HealthChecks": {
+        "properties": {
+          "database": {
+            "enum": [
+              "ok",
+              "failed"
+            ],
+            "title": "Database",
+            "type": "string"
+          },
+          "sync": {
+            "enum": [
+              "ok",
+              "stalled"
+            ],
+            "title": "Sync",
+            "type": "string"
+          }
+        },
+        "required": [
+          "database",
+          "sync"
+        ],
+        "title": "HealthChecks",
         "type": "object"
       },
       "HttpCheck": {
@@ -9025,6 +9059,7 @@
     },
     "/api/v1/health": {
       "get": {
+        "description": "Coarse checks only (no names): the console answers, its database reads, its\nsources are read. 503 when the database cannot be read.",
         "operationId": "getHealth",
         "responses": {
           "200": {
@@ -9036,6 +9071,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            },
+            "description": "The database cannot be read"
           }
         },
         "summary": "Get Health",

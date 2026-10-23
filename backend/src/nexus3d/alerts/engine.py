@@ -125,8 +125,18 @@ def incident_conditions(session: Session, scope: Scope, inv: Inventory) -> dict[
     return out
 
 
-def source_conditions(session: Session) -> dict[str, Condition]:
+def source_conditions(session: Session, stalled_for: float | None = None) -> dict[str, Condition]:
+    """Sources that cannot be read; and the console itself when its reading of every
+    source has stalled for ``stalled_for`` seconds."""
     out: dict[str, Condition] = {}
+    if stalled_for is not None:
+        out["console:sync"] = Condition(
+            title=f"Nexus3d has not read its sources for {int(stalled_for // 60)} minutes",
+            severity=Status.DOWN,
+            zones=None,
+            resource_ids=[],
+            subject_ids=[],
+        )
     for source in session.scalars(select(SourceRow).where(SourceRow.last_sync_error.is_not(None))):
         code = (source.last_sync_error or "").split(":", 1)[0][:40]
         out[f"source:{source.id}"] = Condition(
@@ -196,8 +206,14 @@ class Outcome:
     resolved: int = 0
 
 
-def evaluate(session: Session, now: datetime, parents: dict[str, str | None]) -> Outcome:
-    """Bring every alert in line with what holds now; queue the messages that are due."""
+def evaluate(
+    session: Session,
+    now: datetime,
+    parents: dict[str, str | None],
+    stalled_for: float | None = None,
+) -> Outcome:
+    """Bring every alert in line with what holds now; queue the messages that are due.
+    ``stalled_for``: seconds the sync loop has stalled, if it has."""
     outcome = Outcome()
     resources = {
         r.id: r
@@ -229,7 +245,7 @@ def evaluate(session: Session, now: datetime, parents: dict[str, str | None]) ->
         if rule.trigger is Trigger.INCIDENT:
             conditions = incident_conditions(session, scope, inv)
         elif rule.trigger is Trigger.SOURCE:
-            conditions = source_conditions(session)
+            conditions = source_conditions(session, stalled_for)
         else:
             conditions = certificate_conditions(scope, inv)
         targets = [channels[uuid.UUID(c)] for c in rule.channel_ids if _known(c, channels)]

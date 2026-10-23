@@ -138,6 +138,10 @@ class AgentHub:
 
     # --- what the console asks ---
 
+    def connected(self) -> list[str]:
+        """The sources whose agent is connected now."""
+        return sorted(self._links)
+
     def state(self, source: str) -> LinkState | None:
         link = self._links.get(source)
         if link is None:

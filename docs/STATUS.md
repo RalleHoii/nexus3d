@@ -411,6 +411,15 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   The secret key is never in a copy (ADR 0022). Tested: consistency under writes,
   retention, schedule, restore, a broken copy refused (`test_backup.py`).
 
+### Nexus3d watches itself (phase 2 plan §9.3)
+
+- `/api/v1/health` reports the database and the sync (503 if the database cannot be
+  read); a stalled sync (4 missed rounds, at least 5 minutes) degrades it and fires
+  rules for unreadable sources; `/api/v1/metrics` for Prometheus only with
+  `NEXUS3D_METRICS_TOKEN` (`test_health.py`).
+- Supply chain (signed images, SBOM, dependency updates, scans) waits for GitHub
+  Actions.
+
 ## Open (maintainer)
 
 - Approve ADR 0017 (modelling by hand) and ADR 0019 (AI provider presets), proposed
@@ -435,6 +444,13 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   ready (then the tag `v0.1.0`).
 
 ## Known issues and decisions pending
+
+- Tests: every app instance in one test process leaves about 8,000 SQLAlchemy
+  objects behind (copies of the schema held by a statement cache; seen since at
+  least stage 2c). With ~250 apps in the suite the heap reaches two million objects
+  and garbage collection slows the timing test of the document parser (now measured
+  with the earlier heap frozen). A running console has one app and is not affected.
+  The source of the copies is still to be found.
 
 - Relations across sources are only declared by hand (ADR 0016); connectors do not
   discover them.

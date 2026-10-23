@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     """Previous keys (comma separated) during a rotation: secrets are sealed again with
     the current key at start."""
 
+    metrics_token: SecretStr | None = None
+    """Bearer token for ``/api/v1/metrics`` (Prometheus); without it there are none."""
     backup_interval_hours: float = Field(default=24, ge=0)
     """Copy the SQLite database this often (0: never); see ``nexus3d.backup``."""
     backup_keep: int = Field(default=7, ge=1, le=365)

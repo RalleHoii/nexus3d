@@ -87,12 +87,20 @@ def create_app(
         with transaction(factory) as session:
             if resealed := reseal_secrets(session, vault, clock.now()):
                 log.info("sealed %d secret(s) with the current key", resealed)
+        # The sync loop counts as stalled after four missed rounds, at least 5 minutes.
+        stall = max(300.0, 4.0 * settings.sync_interval_seconds)
+
+        def stalled() -> float | None:
+            age = runtime.round_age()
+            return age if age > stall else None
+
         alerts = AlertService(
             factory,
             clock,
             vault,
             parents=lambda session: {z.name: z.parent for z in store.load(session).zones},
             webhook_hosts=settings.alert_webhook_hosts,
+            stalled=stalled,
         )
         runtime.listeners.append(alerts.kick)
         agents = AgentHub(factory, clock, on_change=runtime.refresh)
@@ -134,6 +142,8 @@ def create_app(
             webauthn_rp_id=settings.webauthn_rp_id,
             alerts=alerts,
             agents=agents,
+            stalled=stalled,
+            metrics_token=settings.metrics_token,
         )
         app.state.wiring = wiring
         await runtime.refresh()

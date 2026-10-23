@@ -188,9 +188,12 @@ test("the same with the keyboard only", async ({ page }) => {
   await expect(row(page, "docker-host")).toBeVisible({ timeout: 20_000 });
   await page.keyboard.press("Control+k");
   await palette.fill("docker-host");
+  await expect(page.getByRole("option", { name: /^docker-host/ }).first()).toBeVisible();
   await page.keyboard.press("Enter");
   await page.keyboard.press("Control+k");
   await palette.fill("connect docker-host to switch-2");
+  // The entries to connect follow the selection: wait until they are listed.
+  await expect(page.getByRole("option", { name: /Connect docker-host to switch-2/ })).toBeVisible();
   await shot(page, "connect-palette");
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Connect" });

@@ -54,3 +54,5 @@ First version for self-hosters.
   Servers adds, revokes and removes servers and shows the agent's snippet.
 - Automatic copies of the database (daily, the newest seven kept, checked before they
   are kept); `nexus3d backup` and `nexus3d restore`.
+- Nexus3d watches itself: health checks (database, sync), an alert when it stops
+  reading its sources, and optional Prometheus metrics with a token.
