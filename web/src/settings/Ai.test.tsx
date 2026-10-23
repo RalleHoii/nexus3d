@@ -74,4 +74,35 @@ describe("Settings → AI (ADR 0026)", () => {
     expect(screen.queryByRole("radiogroup", { name: "Provider" })).toBeNull();
     expect(screen.getByText(/NEXUS3D_AI_ENABLED/)).toBeDefined();
   });
+
+  it("tests the connection and shows the provider's reason as text", async () => {
+    vi.mocked(fetch).mockImplementation((url: string | URL | Request) => {
+      if (url === "/api/v1/settings/assistant/test") {
+        return Promise.resolve(
+          Response.json({
+            ok: false,
+            failure: "payment_required",
+            detail: "HTTP 402: This request requires more credits, or <b>fewer</b> max_tokens.",
+            model: "openai/gpt-test",
+            endpoint: "openrouter.ai",
+            seconds: 0.4,
+            input_tokens: 0,
+            output_tokens: 0,
+          }),
+        );
+      }
+      return Promise.resolve(Response.json(settings));
+    });
+    show(settings);
+    fireEvent.click(screen.getByRole("button", { name: "Test the connection" }));
+    expect(await screen.findByText(/Does not work: the provider wants credits or payment/)).toBeDefined();
+    const detail = screen.getByText(/HTTP 402: This request requires more credits/);
+    expect(detail.textContent).toContain("<b>fewer</b>");
+    expect(detail.querySelector("b")).toBeNull();
+  });
+
+  it("offers the test only for a provider in use", () => {
+    show({ ...settings, assistant: { ...settings.assistant, provider: "none", active: false } });
+    expect(screen.queryByRole("button", { name: "Test the connection" })).toBeNull();
+  });
 });

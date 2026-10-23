@@ -7,35 +7,16 @@ import { useCan } from "../auth/session";
 import { EvidenceDialog } from "../console/EvidenceDialog";
 import { errorText } from "../settings/save";
 import { recall, remember } from "../ui/remember";
+import { failureText, providerProblem } from "./failures";
 import { segments } from "./segments";
 
 const MAX_QUESTION = 2000;
-
-const FAILURES: Record<string, string> = {
-  auth: "the provider refused the API key",
-  rate_limited: "the provider limits requests just now; try again later",
-  unavailable: "the provider cannot be reached",
-  timeout: "it took too long",
-  bad_request: "the provider refused the request",
-  refused: "the model declined to answer",
-  truncated: "the answer was cut off",
-  invalid_output: "the model's answer was not usable",
-  turn_limit: "it needed too many steps; ask something narrower",
-  interrupted: "the server restarted meanwhile",
-  busy: "the assistant was busy; ask again",
-  empty_answer: "the model gave an empty answer",
-  internal_error: "something went wrong on the server",
-  switched_off: "AI was switched off meanwhile",
-};
 
 const SENDS =
   "your question and this conversation; the names, types, zones and status of the resources you can see; the open incidents; and what its read-only checks return (status, dependencies, changes, logs after redaction)";
 
 const small = "mono-label rounded-md border border-line px-2 py-1 text-muted hover:border-line-strong hover:text-fg disabled:opacity-40";
 
-function failure(code: string | null): string {
-  return (code && FAILURES[code]) ?? "it failed";
-}
 
 function Answer({
   message,
@@ -57,7 +38,12 @@ function Answer({
     );
   }
   if (message.state === "failed") {
-    return <p className="text-sm text-down">No answer: {failure(message.failure)}.</p>;
+    return (
+      <p className="text-sm text-down">
+        No answer: {failureText(message.failure)}.
+        {providerProblem(message.failure) ? " An administrator sees the provider's reason with Settings → AI → Test the connection." : null}
+      </p>
+    );
   }
   const tokens = message.input_tokens + message.output_tokens;
   return (

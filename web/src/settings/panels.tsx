@@ -9,6 +9,7 @@ import {
   type SourceConfig,
 } from "../api/client";
 import { timeAgo } from "../ui/time";
+import { ConnectionCheck } from "./ConnectionCheck";
 import { Choice, Panel, type PanelProps, Pinned, Submit, TextField } from "./kit";
 import { hostname, PRESETS, presetOf, type ProviderPreset } from "./providers";
 import { inputClass, useSave } from "./save";
@@ -495,6 +496,7 @@ export function AssistantPanel({ settings, submitLabel, onSaved }: PanelProps) {
           <Submit label={submitLabel} busy={save.isPending} error={save.error} saved={saved} />
         </form>
       )}
+      {a.active ? <ConnectionCheck /> : null}
     </Panel>
   );
 }

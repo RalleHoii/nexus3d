@@ -422,6 +422,27 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   testing the fixes: every copy left `-wal`/`-shm` files beside it (copies are now
   single files).
 
+### AI providers that did not answer (maintainer's report 2026-10-23)
+
+- Reported: OpenAI and OpenRouter connected, but nothing worked. Not reproducible
+  here without a key; the console only said "bad_request". Fixed what the APIs
+  document and the adapter got wrong or hid:
+  - OpenAI's current models (GPT-5, o-series) refuse `max_tokens` (HTTP 400): the
+    adapter sends `max_completion_tokens` to api.openai.com, and switches once to the
+    other name when any server refuses the one sent.
+  - OpenRouter refuses a request whose reserved answer length the credits do not
+    cover (HTTP 402), and answers 404 when the model takes no tools or no endpoint
+    fits "zero data retention": now `payment_required` and `not_found`, a model
+    without tools is asked without them, and a server without structured output
+    gets the JSON request as plain text.
+  - **Test the connection** (Settings → AI, administrators, 10 a minute, audited)
+    shows the provider's own reason, shortened, with the request's key and key-like
+    strings masked, as text. The same reason is in the server log.
+- Tests: `test_llm_adapters.py` (real error shapes of OpenAI and OpenRouter),
+  `test_assistant_check.py` (the whole path with OpenRouter's 402, 401 and 404),
+  `Ai.test.tsx`. Still needs your try with your key: the test button tells what is
+  wrong if it still fails.
+
 ### Assistant chat and switching AI off (ADR 0026, maintainer's request 2026-10-23)
 
 - **No AI** (Settings → AI, the setup assistant's first choice, `NEXUS3D_AI_ENABLED`):

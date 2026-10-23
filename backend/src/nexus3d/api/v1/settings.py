@@ -5,11 +5,14 @@ changed here. The AI provider's API key can be set and removed, never read back.
 """
 
 import asyncio
+import collections
+import time
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
 from nexus3d.api import scope as area
+from nexus3d.api.assistant import require_assistant
 from nexus3d.api.context import AppContext, ContextDep
 from nexus3d.api.problems import PROBLEM_RESPONSES
 from nexus3d.api.security import AdminDep, CurrentUser, UserDep
@@ -18,6 +21,7 @@ from nexus3d.audit.log import record
 from nexus3d.config import ManualSourceConfig, NexusConfig, ProbeSourceConfig, SourceConfig
 from nexus3d.db import transaction
 from nexus3d.domain import AuditAction, AuditOutcome, Role
+from nexus3d.llm import LLMError, LLMFailure, Usage, parse_json_object
 from nexus3d.preferences import store
 from nexus3d.preferences.portable import (
     ImportPlan,
@@ -306,6 +310,80 @@ async def set_sources(
 
     await apply_change(context, user, change)
     return _view(context, request)
+
+
+class AssistantTest(BaseModel):
+    ok: bool
+    failure: str | None
+    """A coarse code, as in investigations and the chat."""
+    detail: str | None
+    """The provider's own words (HTTP status and message, shortened, key-like strings
+    masked): untrusted text, shown as text."""
+    model: str | None
+    endpoint: str | None
+    seconds: float
+    input_tokens: int
+    output_tokens: int
+
+
+_TESTS: collections.deque[float] = collections.deque()
+TESTS_PER_MINUTE = 10
+_TEST_SCHEMA = {
+    "type": "object",
+    "properties": {"ok": {"type": "boolean"}},
+    "required": ["ok"],
+    "additionalProperties": False,
+}
+
+
+@router.post("/assistant/test", operation_id="testAssistant")
+async def test_assistant(context: ContextDep, user: AdminDep) -> AssistantTest:
+    """One small request to the saved provider, as investigations and the chat make
+    it, and what came back. Nothing about the infrastructure is sent."""
+    provider = require_assistant(context)
+    now = time.monotonic()
+    while _TESTS and now - _TESTS[0] > 60:
+        _TESTS.popleft()
+    if len(_TESTS) >= TESTS_PER_MINUTE:
+        raise HTTPException(429, f"At most {TESTS_PER_MINUTE} tests a minute")
+    _TESTS.append(now)
+    d = provider.disclosure
+    usage, model, failure, detail = Usage(), d.model, None, None
+    try:
+        async with asyncio.timeout(60):
+            conversation = provider.start(
+                "You check that the connection to you works.", [], _TEST_SCHEMA
+            )
+            turn = await conversation.send(text='Answer with exactly {"ok": true}.')
+        usage, model = turn.usage, turn.model or model
+        if parse_json_object(turn.text).get("ok") is not True:
+            failure = LLMFailure.INVALID_OUTPUT.value
+    except LLMError as exc:
+        usage, model = exc.usage, exc.model or model
+        failure, detail = exc.failure.value, exc.detail or None
+    except TimeoutError:
+        failure = LLMFailure.TIMEOUT.value
+    seconds = round(time.monotonic() - now, 2)
+    with context.session_factory() as session:
+        record(
+            session,
+            at=context.clock.now(),
+            actor=user.username,
+            action=AuditAction.SETTINGS_CHANGED,
+            outcome=AuditOutcome.FAILED if failure else AuditOutcome.SUCCESS,
+            detail=f"AI connection tested: {failure or 'ok'} ({d.endpoint}, {model})"[:1000],
+        )
+        session.commit()
+    return AssistantTest(
+        ok=failure is None,
+        failure=failure,
+        detail=detail,
+        model=model,
+        endpoint=d.endpoint,
+        seconds=seconds,
+        input_tokens=usage.input_tokens,
+        output_tokens=usage.output_tokens,
+    )
 
 
 @router.put("/assistant", operation_id="setAssistant")

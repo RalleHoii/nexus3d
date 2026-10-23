@@ -21,6 +21,12 @@ class LLMFailure(StrEnum):
     UNAVAILABLE = "unavailable"
     TIMEOUT = "timeout"
     BAD_REQUEST = "bad_request"
+    PAYMENT = "payment_required"
+    """The provider wants credits or payment (OpenRouter: also too few for the
+    requested answer length)."""
+    NOT_FOUND = "not_found"
+    """No such model at that address, or no endpoint fits (OpenRouter: tools, data
+    policy)."""
     REFUSED = "refused"
     TRUNCATED = "truncated"
     INVALID_OUTPUT = "invalid_output"
@@ -29,12 +35,37 @@ class LLMFailure(StrEnum):
 
 
 class LLMError(Exception):
-    def __init__(self, failure: LLMFailure, usage: "Usage | None" = None, model: str = "") -> None:
+    def __init__(
+        self,
+        failure: LLMFailure,
+        usage: "Usage | None" = None,
+        model: str = "",
+        *,
+        detail: str = "",
+    ) -> None:
         super().__init__(failure.value)
         self.failure = failure
         self.usage = usage or Usage()
         """Tokens billed for the failed response, if any."""
         self.model = model
+        self.detail = detail
+        """The provider's own words, bounded and with key-like strings masked: logged,
+        and shown to administrators when they test the connection; never stored."""
+
+
+_SECRETISH = re.compile(r"(sk-[A-Za-z0-9_\-]{6,}|Bearer\s+\S+|[A-Za-z0-9_\-]{32,})")
+
+
+def provider_detail(text: object, limit: int = 300, *, secret: str | None = None) -> str:
+    """A provider's error message as plain, short text without anything key-like,
+    and never ``secret`` (the key the request was sent with)."""
+    raw = str(text or "")
+    if secret:
+        raw = raw.replace(secret, "…")
+    raw = " ".join(raw.split())
+    cleaned = "".join(c for c in raw if c.isprintable())
+    masked = _SECRETISH.sub("…", cleaned)
+    return masked if len(masked) <= limit else masked[: limit - 1] + "…"
 
 
 @dataclass(frozen=True, slots=True)

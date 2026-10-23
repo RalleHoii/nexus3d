@@ -286,7 +286,9 @@ def test_openai_compatible_retries_once_with_structured_output() -> None:
         (401, LLMFailure.AUTH),
         (429, LLMFailure.RATE_LIMITED),
         (503, LLMFailure.UNAVAILABLE),
-        (404, LLMFailure.BAD_REQUEST),
+        (404, LLMFailure.NOT_FOUND),
+        (402, LLMFailure.PAYMENT),
+        (400, LLMFailure.BAD_REQUEST),
     ],
 )
 def test_openai_compatible_failures_become_coarse_codes(status: int, failure: LLMFailure) -> None:
@@ -385,3 +387,83 @@ def test_openai_compatible_content_filter_is_a_refusal() -> None:
 def test_base_url_must_not_carry_a_query() -> None:
     with pytest.raises(ValueError, match="query"):
         validate_base_url("http://127.0.0.1:11434/v1?key=1")
+
+
+# --- what OpenAI and OpenRouter refuse, and how the adapter copes ---
+
+
+def _error(status: int, message: str) -> httpx2.Response:
+    return httpx2.Response(status, json={"error": {"message": message, "code": status}})
+
+
+def _hosted(recorder: Recorder, base_url: str) -> OpenAICompatibleProvider:
+    client = httpx2.AsyncClient(transport=httpx2.MockTransport(recorder))
+    return OpenAICompatibleProvider(base_url, "gpt-test", KEY, http_client=client)
+
+
+def test_openai_gets_the_answer_length_by_its_current_name() -> None:
+    recorder = Recorder(_chat({"role": "assistant", "content": "{}"}))
+    asyncio.run(
+        _hosted(recorder, "https://api.openai.com/v1").start("s", [], SCHEMA).send(text="x")
+    )
+    body = recorder.body(0)
+    assert "max_completion_tokens" in body and "max_tokens" not in body
+
+
+def test_a_server_that_refuses_max_tokens_gets_the_other_name_once_and_keeps_it() -> None:
+    refused = _error(
+        400,
+        "Unsupported parameter: 'max_tokens' is not supported with this model. "
+        "Use 'max_completion_tokens' instead.",
+    )
+    ok = _chat({"role": "assistant", "content": "{}"})
+    recorder = Recorder(refused, ok, ok)
+    provider = _hosted(recorder, "https://llm.example.net/v1")
+    asyncio.run(provider.start("s", [], SCHEMA).send(text="x"))
+    asyncio.run(provider.start("s", [], SCHEMA).send(text="y"))
+    assert "max_tokens" in recorder.body(0)
+    assert "max_completion_tokens" in recorder.body(1) and "max_tokens" not in recorder.body(1)
+    assert "max_completion_tokens" in recorder.body(2)  # kept for later requests
+
+
+def test_a_model_without_tools_answers_without_them() -> None:
+    recorder = Recorder(
+        _error(
+            404, "No endpoints found that support tool use. To learn more about provider routing..."
+        ),
+        _chat({"role": "assistant", "content": '{"verdict": "probable"}'}),
+    )
+    conversation = _hosted(recorder, "https://openrouter.ai/api/v1").start("s", [TOOL], SCHEMA)
+    turn = asyncio.run(conversation.send(text="x"))
+    assert parse_json_object(turn.text) == {"verdict": "probable"}
+    assert "tools" in recorder.body(0) and "tools" not in recorder.body(1)
+
+
+def test_no_structured_output_falls_back_to_plain_json() -> None:
+    recorder = Recorder(
+        _chat({"role": "assistant", "content": "Probably the database."}),
+        _error(400, "response_format json_schema is not supported by this model"),
+        _chat({"role": "assistant", "content": '{"verdict": "inconclusive"}'}),
+    )
+    conversation = _hosted(recorder, "https://openrouter.ai/api/v1").start("s", [TOOL], SCHEMA)
+    turn = asyncio.run(conversation.send(text="x"))
+    assert parse_json_object(turn.text) == {"verdict": "inconclusive"}
+    assert "response_format" not in recorder.body(2) and "tools" not in recorder.body(2)
+
+
+def test_the_providers_reason_is_kept_short_and_without_keys(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    message = (
+        "This request requires more credits, or fewer max_tokens. You requested up to "
+        f"16000 tokens, but can only afford 812. Key {KEY} " + "x" * 500
+    )
+    conversation = _hosted(Recorder(_error(402, message)), "https://openrouter.ai/api/v1").start(
+        "s", [], SCHEMA
+    )
+    with pytest.raises(LLMError) as raised:
+        asyncio.run(conversation.send(text="x"))
+    detail = raised.value.detail
+    assert raised.value.failure is LLMFailure.PAYMENT
+    assert detail.startswith("HTTP 402: This request requires more credits")
+    assert len(detail) <= 320 and KEY not in detail and KEY not in caplog.text

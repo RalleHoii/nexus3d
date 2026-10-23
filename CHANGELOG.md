@@ -58,6 +58,10 @@ First version for self-hosters.
   Conversations per account. **No AI** switch (Settings → AI, setup assistant,
   `NEXUS3D_AI_ENABLED`) hides every AI element and sends nothing anywhere.
 - Escape closes a dialog also after saving dropped the focus out of it.
+- AI providers: **Test the connection** (Settings → AI) shows the provider's own
+  reason; OpenAI's newer models get `max_completion_tokens`; credits (402), unknown
+  models (404) and models without tools or structured output on OpenRouter are told
+  apart or handled instead of failing as "bad request".
 - Automatic copies of the database (daily, the newest seven kept, checked before they
   are kept); `nexus3d backup` and `nexus3d restore`. How often, how many and the
   folder are set in Settings → Backup, which also shows the database, the copies and

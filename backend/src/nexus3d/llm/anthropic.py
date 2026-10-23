@@ -16,6 +16,7 @@ from nexus3d.llm import (
     ToolSpec,
     Turn,
     Usage,
+    provider_detail,
 )
 from nexus3d.llm import ToolCall as Call
 
@@ -38,6 +39,10 @@ def _failure(exc: anthropic.APIError) -> LLMFailure:
     """Map SDK errors to coarse codes. Provider error text is logged, never stored."""
     if isinstance(exc, anthropic.AuthenticationError | anthropic.PermissionDeniedError):
         return LLMFailure.AUTH
+    if isinstance(exc, anthropic.NotFoundError):
+        return LLMFailure.NOT_FOUND
+    if isinstance(exc, anthropic.APIStatusError) and exc.status_code == 402:
+        return LLMFailure.PAYMENT
     if isinstance(exc, anthropic.RateLimitError):
         return LLMFailure.RATE_LIMITED
     if isinstance(exc, anthropic.APITimeoutError):
@@ -71,6 +76,7 @@ class AnthropicProvider:
             max_retries=max_retries,
             http_client=http_client,
         )
+        self._secret = api_key
         self._model = model
         self._effort = effort
         self._max_tokens = max_output_tokens
@@ -144,8 +150,11 @@ class _AnthropicConversation:
                 fallbacks="default" if fallback else anthropic.omit,
             )
         except anthropic.APIError as exc:
-            log.warning("anthropic request failed: %s", type(exc).__name__)
-            raise LLMError(_failure(exc)) from None
+            status = getattr(exc, "status_code", None)
+            message = provider_detail(getattr(exc, "message", ""), secret=self._p._secret)
+            detail = f"HTTP {status}: {message}" if status else message
+            log.warning("anthropic request failed: %s: %s", type(exc).__name__, detail)
+            raise LLMError(_failure(exc), detail=detail) from None
 
         u = response.usage
         usage = Usage(

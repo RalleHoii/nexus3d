@@ -219,6 +219,24 @@ Both are in the setup assistant and under **Settings**. What is sent to an AI
 provider is shown before each investigation (ADR 0012); its API key is stored on the
 server and never shown again.
 
+**Does it work?** Under **Settings → AI**, **Test the connection** sends one short
+request with the saved settings (nothing about your infrastructure) and shows what
+the provider answered, in its own words. Common answers:
+
+- *the provider refused the API key* (HTTP 401): the key is wrong or for another
+  provider; enter it again and save.
+- *the provider wants credits or payment* (HTTP 402): on OpenRouter, add credits; it
+  also refuses when the credits do not cover the reserved answer length
+  (`NEXUS3D_LLM_MAX_OUTPUT_TOKENS`, default 16000). Free models end in `:free`.
+- *the provider does not know this model* (HTTP 404): check the exact model name
+  (OpenAI: e.g. from platform.openai.com; OpenRouter: `provider/model` from
+  openrouter.ai/models). With "zero data retention" on, OpenRouter also answers 404
+  when no endpoint of the model qualifies.
+
+Models that take no tools still answer (from what they are given, without reading
+more); OpenAI's newer models get the answer length as `max_completion_tokens`, other
+servers as `max_tokens`, and the console switches once if a server wants the other.
+
 **No AI at all:** choose "No AI" in the setup assistant or under **Settings → AI**.
 The console then shows no assistant, no AI option in investigations and no proposals,
 and sends nothing to any provider; the provider settings stay stored for later.

@@ -27,6 +27,7 @@ from nexus3d.llm import (
     Turn,
     Usage,
     parse_json_object,
+    provider_detail,
 )
 
 log = logging.getLogger(__name__)
@@ -90,7 +91,11 @@ class OpenAICompatibleProvider:
             log.warning("the LLM API key is sent over plain HTTP to %s", host)
         self._model = model
         self._max_tokens = max_output_tokens
+        # OpenAI's current models refuse ``max_tokens``; most other servers know only it.
+        # Whichever a server refuses, the other is tried once and kept.
+        self.length_field = "max_completion_tokens" if host == "api.openai.com" else "max_tokens"
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+        self._secret = api_key
         self._client = http_client or httpx2.AsyncClient(timeout=timeout_seconds)
         self._headers = headers
 
@@ -118,15 +123,26 @@ class OpenAICompatibleProvider:
         except httpx2.HTTPError as exc:
             log.warning("chat completion request failed: %s", type(exc).__name__)
             raise LLMError(LLMFailure.UNAVAILABLE) from None
-        if response.status_code in (401, 403):
-            raise LLMError(LLMFailure.AUTH)
-        if response.status_code == 429:
-            raise LLMError(LLMFailure.RATE_LIMITED)
-        if response.status_code >= 500:
-            raise LLMError(LLMFailure.UNAVAILABLE)
-        if response.status_code >= 400:
-            log.warning("chat completion rejected: HTTP %d", response.status_code)
-            raise LLMError(LLMFailure.BAD_REQUEST)
+        status = response.status_code
+        if status >= 400:
+            detail = _error_message(response, self._secret)
+            failure = (
+                LLMFailure.AUTH
+                if status in (401, 403)
+                else LLMFailure.PAYMENT
+                if status == 402
+                else LLMFailure.NOT_FOUND
+                if status == 404
+                else LLMFailure.RATE_LIMITED
+                if status == 429
+                else LLMFailure.UNAVAILABLE
+                if status >= 500
+                else LLMFailure.BAD_REQUEST
+            )
+            log.warning("chat completion rejected: HTTP %d: %s", status, detail or "no message")
+            raise LLMError(
+                failure, detail=f"HTTP {status}: {detail}" if detail else f"HTTP {status}"
+            )
         try:
             data = response.json()
         except ValueError:
@@ -134,6 +150,32 @@ class OpenAICompatibleProvider:
         if not isinstance(data, dict):
             raise LLMError(LLMFailure.INVALID_OUTPUT)
         return data
+
+
+def _error_message(response: httpx2.Response, secret: str | None) -> str:
+    """``{"error": {"message": ...}}`` (OpenAI, OpenRouter and most others), else the
+    start of the body; bounded and masked."""
+    try:
+        data = response.json()
+    except ValueError:
+        return provider_detail(response.text[:1000], secret=secret)
+    error = data.get("error") if isinstance(data, dict) else None
+    if isinstance(error, dict):
+        message = error.get("message") or error.get("code") or ""
+        raw = (
+            error.get("metadata", {}).get("raw")
+            if isinstance(error.get("metadata"), dict)
+            else None
+        )
+        return provider_detail(f"{message} ({raw})" if raw else message, secret=secret)
+    if isinstance(error, str):
+        return provider_detail(error, secret=secret)
+    return provider_detail(json.dumps(data)[:1000], secret=secret)
+
+
+def _mentions(exc: LLMError, *words: str) -> bool:
+    text = exc.detail.lower()
+    return any(w in text for w in words)
 
 
 def _usage(data: Mapping[str, Any]) -> Usage:
@@ -176,11 +218,11 @@ class _ChatConversation:
             }
         ]
 
-    async def _request(self, *, structured: bool) -> tuple[dict[str, Any], Usage, str]:
+    def _body(self, *, structured: bool) -> dict[str, Any]:
         body: dict[str, Any] = {
             "model": self._p._model,
             "messages": self._messages,
-            "max_tokens": self._p._max_tokens,
+            self._p.length_field: self._p._max_tokens,
         }
         if self._p._zdr:
             body["provider"] = {"zdr": True}
@@ -191,7 +233,38 @@ class _ChatConversation:
             }
         elif self._tools:
             body["tools"] = self._tools
-        data = await self._p.complete(body)
+        return body
+
+    async def _complete(self, *, structured: bool) -> dict[str, Any]:
+        """One request, adapting once to what the server says it does not take: the
+        other name of the answer length, or no tools (the model then answers from what
+        it was given; nothing else changes)."""
+        try:
+            return await self._p.complete(self._body(structured=structured))
+        except LLMError as exc:
+            if exc.failure is LLMFailure.BAD_REQUEST and _mentions(
+                exc, "max_tokens", "max_completion_tokens"
+            ):
+                self._p.length_field = (
+                    "max_tokens"
+                    if self._p.length_field == "max_completion_tokens"
+                    else "max_completion_tokens"
+                )
+                log.info("the server wants %s; using it", self._p.length_field)
+            elif (
+                not structured
+                and self._tools
+                and exc.failure in (LLMFailure.BAD_REQUEST, LLMFailure.NOT_FOUND)
+                and _mentions(exc, "tool", "function")
+            ):
+                log.info("the model takes no tools; asking without them")
+                self._tools = []
+            else:
+                raise
+            return await self._p.complete(self._body(structured=structured))
+
+    async def _request(self, *, structured: bool) -> tuple[dict[str, Any], Usage, str]:
+        data = await self._complete(structured=structured)
         choices = data.get("choices")
         if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
             raise LLMError(LLMFailure.INVALID_OUTPUT)
@@ -260,7 +333,18 @@ class _ChatConversation:
         try:
             message, retry_usage, model = await self._request(structured=True)
         except LLMError as exc:
-            raise LLMError(exc.failure, usage + exc.usage, exc.model or model) from None
+            if exc.failure not in (LLMFailure.BAD_REQUEST, LLMFailure.NOT_FOUND):
+                raise LLMError(
+                    exc.failure, usage + exc.usage, exc.model or model, detail=exc.detail
+                ) from None
+            # No structured output there: once more as plain text, without tools.
+            self._tools = []
+            try:
+                message, retry_usage, model = await self._request(structured=False)
+            except LLMError as again:
+                raise LLMError(
+                    again.failure, usage + again.usage, again.model or model, detail=again.detail
+                ) from None
         final = message.get("content")
         return Turn(
             text=final if isinstance(final, str) else None, usage=usage + retry_usage, model=model

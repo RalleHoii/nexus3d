@@ -130,6 +130,7 @@ REQUIRED: dict[tuple[str, str], str] = {
     ("DELETE", "/api/v1/chats/{chat_id}"): "operator",
     ("GET", "/api/v1/chats/{chat_id}/evidence/{evidence_id}"): "operator",
     ("PUT", "/api/v1/settings/ai"): "admin",
+    ("POST", "/api/v1/settings/assistant/test"): "admin",
 }
 OPEN = {"/api/v1/health", "/api/v1/auth/session", "/api/v1/auth/login", "/api/v1/auth/logout"}
 OPEN_PREFIXES = ("/api/v1/auth/setup", "/api/v1/auth/invitation", "/api/v1/auth/mfa")

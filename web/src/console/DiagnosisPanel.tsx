@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 
 import type { Evidence, Report, Resource, RunDetail } from "../api/client";
 import { useCancelDiagnosis, useDiagnosis } from "../api/queries";
+import { failureText } from "../chat/failures";
 import { localTime, timeAgo } from "../ui/time";
 import { useEscape } from "../ui/useEscape";
 import { Section } from "./Section";
@@ -75,7 +76,7 @@ function Authorship({ report, run }: { report: Report; run: RunDetail | undefine
       )}
       {ai?.failure && (
         <p role="status" className="text-degraded">
-          The AI assistant did not finish ({ai.failure}); this is the rule-based report.
+          The AI assistant did not finish: {failureText(ai.failure)}. This is the rule-based report.
         </p>
       )}
     </div>

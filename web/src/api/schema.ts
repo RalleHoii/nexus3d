@@ -1460,6 +1460,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings/assistant/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Assistant
+         * @description One small request to the saved provider, as investigations and the chat make
+         *     it, and what came back. Nothing about the infrastructure is sent.
+         */
+        post: operations["testAssistant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings/demo": {
         parameters: {
             query?: never;
@@ -1977,6 +1998,25 @@ export interface components {
             provider: "none" | "anthropic" | "openai-compatible";
             /** Require Zdr */
             require_zdr: boolean;
+        };
+        /** AssistantTest */
+        AssistantTest: {
+            /** Detail */
+            detail: string | null;
+            /** Endpoint */
+            endpoint: string | null;
+            /** Failure */
+            failure: string | null;
+            /** Input Tokens */
+            input_tokens: number;
+            /** Model */
+            model: string | null;
+            /** Ok */
+            ok: boolean;
+            /** Output Tokens */
+            output_tokens: number;
+            /** Seconds */
+            seconds: number;
         };
         /** AssistantUpdate */
         AssistantUpdate: {
@@ -8834,6 +8874,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SettingsView"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    testAssistant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantTest"];
                 };
             };
             /** @description Not Found */
