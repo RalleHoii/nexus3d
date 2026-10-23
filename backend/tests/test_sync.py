@@ -1,8 +1,10 @@
 import asyncio
+import logging
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import ClassVar
 
+import pytest
 from sqlalchemy import select
 
 from nexus3d.connectors.base import (
@@ -293,3 +295,27 @@ def test_an_edge_reported_by_a_connector_replaces_the_declared_one(
     with session_factory() as session:
         [edge] = session.scalars(select(RelationRow)).all()
         assert edge.origin.value == "discovered"
+
+
+def test_an_expected_failure_is_one_line_without_secrets(
+    session_factory: SessionFactory, clock: FixedClock, caplog: pytest.LogCaptureFixture
+) -> None:
+    connector = FakeConnector(clock)
+    connector.fail = ConnectionError("http://user:secret@192.0.2.9:2375 refused")
+    with caplog.at_level(logging.INFO, logger="nexus3d.sources"):
+        _sync(ConfiguredSource("docker-1", connector), session_factory, clock)
+    (record,) = [r for r in caplog.records if "failed" in r.getMessage()]
+    assert record.levelno == logging.WARNING and record.exc_info is None
+    assert record.getMessage() == "sync of source docker-1 failed (unreachable: ConnectionError)"
+    assert "secret" not in caplog.text
+
+
+def test_an_unexpected_failure_keeps_its_traceback(
+    session_factory: SessionFactory, clock: FixedClock, caplog: pytest.LogCaptureFixture
+) -> None:
+    connector = FakeConnector(clock)
+    connector.fail = KeyError("bug")
+    with caplog.at_level(logging.INFO, logger="nexus3d.sources"):
+        _sync(ConfiguredSource("docker-1", connector), session_factory, clock)
+    (record,) = [r for r in caplog.records if "failed" in r.getMessage()]
+    assert record.levelno == logging.ERROR and record.exc_info is not None

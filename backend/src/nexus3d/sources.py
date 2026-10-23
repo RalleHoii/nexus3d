@@ -224,7 +224,14 @@ async def sync_source(
         return await asyncio.to_thread(_apply)  # rolled back as a whole on error
     except Exception as exc:  # a failing source must not stop the others
         code = classify_error(exc)
-        log.exception("sync of source %s failed (%s)", source.name, code.value)
+        if code in (SyncErrorCode.INTERNAL, SyncErrorCode.INVALID_DATA):
+            log.exception("sync of source %s failed (%s)", source.name, code.value)
+        else:
+            # Expected (down, slow, no agent yet): one line, no traceback. The message
+            # is left out: it may carry addresses or credentials.
+            log.warning(
+                "sync of source %s failed (%s: %s)", source.name, code.value, type(exc).__name__
+            )
         try:
             return await asyncio.to_thread(_fail, code)
         except Exception:

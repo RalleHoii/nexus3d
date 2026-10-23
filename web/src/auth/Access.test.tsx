@@ -6,6 +6,11 @@ import type { ConsoleSettings, Resource, Role, Source } from "../api/client";
 import { Console } from "../console/Console";
 import { signedIn } from "../test/session";
 
+/** A settings section's name: its title, without the hint shown under it. */
+function sectionName(tab: HTMLElement): string | null | undefined {
+  return tab.querySelector("span:not([aria-hidden])")?.textContent;
+}
+
 // The console offers what the role may do (ADR 0020); the server checks it again.
 
 const OUTSIDE = "00000000-0000-0000-0000-000000000000";
@@ -151,7 +156,7 @@ describe("an operator", () => {
     expect(screen.getByRole("button", { name: /Add/ })).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     const tabs = await screen.findByRole("tablist", { name: "Settings sections" });
-    expect(within(tabs).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Zones"]);
+    expect(within(tabs).getAllByRole("tab").map(sectionName)).toEqual(["Zones"]);
   });
 
   it("gets no Docker host and no import in the add dialog", async () => {
@@ -173,7 +178,7 @@ describe("an administrator", () => {
     await screen.findByText("1 resources");
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     const tabs = await screen.findByRole("tablist", { name: "Settings sections" });
-    const names = within(tabs).getAllByRole("tab").map((t) => t.textContent);
+    const names = within(tabs).getAllByRole("tab").map(sectionName);
     expect(names).toContain("Users");
     expect(names).toContain("Security");
     expect(names).toContain("Docker");
