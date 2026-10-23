@@ -115,6 +115,8 @@ class Preferences(_Strict):
     require_2fa_admins: bool = False
     """Administrators must set up a second factor before anything else (ADR 0021)."""
     backup: BackupPreference = Field(default_factory=BackupPreference)
+    ai_enabled: bool = True
+    """Off: no AI anywhere in the console; the assistant's settings stay (ADR 0026)."""
     onboarding_done: bool = False
 
     @model_validator(mode="after")

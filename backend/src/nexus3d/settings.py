@@ -47,6 +47,9 @@ class Settings(BaseSettings):
     """Source configuration file (``nexus.yaml``): the probes and Docker hosts to read."""
     demo: bool = True
     """Load the fictional demo scenario through the mock connector."""
+    ai_enabled: bool = True
+    """False: no AI anywhere in the console (ADR 0026). Set, it fixes the console's
+    switch."""
     demo_scenario: str = "demo"
     simulation: bool = True
     """Offer fault simulation for the demo source (never affects real sources)."""

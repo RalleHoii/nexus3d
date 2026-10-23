@@ -50,6 +50,7 @@ def pinned(settings: Settings) -> Pinned:
         file_sources=tuple(file_sources(settings)),
         require_2fa=settings.require_2fa_admins,
         backup=backup_pinned(settings),
+        ai="ai_enabled" in settings.model_fields_set,
     )
 
 
@@ -156,9 +157,16 @@ class Wiring:
                 )
             ):
                 self._backups.configure(*plan)
+            ai = self._settings.ai_enabled if self.pinned.ai else preferences.ai_enabled
+            self._live.ai_enabled = ai
+            # Off: no provider at all, so nothing can reach one (ADR 0026).
             self._diagnosis.set_assistant(
-                self._assistant_override
-                or build_assistant(self._settings, preferences.assistant, api_key)
+                (
+                    self._assistant_override
+                    or build_assistant(self._settings, preferences.assistant, api_key)
+                )
+                if ai
+                else None
             )
             for source in dropped:
                 # A running investigation may still be reading through it.

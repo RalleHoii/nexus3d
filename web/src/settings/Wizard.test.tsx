@@ -27,6 +27,7 @@ const fresh: ConsoleSettings = {
   revision: "r1",
   require_2fa_admins: false,
   require_2fa_pinned: false,
+  ai: { enabled: true, pinned: false },
 };
 
 type Call = { url: string; method: string; body: unknown };
@@ -111,10 +112,35 @@ describe("setup assistant", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    expect(await screen.findByRole("heading", { name: "AI assistant (optional)" })).toBeDefined();
+    expect(await screen.findByRole("heading", { name: "AI (optional)" })).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Skip AI" }));
     expect(await screen.findByRole("heading", { name: "Ready" })).toBeDefined();
     expect(screen.getByText(/watches 1 website/)).toBeDefined();
+  });
+
+  it("offers No AI first, which switches every AI element off (ADR 0026)", async () => {
+    const calls = stub(fresh);
+    renderOnboarding();
+    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+    await screen.findByRole("heading", { name: "What should Nexus3d watch?" });
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(await screen.findByLabelText(/^No AI/)).toHaveProperty("checked", true);
+    expect(screen.queryByRole("radiogroup", { name: "Provider" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Continue without AI" }));
+    await waitFor(() => {
+      expect(calls.find((c) => c.url === "/api/v1/settings/ai")?.body).toEqual({ enabled: false });
+    });
+    expect(await screen.findByRole("heading", { name: "Ready" })).toBeDefined();
+
+    // Choosing an assistant shows the providers instead.
+    cleanup();
+    stub(fresh);
+    renderOnboarding();
+    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+    await screen.findByRole("heading", { name: "What should Nexus3d watch?" });
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.click(await screen.findByLabelText(/^Use an AI assistant/));
+    expect(screen.getByRole("radiogroup", { name: "Provider" })).toBeDefined();
   });
 
   it("asks at the end to trust the proxy the request came through", async () => {

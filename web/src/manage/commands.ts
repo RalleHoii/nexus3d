@@ -26,6 +26,8 @@ export interface CommandContext {
     /** Open the connect dialog for a chosen pair. */
     connectTo: (from: Resource, to: Resource) => void;
     editZone: (zone: string) => void;
+    /** Open or close the assistant; null while AI is switched off (ADR 0026). */
+    assistant: (() => void) | null;
   };
   settingsTabs: string[];
 }
@@ -112,6 +114,9 @@ export function buildCommands({ resources, zones = [], selected, actions, intent
     { id: "view-list", group: "Views", label: "Show list", run: () => { intents.view("list"); } },
     { id: "view-audit", group: "Views", label: "Show audit log", keywords: "history who", run: () => { intents.view("audit"); } },
   );
+  if (intents.assistant) {
+    commands.push({ id: "assistant", group: "Actions", label: "Ask the assistant", hint: "A", keywords: "ai chat question ki frage llm", run: intents.assistant });
+  }
   if (intents.fit) {
     const fit = intents.fit;
     commands.push({ id: "fit", group: "Views", label: "Fit view", keywords: "camera zoom", run: fit });

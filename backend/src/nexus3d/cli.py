@@ -144,6 +144,7 @@ def import_(settings: Settings, path: Path, *, replace: bool, dry_run: bool) -> 
             pinned_assistant=fixed.assistant,
             pinned_proxy=fixed.proxy,
             pinned_backup=fixed.backup,
+            pinned_ai=fixed.ai,
         )
 
     try:

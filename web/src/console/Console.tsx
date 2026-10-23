@@ -3,8 +3,9 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react
 import { AccountDialog } from "../account/AccountDialog";
 import type { AccountTab } from "../account/factors";
 import { api, type Resource, type Status, type Topology, type Zone } from "../api/client";
-import { useDiagnosis, useIncident, useSources, useTopology, useZones } from "../api/queries";
+import { useAiHidden, useDiagnosis, useIncident, useSources, useTopology, useZones } from "../api/queries";
 import { useEventStream } from "../api/stream";
+import { ChatPanel } from "../chat/ChatPanel";
 import { AddDialog } from "../manage/AddDialog";
 import { buildCommands } from "../manage/commands";
 import { CommandPalette } from "../manage/CommandPalette";
@@ -31,6 +32,7 @@ import { SHARED_ZONE } from "../topology/layout";
 import { supportsWebGL } from "../scene/webgl";
 import { download } from "../ui/download";
 import { Menu } from "../ui/Menu";
+import { recall, remember } from "../ui/remember";
 import { AuditLog } from "./AuditLog";
 import { DetailPanel } from "./DetailPanel";
 import { DiagnosisPanel } from "./DiagnosisPanel";
@@ -180,6 +182,14 @@ function ConsoleView() {
   const [zoneEdit, setZoneEdit] = useState<string | null>(null);
   const zoneList = useZones().data ?? NO_ZONES;
   const zoneActions = useZoneActions();
+  // The assistant on the right (ADR 0026): remembered per browser, gone when AI is off.
+  const aiHidden = useAiHidden();
+  const [chatOpen, setChatOpen] = useState(() => recall("assistant") === "open");
+  const showChat = chatOpen && !aiHidden;
+  const openChat = useCallback((open: boolean) => {
+    setChatOpen(open);
+    remember("assistant", open ? "open" : null);
+  }, []);
 
   const raw = query.data;
   const topology = useMemo(() => (raw ? withoutHidden(raw, hidden) : undefined), [raw, hidden]);
@@ -425,6 +435,11 @@ function ConsoleView() {
       return true;
     },
     "mod+z": () => toasts.undo(),
+    a: () => {
+      if (aiHidden) return false;
+      openChat(!chatOpen);
+      return true;
+    },
   });
 
   const menuResource = menu?.kind === "resource" ? byId.get(menu.id) : undefined;
@@ -464,6 +479,16 @@ function ConsoleView() {
               }
             : null
         }
+        assistant={
+          aiHidden
+            ? null
+            : {
+                open: showChat,
+                toggle: () => {
+                  openChat(!chatOpen);
+                },
+              }
+        }
       />
       <SimulationBanner />
       {connecting ? (
@@ -485,12 +510,13 @@ function ConsoleView() {
           {String(resources.length)} resources and the relations between them are shown.
         </p>
       )}
+      <div className="flex min-h-0 flex-1">
       {view === "audit" ? (
-        <main tabIndex={-1} className="flex min-h-0 flex-1 focus:outline-none">
+        <main tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 focus:outline-none">
           <AuditLog />
         </main>
       ) : (
-        <main tabIndex={-1} className="flex min-h-0 flex-1 focus:outline-none">
+        <main tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 focus:outline-none">
           <section
             aria-label="Inventory"
             className={`flex flex-col border-r border-line ${show3d ? "w-[320px] shrink-0" : "min-w-0 flex-1"}`}
@@ -683,6 +709,27 @@ function ConsoleView() {
           )}
         </main>
       )}
+      {showChat ? (
+        <ChatPanel
+          onClose={() => {
+            openChat(false);
+          }}
+          onSelectResource={(id) => {
+            if (view === "audit") setView(canRender3d ? "3d" : "list");
+            selectResource(id);
+            // On a phone the panel covers the console: step aside to show the resource.
+            if (window.matchMedia("(max-width: 767px)").matches) openChat(false);
+          }}
+          onSetup={
+            can.admin
+              ? () => {
+                  setSettingsTab("AI");
+                }
+              : null
+          }
+        />
+      ) : null}
+      </div>
 
       {openMenu && menu ? (
         <Menu label={`Actions for ${menuResource?.name ?? ""}`} entries={openMenu.entries} note={openMenu.note} at={menu.at} onClose={closeMenu} />
@@ -758,9 +805,14 @@ function ConsoleView() {
               editZone: (zone) => {
                 setZoneEdit(zone);
               },
+              assistant: aiHidden
+                ? null
+                : () => {
+                    openChat(true);
+                  },
             },
             settingsTabs,
-          }).filter((c) => allowedCommand(c.id, can))}
+          }).filter((c) => allowedCommand(c.id, can) && !(aiHidden && c.id === "add-describe"))}
           onClose={() => {
             setPalette(false);
           }}

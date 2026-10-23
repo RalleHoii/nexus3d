@@ -98,8 +98,13 @@ export function useAssistant() {
   return useQuery({
     queryKey: ["assistant"],
     queryFn: ({ signal }) => api.assistant(signal),
-    staleTime: Infinity, // server configuration, changes only with a restart
+    staleTime: Infinity, // changes with the settings, which refresh it when saved
   });
+}
+
+/** AI is switched off in this console (ADR 0026): nothing of it is shown. */
+export function useAiHidden(): boolean {
+  return useAssistant().data?.switched_off === true;
 }
 
 export function useStartDiagnosis(onStarted: (runId: string) => void) {

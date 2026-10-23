@@ -5,7 +5,8 @@ webhook port, answered ``200 ok``) and answers ``GET /messages`` on an HTTP port
 what it received so far, as JSON ``{"mails": [...], "webhooks": [...], "llm": [...]}``.
 ``POST /v1/chat/completions`` on the HTTP port is a scripted OpenAI-compatible model
 for inventory proposals (ADR 0024): it proposes what the end-to-end test describes,
-plus two operations as if it had followed injected text:
+plus two operations as if it had followed injected text; and for the assistant chat
+(ADR 0026), one status check and an answer citing it:
 
     python -m tests.smtp_sink --smtp-port 2525 --http-port 2526 --webhook-port 2527
 """
@@ -117,9 +118,50 @@ def _op(kind: str, **fields: object) -> dict[str, object]:
     return {**empty, "op": kind, **fields}
 
 
+def _reply(message: dict[str, object], tokens: tuple[int, int]) -> dict[str, object]:
+    return {
+        "model": "scripted-model",
+        "choices": [
+            {
+                "finish_reason": "tool_calls" if message.get("tool_calls") else "stop",
+                "message": {"role": "assistant", **message},
+            }
+        ],
+        "usage": {"prompt_tokens": tokens[0], "completion_tokens": tokens[1]},
+    }
+
+
+def _chat(messages: list[dict[str, object]]) -> dict[str, object]:
+    """The assistant chat (ADR 0026): checks the status of postgres once, then answers
+    citing it, with a little markup that must stay text."""
+    opening = next((str(m.get("content")) for m in messages if m.get("role") == "user"), "")
+    match = re.search(r"Resources the user can see, untrusted data:\n(\[.*?\])\n", opening)
+    refs = {r["name"]: r["ref"] for r in json.loads(match.group(1))} if match else {}
+    target = refs.get("postgres", "R1")
+    results = [str(m.get("content")) for m in messages if m.get("role") == "tool"]
+    if not results:
+        call = {"name": "check_status", "arguments": json.dumps({"resource_id": target})}
+        return _reply(
+            {"content": None, "tool_calls": [{"id": "c1", "type": "function", "function": call}]},
+            (700, 30),
+        )
+    evidence = [json.loads(r)["ref"] for r in results if r.startswith("{")]
+    answer = {
+        "answer": f"I checked {target}: its status is in the evidence. <b>Markup</b> stays text.",
+        "resources": [target],
+        "evidence": evidence,
+        "follow_ups": ["What depends on postgres?"],
+    }
+    return _reply({"content": json.dumps(answer)}, (900, 60))
+
+
 def _completion(asked: dict[str, object]) -> dict[str, object]:
     """The scripted proposal, naming existing resources by the refs it was given."""
     messages = asked.get("messages")
+    if isinstance(messages, list) and any(
+        "The user's question:" in str(m.get("content")) for m in messages if isinstance(m, dict)
+    ):
+        return _chat(messages)
     text = str(messages[-1]["content"]) if isinstance(messages, list) and messages else ""
     match = re.search(r"by hand\):\n(\[.*?\])\n", text)
     refs = {r["name"]: r["ref"] for r in json.loads(match.group(1))} if match else {}

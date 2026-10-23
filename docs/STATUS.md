@@ -422,6 +422,27 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   testing the fixes: every copy left `-wal`/`-shm` files beside it (copies are now
   single files).
 
+### Assistant chat and switching AI off (ADR 0026, maintainer's request 2026-10-23)
+
+- **No AI** (Settings → AI, the setup assistant's first choice, `NEXUS3D_AI_ENABLED`):
+  the provider is not built at all, so nothing can reach one; the server refuses chat
+  and proposals (409), investigations stay rule-based; the console hides the
+  assistant, the AI option of investigations, "Describe (AI)", the palette commands
+  and the `A` shortcut. The provider settings stay; the switch travels with an export.
+- **The assistant**: a panel on the right (header button, `A`, palette; open state per
+  browser; a full-screen sheet on phones). Questions run in the background with the
+  investigation tools through the tool registry, scoped to the user's area, at most 6
+  responses, 8 tool calls, 120 s; one question at a time, 200 a day; 20 conversations
+  per account with stable references; answers are fixed JSON shown as text, with
+  links only for listed references and evidence of the answer. Viewers cannot ask.
+  Tables `chats`, `chat_messages` (migration 0016); package `nexus3d.chat` with its own
+  import contract. Tests: `test_chat.py` (13), `Chat.test.tsx`, `Ai.test.tsx`,
+  console and setup-assistant tests, `e2e/chat.spec.ts` with a scripted model.
+- Found while testing: after any save in a settings dialog, Escape no longer closed it
+  (the Save button is disabled while saving, which drops the focus to the page); the
+  topmost dialog now handles Escape and Tab then too (`Dialog.test.tsx`, fails without
+  the fix).
+
 ### Database copies set in the console (maintainer's request 2026-10-23)
 
 - Settings → Backup → **Copies of the database**: the database file and its size; how

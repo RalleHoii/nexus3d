@@ -52,6 +52,12 @@ First version for self-hosters.
   the console over `wss://` (works behind NAT, opens no port), enrols once with a join
   token and its own Ed25519 key, and answers six fixed read operations; Settings →
   Servers adds, revokes and removes servers and shows the agent's snippet.
+- The assistant (ADR 0026): a panel on the right (header button or `A`) to ask about
+  the infrastructure; it reads only with the investigation checks, only in the
+  user's area, under budgets, and answers with resource links and cited evidence.
+  Conversations per account. **No AI** switch (Settings → AI, setup assistant,
+  `NEXUS3D_AI_ENABLED`) hides every AI element and sends nothing anywhere.
+- Escape closes a dialog also after saving dropped the focus out of it.
 - Automatic copies of the database (daily, the newest seven kept, checked before they
   are kept); `nexus3d backup` and `nexus3d restore`. How often, how many and the
   folder are set in Settings → Backup, which also shows the database, the copies and

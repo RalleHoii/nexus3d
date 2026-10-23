@@ -14,6 +14,7 @@ const assistant: AssistantInfo = {
   model: "m1",
   sends: [],
   zero_retention: false,
+  switched_off: false,
 };
 
 const proposal: Proposal = {

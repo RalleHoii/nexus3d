@@ -33,6 +33,8 @@ class AssistantInfo(BaseModel):
     sends: list[str]
     zero_retention: bool = False
     """OpenRouter routes the requests only to endpoints without data retention."""
+    switched_off: bool = False
+    """AI is switched off in this console (ADR 0026): show nothing of it."""
 
 
 SENT_DATA = [
@@ -83,7 +85,14 @@ def get_assistant(context: ContextDep) -> AssistantInfo:
     """The configured AI assistant. API keys are never returned."""
     provider = _service(context).assistant
     if provider is None:
-        return AssistantInfo(enabled=False, provider="none", model=None, endpoint=None, sends=[])
+        return AssistantInfo(
+            enabled=False,
+            provider="none",
+            model=None,
+            endpoint=None,
+            sends=[],
+            switched_off=not context.live.ai_enabled,
+        )
     d = provider.disclosure
     return AssistantInfo(
         enabled=True,

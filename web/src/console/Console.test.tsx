@@ -242,6 +242,7 @@ let assistantInfo: AssistantInfo = {
   endpoint: null,
   sends: [],
   zero_retention: false,
+  switched_off: false,
 };
 let startBody: Record<string, unknown> | null = null;
 let simulation: Simulation | null = null;
@@ -258,7 +259,7 @@ beforeEach(() => {
   started = run;
   cancelled = false;
   startBody = null;
-  assistantInfo = { enabled: false, provider: "none", model: null, endpoint: null, sends: [], zero_retention: false };
+  assistantInfo = { enabled: false, provider: "none", model: null, endpoint: null, sends: [], zero_retention: false, switched_off: false };
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string, init?: RequestInit) => {
@@ -547,6 +548,7 @@ describe("Console", () => {
       model: "claude-opus-5-5",
       endpoint: "api.anthropic.com",
       zero_retention: false,
+      switched_off: false,
       sends: ["Collected evidence after redaction"],
     };
     renderConsole();
@@ -588,5 +590,38 @@ describe("Console", () => {
     expect(await within(panel).findByText(/Written by claude-opus-5-5/)).toBeDefined();
     expect(within(panel).getByText(/3 turn\(s\) · 12.4k in \/ 1.9k out tokens/)).toBeDefined();
     expect(within(panel).getByText(/written by the model, not verified/)).toBeDefined();
+  });
+  it("with AI switched off shows nothing of it (ADR 0026)", async () => {
+    assistantInfo = { ...assistantInfo, switched_off: true };
+    renderConsole();
+    fireEvent.click(await row("shop-api"));
+    const details = await screen.findByRole("complementary", { name: "Resource details" });
+    expect(await within(details).findByText("Rule-based report: no data leaves this server.")).toBeDefined();
+    expect(within(details).queryByText(/AI/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Assistant" })).toBeNull();
+    fireEvent.keyDown(document.body, { key: "a" });
+    expect(screen.queryByRole("complementary", { name: "Assistant" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    const add = screen.getByRole("dialog", { name: "Add" });
+    expect(within(add).queryByText(/Describe/)).toBeNull();
+    fireEvent.keyDown(add, { key: "Escape" });
+    fireEvent.keyDown(document.body, { key: "k", ctrlKey: true });
+    const palette = await screen.findByRole("dialog", { name: "Command palette" });
+    expect(within(palette).queryByText(/assistant|Describe your setup/i)).toBeNull();
+  });
+
+  it("opens and closes the assistant with its button and A, and remembers it", async () => {
+    window.localStorage.clear();
+    assistantInfo = { ...assistantInfo, enabled: true, provider: "anthropic", model: "m1", endpoint: "api.anthropic.com" };
+    renderConsole();
+    const button = await screen.findByRole("button", { name: "Assistant" });
+    fireEvent.click(button);
+    expect(await screen.findByRole("complementary", { name: "Assistant" })).toBeDefined();
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    expect(window.localStorage.getItem("nexus3d.assistant")).toBe("open");
+    fireEvent.keyDown(document.body, { key: "a" });
+    expect(screen.queryByRole("complementary", { name: "Assistant" })).toBeNull();
+    expect(window.localStorage.getItem("nexus3d.assistant")).toBeNull();
   });
 });

@@ -1,0 +1,77 @@
+import { QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { ConsoleSettings } from "../api/client";
+import { signedIn } from "../test/session";
+import { AiPanel } from "./AiPanel";
+
+const settings: ConsoleSettings = {
+  demo: { enabled: true, pinned: false },
+  sources: [],
+  file_sources: [],
+  assistant: {
+    provider: "anthropic",
+    model: "m1",
+    base_url: null,
+    effort: "high",
+    preset: null,
+    require_zdr: false,
+    api_key_set: true,
+    pinned: false,
+    active: true,
+  },
+  shadowed_sources: [],
+  proxy: { behind_proxy: false, pinned: false, detected: false },
+  onboarding_done: true,
+  revision: "r1",
+  require_2fa_admins: false,
+  require_2fa_pinned: false,
+  ai: { enabled: true, pinned: false },
+};
+
+let calls: { url: string; body: unknown }[];
+
+beforeEach(() => {
+  calls = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string, init?: RequestInit) => {
+      const body: unknown = init?.body ? JSON.parse(init.body as string) : undefined;
+      calls.push({ url, body });
+      return Promise.resolve(Response.json({ ...settings, ai: { enabled: false, pinned: false } }));
+    }),
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function show(value: ConsoleSettings) {
+  render(
+    <QueryClientProvider client={signedIn()}>
+      <AiPanel settings={value} submitLabel="Save" />
+    </QueryClientProvider>,
+  );
+}
+
+describe("Settings → AI (ADR 0026)", () => {
+  it("switches AI off for the whole console", async () => {
+    show(settings);
+    expect(screen.getByRole("radiogroup", { name: "Provider" })).toBeDefined();
+    const ai = screen.getByRole("region", { name: "AI in this console" });
+    fireEvent.click(within(ai).getByLabelText(/Hide everything AI/));
+    fireEvent.click(within(ai).getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(calls.find((c) => c.url === "/api/v1/settings/ai")?.body).toEqual({ enabled: false });
+    });
+  });
+
+  it("hides the provider while AI is off, and shows a switch fixed by the operator", () => {
+    show({ ...settings, ai: { enabled: false, pinned: true } });
+    expect(screen.queryByRole("radiogroup", { name: "Provider" })).toBeNull();
+    expect(screen.getByText(/NEXUS3D_AI_ENABLED/)).toBeDefined();
+  });
+});

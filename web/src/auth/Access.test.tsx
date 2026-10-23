@@ -50,6 +50,7 @@ const settings: ConsoleSettings = {
   revision: "r1",
   require_2fa_admins: false,
   require_2fa_pinned: false,
+  ai: { enabled: true, pinned: false },
 };
 
 let current: ConsoleSettings;

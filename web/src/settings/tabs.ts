@@ -34,7 +34,7 @@ export const SETTINGS_GROUPS: { title: string; tabs: { tab: SettingsTab; hint: s
     title: "Console",
     tabs: [
       { tab: "Alerts", hint: "Channels and rules" },
-      { tab: "AI", hint: "Assistant and provider" },
+      { tab: "AI", hint: "On or off, and the provider" },
       { tab: "Backup", hint: "Copies, export, import" },
       { tab: "Demo", hint: "Fictional infrastructure" },
       { tab: "Proxy", hint: "Behind a reverse proxy" },

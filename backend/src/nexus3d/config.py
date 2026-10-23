@@ -496,6 +496,8 @@ class ExportedSettings(_Strict):
     behind_proxy: bool | None = None
     assistant: ExportedAssistant | None = None
     backup: ExportedBackup | None = None
+    ai_enabled: bool | None = None
+    """False: AI switched off (ADR 0026). Exported only then."""
 
 
 class NexusConfig(_Strict):

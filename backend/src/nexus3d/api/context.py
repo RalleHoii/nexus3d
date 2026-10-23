@@ -11,6 +11,7 @@ from nexus3d.agents.hub import AgentHub
 from nexus3d.alerts.service import AlertService
 from nexus3d.auth.service import LoginThrottle, SetupToken
 from nexus3d.backup import BackupService
+from nexus3d.chat.service import ChatService
 from nexus3d.config import SourceConfig
 from nexus3d.db import SessionFactory
 from nexus3d.diagnosis.service import DiagnosisService
@@ -31,6 +32,8 @@ class LiveState:
     demo: bool = False
     behind_proxy: bool = False
     """Forwarded headers from proxies on private networks are trusted."""
+    ai_enabled: bool = True
+    """The console uses AI (ADR 0026); off, no request goes to a provider."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +49,8 @@ class Pinned:
     """``NEXUS3D_REQUIRE_2FA_ADMINS``: administrators need a second factor (ADR 0021)."""
     backup: bool = False
     """``NEXUS3D_BACKUP_*``: the automatic database copies."""
+    ai: bool = False
+    """``NEXUS3D_AI_ENABLED``: whether the console uses AI at all (ADR 0026)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +70,8 @@ class AppContext:
     vault: Vault
     """Seals and opens secrets at rest (ADR 0022)."""
     webauthn_rp_id: str | None = None
+    chats: ChatService | None = None
+    """Answers of the assistant chat (ADR 0026)."""
     alerts: AlertService | None = None
     agents: AgentHub | None = None
     """Live links of servers with a Nexus3d agent (ADR 0025)."""

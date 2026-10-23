@@ -79,6 +79,9 @@ export type Proposal = Schemas["ProposalView"];
 export type Server = Schemas["ServerView"];
 export type BackupStatus = Schemas["BackupStatus"];
 export type BackupUpdate = Schemas["BackupUpdate"];
+export type Chat = Schemas["ChatView"];
+export type ChatSummary = Schemas["ChatSummary"];
+export type ChatMessage = Schemas["MessageView"];
 export type ServerJoin = Schemas["JoinView"];
 export type ServerInput = Schemas["ServerInput"];
 export type ProposalOperation = Schemas["OperationView"];
@@ -370,6 +373,17 @@ export const api = {
   backups: (signal?: AbortSignal) => getJson<BackupStatus>("/api/v1/backups", signal),
   setBackups: (update: BackupUpdate) => request<BackupStatus>("PUT", "/api/v1/backups/settings", undefined, update),
   copyDatabase: () => request<BackupStatus>("POST", "/api/v1/backups"),
+  setAi: (enabled: boolean) => request<ConsoleSettings>("PUT", "/api/v1/settings/ai", undefined, { enabled }),
+  chats: (signal?: AbortSignal) => getJson<ChatSummary[]>("/api/v1/chats", signal),
+  chat: (chat: string, signal?: AbortSignal) => getJson<Chat>(`/api/v1/chats/${id(chat)}`, signal),
+  /** A new conversation (`chat` null) or the next question in one. */
+  ask: (chat: string | null, question: string) =>
+    chat === null
+      ? request<Chat>("POST", "/api/v1/chats", undefined, { question })
+      : request<Chat>("POST", `/api/v1/chats/${id(chat)}/messages`, undefined, { question }),
+  deleteChat: (chat: string) => request<undefined>("DELETE", `/api/v1/chats/${id(chat)}`),
+  chatEvidence: (chat: string, evidence: string, signal?: AbortSignal) =>
+    getJson<Evidence>(`/api/v1/chats/${id(chat)}/evidence/${id(evidence)}`, signal),
   // --- servers with an agent (ADR 0025) ---
   servers: (signal?: AbortSignal) => getJson<Server[]>("/api/v1/agents", signal),
   addServer: (server: ServerInput) => request<ServerJoin>("POST", "/api/v1/agents", undefined, server),

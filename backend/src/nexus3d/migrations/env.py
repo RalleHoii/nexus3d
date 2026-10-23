@@ -6,6 +6,7 @@ import nexus3d.agents.models
 import nexus3d.alerts.models
 import nexus3d.audit.models
 import nexus3d.auth.models
+import nexus3d.chat.models
 import nexus3d.diagnosis.models
 import nexus3d.incidents.models
 import nexus3d.inventory.models

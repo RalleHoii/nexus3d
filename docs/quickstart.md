@@ -219,6 +219,19 @@ Both are in the setup assistant and under **Settings**. What is sent to an AI
 provider is shown before each investigation (ADR 0012); its API key is stored on the
 server and never shown again.
 
+**No AI at all:** choose "No AI" in the setup assistant or under **Settings → AI**.
+The console then shows no assistant, no AI option in investigations and no proposals,
+and sends nothing to any provider; the provider settings stay stored for later.
+`NEXUS3D_AI_ENABLED=false` fixes it for the operator.
+
+**The assistant** (with a provider set up): the **Assistant** button in the header,
+or `A`, opens a panel on the right; it stays open per browser. Ask about your
+infrastructure ("what is down and why?", "what depends on postgres?"). The assistant
+only reads, with the investigation checks (status, dependencies, changes, logs), only
+in your area; answers name resources as links and cite the evidence they rely on.
+Operators and administrators can ask, at most 200 questions a day each; each
+account keeps its newest 20 conversations, which nobody else can read (ADR 0026).
+
 The same settings can also be fixed through `.env` (see `.env.example`), e.g.
 `NEXUS3D_DEMO=false` or `NEXUS3D_LLM_PROVIDER=anthropic` with `NEXUS3D_LLM_API_KEY`.
 The console then shows them as set by the server. Data lives in the `nexus3d-data`

@@ -25,6 +25,31 @@ export function Dialog({ label, onClose, children, className = "max-w-xl", align
       if (opener?.isConnected) opener.focus();
     };
   }, []);
+  // A control that gets disabled while it works (a Save button) drops the focus to the
+  // page: Escape still closes the topmost dialog, and the next Tab goes back in.
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
+  });
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const outside = document.activeElement === null || document.activeElement === document.body;
+      const dialogs = document.querySelectorAll('[aria-modal="true"]');
+      const topmost = dialogs[dialogs.length - 1] === panel.current?.parentElement;
+      if (!outside || !topmost) return;
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        close.current();
+      } else if (event.key === "Tab" && panel.current) {
+        event.preventDefault();
+        panel.current.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, []);
 
   return (
     <div

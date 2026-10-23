@@ -187,7 +187,7 @@ def _clip(text: str, limit: int) -> str:
 
 
 @dataclass
-class _Refs:
+class References:
     """Short references for resources and evidence, as the model sees them."""
 
     names: Mapping[uuid.UUID, str]
@@ -248,7 +248,11 @@ class AssistOutcome:
 
 
 def _opening(
-    target: Target, refs: _Refs, inv: Investigation, baseline: Report, rows: Mapping[uuid.UUID, Any]
+    target: Target,
+    refs: References,
+    inv: Investigation,
+    baseline: Report,
+    rows: Mapping[uuid.UUID, Any],
 ) -> str:
     scope = [
         {
@@ -279,7 +283,7 @@ def _opening(
     )
 
 
-def _result_text(result: ToolCallResult, refs: _Refs) -> tuple[str, bool]:
+def _result_text(result: ToolCallResult, refs: References) -> tuple[str, bool]:
     if result.evidence is not None:
         return refs.evidence_json(result.evidence), False
     return f"{result.outcome.value}: {result.error or 'no result'}", True
@@ -287,7 +291,7 @@ def _result_text(result: ToolCallResult, refs: _Refs) -> tuple[str, bool]:
 
 def _to_report(
     draft: _Draft,
-    refs: _Refs,
+    refs: References,
     inv: Investigation,
     baseline: Report,
     author: str,
@@ -372,7 +376,9 @@ async def assist(
     max_turns = min(max_turns, MAX_TURNS)
     max_seconds = min(max_seconds, MAX_SECONDS)
     seen = inv.scope.visible
-    refs = _Refs(names={rid: row.name for rid, row in rows.items() if seen is None or rid in seen})
+    refs = References(
+        names={rid: row.name for rid, row in rows.items() if seen is None or rid in seen}
+    )
     refs.add_resources(sorted(inv.scope.resource_ids, key=str))
     specs = tool_specs(inv.registry.specs(), list(refs.resources))
     disclosure = provider.disclosure

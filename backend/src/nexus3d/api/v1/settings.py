@@ -57,6 +57,13 @@ class AssistantSetting(BaseModel):
     """An assistant is in use for new investigations."""
 
 
+class AiSetting(BaseModel):
+    enabled: bool
+    """The console uses AI at all (ADR 0026); off, every AI element is hidden."""
+    pinned: bool
+    """Set by the operator (``NEXUS3D_AI_ENABLED``)."""
+
+
 class ProxySetting(BaseModel):
     behind_proxy: bool
     pinned: bool
@@ -75,6 +82,7 @@ class SettingsView(BaseModel):
     """Console sources ignored because ``nexus.yaml`` now uses their names; saving the
     sources again drops them."""
     assistant: AssistantSetting
+    ai: AiSetting
     proxy: ProxySetting
     onboarding_done: bool
     revision: str
@@ -122,6 +130,10 @@ class AssistantUpdate(_Update):
 
 class ProxyUpdate(_Update):
     behind_proxy: bool
+
+
+class AiUpdate(_Update):
+    enabled: bool
 
 
 class OnboardingUpdate(_Update):
@@ -204,6 +216,7 @@ def _view(context: AppContext, request: Request, user: CurrentUser | None = None
                 pinned=True,
                 active=context.diagnosis.assistant is not None,
             ),
+            ai=AiSetting(enabled=context.live.ai_enabled, pinned=True),
             proxy=ProxySetting(behind_proxy=context.live.behind_proxy, pinned=True, detected=False),
             onboarding_done=True,
             revision=store.revision(preferences),
@@ -229,6 +242,7 @@ def _view(context: AppContext, request: Request, user: CurrentUser | None = None
             pinned=pinned.assistant,
             active=context.diagnosis.assistant is not None,
         ),
+        ai=AiSetting(enabled=context.live.ai_enabled, pinned=pinned.ai),
         proxy=ProxySetting(
             behind_proxy=context.live.behind_proxy,
             pinned=pinned.proxy,
@@ -372,6 +386,25 @@ async def set_proxy(
     return _view(context, request)
 
 
+@router.put("/ai", operation_id="setAi")
+async def set_ai(
+    body: AiUpdate, context: ContextDep, user: AdminDep, request: Request
+) -> SettingsView:
+    """Use AI in this console or not (ADR 0026). Off: no chat, investigations without
+    the AI stage, no proposals, nothing sent to a provider; its settings stay."""
+    if context.pinned.ai:
+        raise HTTPException(409, "AI is switched on or off by the operator (NEXUS3D_AI_ENABLED)")
+    await apply_change(
+        context,
+        user,
+        lambda p, _: Changed(
+            p.model_copy(update={"ai_enabled": body.enabled}),
+            f"AI in the console {'switched on' if body.enabled else 'switched off'}",
+        ),
+    )
+    return _view(context, request)
+
+
 @router.put("/onboarding", operation_id="setOnboarding")
 async def set_onboarding(
     body: OnboardingUpdate, context: ContextDep, user: AdminDep, request: Request
@@ -449,6 +482,7 @@ def _plan(
         pinned_assistant=pinned.assistant,
         pinned_proxy=pinned.proxy,
         pinned_backup=pinned.backup,
+        pinned_ai=pinned.ai,
     )
 
 

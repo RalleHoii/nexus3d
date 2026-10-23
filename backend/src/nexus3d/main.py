@@ -25,6 +25,7 @@ from nexus3d.api.problems import install_problem_handlers
 from nexus3d.auth.mfa import reseal_totp
 from nexus3d.auth.service import SETUP_WINDOW_SECONDS, LoginThrottle, SetupToken, has_users
 from nexus3d.backup import backup_service
+from nexus3d.chat.service import ChatService
 from nexus3d.db import create_db_engine, create_session_factory, run_migrations, transaction
 from nexus3d.diagnosis.service import DiagnosisService
 from nexus3d.domain.clock import Clock, SystemClock
@@ -79,6 +80,9 @@ def create_app(
         )
         if interrupted := diagnosis.recover():
             log.warning("marked %d interrupted diagnosis run(s) as failed", interrupted)
+        chats = ChatService(factory, clock, registry)
+        if interrupted := chats.recover():
+            log.warning("marked %d interrupted chat answer(s) as failed", interrupted)
         vault = load_vault(
             settings.secret_key.get_secret_value() if settings.secret_key else None,
             settings.secret_key_file,
@@ -141,6 +145,7 @@ def create_app(
             cookie_secure=settings.cookie_secure,
             allowed_origins=frozenset(o.rstrip("/") for o in settings.allowed_origins),
             diagnosis=diagnosis,
+            chats=chats,
             vault=vault,
             webauthn_rp_id=settings.webauthn_rp_id,
             alerts=alerts,
@@ -167,6 +172,7 @@ def create_app(
             with contextlib.suppress(asyncio.CancelledError):
                 await alerting
             await diagnosis.shutdown()
+            await chats.close()
             with contextlib.suppress(asyncio.CancelledError):
                 await task
             await wiring.close()

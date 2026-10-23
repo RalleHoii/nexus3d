@@ -25,10 +25,12 @@ evidence-based diagnosis.
 - **Read-only by construction.** Nexus3d never changes what it watches: diagnosis
   tools, connectors and the agent only know a fixed list of read operations,
   enforced in code and tests, not in a prompt.
-- **AI only if you want it.** Everything works without AI. Optionally an assistant
-  (Anthropic, OpenAI, OpenRouter, Gemini, Mistral, or a local model with Ollama, LM
-  Studio or vLLM) writes investigation reports or turns a description of your setup
-  into a proposal you review; the console says what is sent where, first.
+- **AI only if you want it.** Everything works without AI, and one switch hides it
+  completely. Optionally an assistant (Anthropic, OpenAI, OpenRouter, Gemini,
+  Mistral, or a local model with Ollama, LM Studio or vLLM) answers questions in a
+  panel on the right, writes investigation reports or turns a description of your
+  setup into a proposal you review. It only reads, and the console says what is sent
+  where, first.
 
 ## Quickstart
 

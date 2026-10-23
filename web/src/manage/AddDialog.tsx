@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import type { ConsoleSettings, ManualResource, ManualSource, Zone } from "../api/client";
+import { useAiHidden } from "../api/queries";
 import { BackupPanel } from "../settings/BackupPanel";
 import { Dialog } from "../ui/Dialog";
 import { DescribeForm } from "./DescribeForm";
@@ -62,7 +63,10 @@ export function AddDialog({ preset, settings, actions, zoneActions, options, zon
   zoneList: readonly Zone[];
   onClose: () => void;
 }) {
-  const choices = admin ? CHOICES : CHOICES.filter((c) => c.kind !== "docker" && c.kind !== "import");
+  const aiHidden = useAiHidden();
+  const choices = CHOICES.filter(
+    (c) => (admin || (c.kind !== "docker" && c.kind !== "import")) && !(aiHidden && c.kind === "describe"),
+  );
   const [kind, setKind] = useState<AddKind>(() => {
     const wanted = preset.kind ?? (preset.zone ? "device" : "website");
     return choices.some((c) => c.kind === wanted) ? wanted : "website";

@@ -31,3 +31,4 @@ To change a decision, add a new ADR that supersedes the old one.
 | [0023](0023-alerts-and-notification-channels.md) | Alerts and notification channels | accepted |
 | [0024](0024-inventory-proposals.md) | Inventory proposals from a description | accepted |
 | [0025](0025-agent-and-protocol.md) | Nexus3d agent and its protocol | accepted |
+| [0026](0026-assistant-chat-and-ai-switch.md) | Assistant chat and switching AI off | accepted |

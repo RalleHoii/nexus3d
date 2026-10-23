@@ -44,6 +44,8 @@ def export_text(preferences: Preferences, *, skip: Collection[str] = ()) -> str:
     """The export; sources named in ``skip`` (shadowed by ``nexus.yaml``, so not in
     effect) are left out, or the server would refuse its own backup."""
     settings: dict[str, Any] = {"behind_proxy": preferences.behind_proxy}
+    if not preferences.ai_enabled:
+        settings["ai_enabled"] = False  # only then: an older server refuses the field
     if preferences.demo is not None:
         settings["demo"] = preferences.demo
     a = preferences.assistant
@@ -137,6 +139,7 @@ def plan_import(
     pinned_assistant: bool = False,
     pinned_proxy: bool = False,
     pinned_backup: bool = False,
+    pinned_ai: bool = False,
 ) -> ImportPlan:
     """The settings after the import, and what changes. Raises ``InvalidDocumentError``."""
     if clash := sorted(reserved & {s.name for s in document.sources}):
@@ -200,6 +203,18 @@ def plan_import(
             plan.settings.append(
                 f"reverse proxy trusted: {_on(current.behind_proxy)} → {_on(proxy)}"
             )
+
+    ai = (
+        exported.ai_enabled
+        if exported.ai_enabled is not None
+        else (True if replace else current.ai_enabled)
+    )
+    if ai != current.ai_enabled:
+        if pinned_ai:
+            plan.notes.append("AI in the console: fixed by the server, not changed")
+        else:
+            update["ai_enabled"] = ai
+            plan.settings.append(f"AI in the console: {_on(current.ai_enabled)} → {_on(ai)}")
 
     if exported.assistant is not None or replace:
         e = exported.assistant or ExportedAssistant()

@@ -30,8 +30,8 @@ function AssistantChoice({ info, use, onUse }: {
   if (!info.enabled) {
     return (
       <p className="mt-2 text-xs text-faint">
-        Rule-based report: no data leaves this server. An AI assistant can be configured by the
-        operator (NEXUS3D_LLM_PROVIDER).
+        Rule-based report: no data leaves this server.
+        {info.switched_off ? null : " An administrator can add an AI assistant under Settings → AI."}
       </p>
     );
   }

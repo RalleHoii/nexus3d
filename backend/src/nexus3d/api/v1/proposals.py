@@ -15,6 +15,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from nexus3d.api import scope as area
+from nexus3d.api.assistant import require_assistant
 from nexus3d.api.context import AppContext, ContextDep, SessionDep
 from nexus3d.api.problems import PROBLEM_RESPONSES
 from nexus3d.api.security import CurrentUser, OperatorDep
@@ -239,9 +240,7 @@ async def propose(
     body: ProposalRequest, session: SessionDep, context: ContextDep, user: OperatorDep
 ) -> ProposalView:
     """Ask the AI assistant for a proposal and check it. Nothing is changed."""
-    provider = context.diagnosis.assistant
-    if provider is None:
-        raise HTTPException(409, "No AI assistant is configured (Settings → AI)")
+    provider = require_assistant(context)
     inventory = Inventory(session, context, user)
     row = _reserve(session, context, user, body.description)
     try:

@@ -119,7 +119,7 @@ export type View = "3d" | "list" | "audit";
 
 const VIEW_LABEL: Record<View, string> = { "3d": "Topology", list: "List", audit: "Audit" };
 
-export function Header({ view, onView, canRender3d, onAdd, onPalette, onSettings, onAccount, onAlertSettings }: {
+export function Header({ view, onView, canRender3d, onAdd, onPalette, onSettings, onAccount, onAlertSettings, assistant = null }: {
   view: View;
   onView: (view: View) => void;
   canRender3d: boolean;
@@ -130,6 +130,8 @@ export function Header({ view, onView, canRender3d, onAdd, onPalette, onSettings
   onAccount: () => void;
   /** Settings → Alerts, for administrators. */
   onAlertSettings: (() => void) | null;
+  /** The assistant panel; null while AI is switched off (ADR 0026). */
+  assistant?: { open: boolean; toggle: () => void } | null;
 }) {
   const can = useCan();
   return (
@@ -174,6 +176,19 @@ export function Header({ view, onView, canRender3d, onAdd, onPalette, onSettings
       <AlertBell onSettings={onAlertSettings} />
       <div className="ml-auto flex items-center gap-4">
         <SourcesStatus />
+        {assistant ? (
+          <button
+            type="button"
+            onClick={assistant.toggle}
+            aria-pressed={assistant.open}
+            aria-keyshortcuts="A"
+            title="Assistant (A)"
+            className="mono-label flex items-center gap-1.5 rounded-md border border-line px-2.5 py-1 text-muted hover:border-line-strong hover:text-fg aria-pressed:border-ember/60 aria-pressed:text-fg"
+          >
+            <span aria-hidden className="inline-block h-1.5 w-1.5 rounded-full bg-ember" />
+            Assistant
+          </button>
+        ) : null}
         <UserMenu onSettings={onSettings} onAccount={onAccount} />
       </div>
     </header>

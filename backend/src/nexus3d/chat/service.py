@@ -1,0 +1,146 @@
+"""Runs the answers of the chat in the background and stores them (ADR 0026)."""
+
+import asyncio
+import logging
+import uuid
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from sqlalchemy import update
+
+from nexus3d.audit.log import record
+from nexus3d.chat.answer import ChatAnswer, Known, Said, answer
+from nexus3d.chat.models import ChatMessageRow, ChatRow, MessageState
+from nexus3d.db import SessionFactory, transaction
+from nexus3d.domain import AuditAction, AuditOutcome
+from nexus3d.domain.clock import Clock
+from nexus3d.llm import LLMProvider
+from nexus3d.tools.registry import RunScope, ToolRegistry
+
+log = logging.getLogger(__name__)
+
+MAX_RUNNING = 8
+"""Answers in progress on this server at once."""
+
+
+class BusyError(Exception):
+    """Too many answers in progress on this server."""
+
+
+@dataclass(frozen=True, slots=True)
+class Question:
+    chat_id: uuid.UUID
+    message_id: uuid.UUID
+    """The assistant's message, waiting for the answer; also the run id."""
+    actor: str
+    question: str
+    history: Sequence[Said]
+    known: Sequence[Known]
+    refs: Mapping[str, uuid.UUID]
+    incidents: Sequence[Mapping[str, Any]]
+    scope: RunScope
+
+
+class ChatService:
+    def __init__(
+        self,
+        factory: SessionFactory,
+        clock: Clock,
+        registry: ToolRegistry,
+        *,
+        max_running: int = MAX_RUNNING,
+        max_seconds: float | None = None,
+    ) -> None:
+        self._factory = factory
+        self._clock = clock
+        self._registry = registry
+        self._max_running = max_running
+        self._max_seconds = max_seconds
+        self._tasks: set[asyncio.Task[None]] = set()
+
+    @property
+    def busy(self) -> bool:
+        return len(self._tasks) >= self._max_running
+
+    def start(self, provider: LLMProvider, question: Question) -> None:
+        if self.busy:
+            raise BusyError
+        task = asyncio.create_task(self._run(provider, question))
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def _run(self, provider: LLMProvider, q: Question) -> None:
+        try:
+            kwargs = {} if self._max_seconds is None else {"max_seconds": self._max_seconds}
+            result = await answer(
+                provider,
+                self._registry,
+                q.scope,
+                question=q.question,
+                history=q.history,
+                known=q.known,
+                refs=q.refs,
+                incidents=q.incidents,
+                **kwargs,
+            )
+        except asyncio.CancelledError:
+            await asyncio.to_thread(self._store, q, ChatAnswer(failure="interrupted"))
+            raise
+        await asyncio.to_thread(self._store, q, result)
+
+    def _store(self, q: Question, result: ChatAnswer) -> None:
+        now = self._clock.now()
+        failed = result.failure is not None or not result.text
+        with transaction(self._factory) as session:
+            session.execute(
+                update(ChatMessageRow)
+                .where(
+                    ChatMessageRow.id == q.message_id,
+                    ChatMessageRow.state == MessageState.THINKING,
+                )
+                .values(
+                    at=now,
+                    state=MessageState.FAILED if failed else MessageState.DONE,
+                    text="" if failed else result.text,
+                    failure=(result.failure or "empty_answer") if failed else None,
+                    resources=[] if failed else result.resources,
+                    evidence={ref: str(eid) for ref, eid in result.evidence.items()},
+                    cited=[] if failed else result.cited,
+                    follow_ups=[] if failed else result.follow_ups,
+                    model=result.model[:200],
+                    input_tokens=result.usage.input_tokens,
+                    output_tokens=result.usage.output_tokens,
+                    tool_calls=result.tool_calls,
+                )
+            )
+            session.execute(update(ChatRow).where(ChatRow.id == q.chat_id).values(updated_at=now))
+            # That a question was asked and what it cost; never the question itself.
+            how = f"failed ({result.failure or 'empty answer'})" if failed else "answered"
+            record(
+                session,
+                at=now,
+                actor=q.actor,
+                action=AuditAction.CHAT,
+                outcome=AuditOutcome.FAILED if failed else AuditOutcome.SUCCESS,
+                detail=(
+                    f"question in conversation {q.chat_id} {how}: {result.tool_calls} tool "
+                    f"calls, {result.usage.input_tokens}/{result.usage.output_tokens} tokens"
+                ),
+            )
+
+    def recover(self) -> int:
+        """Answers left waiting by a restart: failed, so the account can ask again."""
+        with transaction(self._factory) as session:
+            done = session.execute(
+                update(ChatMessageRow)
+                .where(ChatMessageRow.state == MessageState.THINKING)
+                .values(state=MessageState.FAILED, failure="interrupted")
+            )
+            return int(getattr(done, "rowcount", 0) or 0)
+
+    async def close(self) -> None:
+        for task in list(self._tasks):
+            task.cancel()
+        if self._tasks:
+            await asyncio.gather(*self._tasks, return_exceptions=True)

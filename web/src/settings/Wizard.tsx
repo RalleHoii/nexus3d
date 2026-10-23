@@ -4,7 +4,7 @@ import { useState } from "react";
 import { api, type ConsoleSettings } from "../api/client";
 import { MOD } from "../ui/keys";
 import { BackupPanel } from "./BackupPanel";
-import { Choice, Panel, Pinned } from "./kit";
+import { Choice, Panel, Pinned, Submit } from "./kit";
 import { AssistantPanel } from "./panels";
 import { errorText, useSave } from "./save";
 import { WatchStep } from "./WatchStep";
@@ -140,6 +140,63 @@ function DoneStep({ settings, onFinish, finishing }: {
   );
 }
 
+/** No AI, or which provider (ADR 0026). "No AI" switches every AI element off. */
+function AiStep({ settings, onNext }: { settings: ConsoleSettings; onNext: () => void }) {
+  const [use, setUse] = useState(settings.ai.enabled && settings.assistant.provider !== "none");
+  const save = useSave(api.setAi);
+  if (settings.ai.pinned) return <AssistantPanel settings={settings} submitLabel="Save and continue" onSaved={onNext} />;
+  return (
+    <div className="space-y-6">
+      <div>
+        <h2 className="text-xl font-medium tracking-[-0.02em]">AI (optional)</h2>
+        <p className="mt-2 text-sm text-muted">
+          Nexus3d works fully without AI. With an assistant you can ask questions on the right, let it write
+          investigation reports and describe your setup in your own words; it only ever reads.
+        </p>
+      </div>
+      <div className="space-y-2">
+        <Choice
+          name="wizard-ai"
+          checked={!use}
+          onChange={() => {
+            setUse(false);
+          }}
+          label="No AI"
+          hint="Nothing of it is shown, nothing is sent anywhere. Can be switched on later under Settings → AI."
+        />
+        <Choice
+          name="wizard-ai"
+          checked={use}
+          onChange={() => {
+            setUse(true);
+          }}
+          label="Use an AI assistant"
+          hint="Anthropic, OpenAI, OpenRouter, Gemini, Mistral, or a local model."
+        />
+      </div>
+      {use ? (
+        <AssistantPanel
+          settings={settings}
+          submitLabel="Save and continue"
+          onSaved={() => {
+            if (settings.ai.enabled) onNext();
+            else save.mutate(true, { onSuccess: onNext });
+          }}
+        />
+      ) : (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            save.mutate(false, { onSuccess: onNext });
+          }}
+        >
+          <Submit label="Continue without AI" busy={save.isPending} error={save.error} saved={false} />
+        </form>
+      )}
+    </div>
+  );
+}
+
 /** First-run assistant in four steps; everything is saved as it is entered. */
 export function Wizard({ settings }: { settings: ConsoleSettings }) {
   const client = useQueryClient();
@@ -190,7 +247,7 @@ export function Wizard({ settings }: { settings: ConsoleSettings }) {
           ) : index === 1 ? (
             <WatchStep settings={settings} onNext={next} />
           ) : index === 2 ? (
-            <AssistantPanel settings={settings} submitLabel="Save and continue" onSaved={next} />
+            <AiStep settings={settings} onNext={next} />
           ) : (
             <DoneStep settings={settings} onFinish={finish} finishing={finishing} />
           )}

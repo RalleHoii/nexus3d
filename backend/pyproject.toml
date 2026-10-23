@@ -129,6 +129,12 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "The chat reaches infrastructure only through the tool registry"
+type = "forbidden"
+source_modules = ["nexus3d.chat"]
+forbidden_modules = ["nexus3d.api", "nexus3d.connectors", "nexus3d.sources"]
+
+[[tool.importlinter.contracts]]
 name = "Proposals reach no infrastructure and run no tools"
 type = "forbidden"
 source_modules = ["nexus3d.proposals"]

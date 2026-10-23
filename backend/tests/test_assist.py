@@ -224,6 +224,7 @@ def test_without_configuration_nothing_is_sent(client: TestClient) -> None:
         "endpoint": None,
         "sends": [],
         "zero_retention": False,
+        "switched_off": False,
     }
 
 

@@ -19,6 +19,7 @@ const base: ConsoleSettings = {
   revision: "r1",
   require_2fa_admins: false,
   require_2fa_pinned: false,
+  ai: { enabled: true, pinned: false },
 };
 
 type Call = { url: string; method: string; body: unknown };

@@ -2,10 +2,10 @@ import { type ComponentType, useId, useState } from "react";
 
 import { Dialog } from "../ui/Dialog";
 
+import { AiPanel } from "./AiPanel";
 import { BackupPanel } from "./BackupPanel";
 import { InventoryPanel } from "./InventoryPanel";
 import {
-  AssistantPanel,
   DemoPanel,
   DockerPanel,
   type PanelProps,
@@ -27,7 +27,7 @@ const PANELS: Record<SettingsTab, ComponentType<PanelProps>> = {
   Servers: ServersPanel,
   "By hand": InventoryPanel,
   Zones: ZonesPanel,
-  AI: AssistantPanel,
+  AI: AiPanel,
   Demo: DemoPanel,
   Proxy: ProxyPanel,
   Backup: BackupPanel,
