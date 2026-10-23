@@ -121,9 +121,13 @@ def test_a_description_becomes_a_proposal_then_inventory(
 ) -> None:
     proposal = _propose(client)
     assert [o["accepted"] for o in proposal["operations"]] == [True] * 5
-    assert [o["label"] for o in proposal["operations"]][:2] == [
+    # The preview names the address it checks and every relation it writes.
+    assert [o["label"] for o in proposal["operations"]] == [
         "New zone basement",
-        "New host pve in basement",
+        "New host pve in basement · checked at https://192.0.2.10:8006",
+        "New vm vm1 in basement · runs on pve",
+        "New vm vm2 in basement · runs on pve",
+        "New container files in basement · runs on vm1 · needs postgres",
     ]
     assert proposal["notes"] == ["Assumed vm1 runs Docker."]
     assert proposal["input_tokens"] == USAGE.input_tokens

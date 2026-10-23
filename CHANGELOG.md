@@ -43,3 +43,8 @@ First version for self-hosters.
   and expiring certificates, scoped to zones, resources or tags; e-mail, Discord,
   Slack (and Mattermost) and Telegram; delay against flapping, repeats until
   acknowledged, resolved messages; maintenance windows; a bell with open alerts.
+- AI proposals from a description (ADR 0024): "+ Add → Describe (AI)" turns a few
+  sentences into zones, resources and relations to review; the server checks every
+  step like a click, never changes discovered resources and uses only addresses the
+  person wrote; applied as one change with Undo; injection cases in
+  `make eval-proposals`.

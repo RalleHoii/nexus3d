@@ -35,14 +35,24 @@ OWASP LLM01; excessive agency, LLM06). The patterns "plan-then-execute",
   every operation as accepted or refused, with the reason.
 - **Addresses only from the user's text.** A check address (URL, host, port) in a
   proposal must appear literally in the description the user typed; otherwise it is
-  dropped and the preview says so. Injected text cannot point probes at other targets.
+  dropped and the preview says so. Only ASCII addresses count, so a look-alike
+  letter cannot name another host. Injected text cannot point probes at other targets.
 - **Little context.** The model gets the description and, as data, the names, types
   and zones of the resources the user can see, under opaque references (`r1`, `r2`).
   No ids, attributes, logs, signals or detail texts.
+- **The preview shows what will be written:** each operation names the address it
+  checks and every relation and tag it adds, existing resources by name. A
+  `runs_on` that is already set is not replaced.
 - **Applying** is one change of the settings (ADR 0015): atomic, audited with the
-  proposal's summary, undone as a whole while nothing it added has changed since.
+  proposal's summary. The references the model used are stored with the proposal, so
+  they keep naming the same resources; applying re-checks everything and goes through
+  only if it would write exactly what the preview showed (otherwise "ask again"). The
+  proposal's state moves in the same transaction, so it is applied once.
+- **Undo** takes back what the proposal added where it is still exactly as added and
+  nothing else needs it; what stays is named.
 - **Budgets:** one model call per proposal, at most 4,000 characters of description
-  and a bounded answer; at most 30 proposals per account and day. The preview shows
+  and a bounded answer (flat values only); at most 30 proposals per account and day,
+  counted before the model is asked, failed answers included. The preview shows
   the tokens used. Without a configured assistant there are no proposals.
 - Operators and administrators may ask for proposals (in their area); viewers may not.
 - **Test bench:** the evaluation suite (ADR 0012) gets proposal cases with injected

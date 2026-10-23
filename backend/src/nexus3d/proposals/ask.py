@@ -31,9 +31,35 @@ class Known:
     """Declared by hand in the console's inventory: it may be moved and get relations."""
 
 
+MAX_FIELDS = 30
+"""Keys kept of one operation (more are unknown fields anyway)."""
+INVALID = {"invalid": True}
+"""Stands for a nested value the model sent: still refused as the wrong kind."""
+
+
+def _value(value: Any) -> Any:
+    if value is None or isinstance(value, bool | int | float):
+        return value
+    if isinstance(value, str):
+        return value[:1000]
+    if isinstance(value, list) and all(
+        v is None or isinstance(v, str | bool | int | float) for v in value
+    ):
+        return [v[:1000] if isinstance(v, str) else v for v in value[:100]]
+    return INVALID
+
+
+def clean_operation(raw: Any) -> dict[str, Any]:
+    """An operation as stored and checked: flat, bounded values (nothing nested to
+    any depth), at most ``MAX_FIELDS`` keys. Not an object: an empty one (refused)."""
+    if not isinstance(raw, dict):
+        return {}
+    return {str(k)[:40]: _value(v) for k, v in list(raw.items())[:MAX_FIELDS]}
+
+
 @dataclass(frozen=True, slots=True)
 class Answer:
-    operations: list[Any]
+    operations: list[dict[str, Any]]
     notes: list[str]
     usage: Usage
     model: str
@@ -137,7 +163,9 @@ async def ask(
     operations = data.get("operations")
     notes = data.get("notes")
     return Answer(
-        operations=list(operations)[:MAX_OPERATIONS] if isinstance(operations, list) else [],
+        operations=[clean_operation(o) for o in operations[:MAX_OPERATIONS]]
+        if isinstance(operations, list)
+        else [],
         notes=[str(n)[:300] for n in notes[:10]] if isinstance(notes, list) else [],
         usage=turn.usage,
         model=turn.model,

@@ -1,24 +1,35 @@
 """Inventory proposals from a description (ADR 0024): ask the AI assistant for a
 proposal, preview what the server accepts, apply it as one change, undo it."""
 
+import hashlib
+import json
 import uuid
+from collections.abc import Mapping
 from dataclasses import asdict
 from datetime import timedelta
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from nexus3d.api import scope as area
 from nexus3d.api.context import AppContext, ContextDep, SessionDep
 from nexus3d.api.problems import PROBLEM_RESPONSES
 from nexus3d.api.security import CurrentUser, OperatorDep
-from nexus3d.api.v1.changes import AREA, Changed, apply_change, guard_area, taken_names
+from nexus3d.api.v1.changes import (
+    AREA,
+    Changed,
+    apply_change,
+    guard_area,
+    taken_names,
+    zones_in_use,
+)
 from nexus3d.api.v1.manage import _free
 from nexus3d.audit.log import record
-from nexus3d.config import ManualSourceConfig
+from nexus3d.auth.mfa import claim
+from nexus3d.config import ManualResource, ManualSourceConfig
 from nexus3d.domain import AuditAction, AuditOutcome
 from nexus3d.inventory.models import ResourceRow, SourceRow
 from nexus3d.llm import LLMError
@@ -32,8 +43,9 @@ from nexus3d.proposals.models import ProposalRow, ProposalState
 router = APIRouter(prefix="/proposals", tags=["proposals"], responses=PROBLEM_RESPONSES)
 
 DAILY_LIMIT = 30
-"""Proposals per account in 24 hours."""
+"""Proposals per account in 24 hours, failed ones included."""
 VALID_FOR = timedelta(hours=1)
+CHANGED = "The inventory changed since the preview: ask again"
 
 
 class ProposalRequest(BaseModel):
@@ -45,6 +57,7 @@ class OperationView(BaseModel):
     op: dict[str, Any]
     """The operation as the model proposed it (only the known fields)."""
     label: str
+    """What it does, with the address it checks and every relation it writes."""
     accepted: bool
     reason: str | None
     """Why the server refuses it."""
@@ -61,12 +74,22 @@ class ProposalView(BaseModel):
     model: str
     input_tokens: int
     output_tokens: int
+    kept: list[str] = []
+    """After Undo: what stayed because it changed since or something else needs it."""
 
 
 class Inventory:
-    """What the user can see, as the model and the check are told about it."""
+    """What the user can see, as the model and the check are told about it. ``refs``
+    (stored with a proposal) keeps each reference on the resource it named; resources
+    that are new since get references the model never saw."""
 
-    def __init__(self, session: Session, context: AppContext, user: CurrentUser) -> None:
+    def __init__(
+        self,
+        session: Session,
+        context: AppContext,
+        user: CurrentUser,
+        refs: Mapping[str, str] | None = None,
+    ) -> None:
         p = store.load(session)
         taken = taken_names(context)
         self.writable = [
@@ -80,17 +103,21 @@ class Inventory:
             .order_by(ResourceRow.name, ResourceRow.id)
         )
         rows = [(r, s) for r, s in session.execute(query) if visible is None or r.id in visible]
+        by_key = {key: ref for ref, key in (refs or {}).items()}
+        self.refs: dict[str, str] = {}
         self.known: list[Known] = []
         self.existing: list[Existing] = []
         for i, (row, source) in enumerate(rows, start=1):
+            key = f"{source}/{row.external_id}"
+            ref = by_key.get(key, f"new{i}") if refs is not None else f"r{i}"
+            self.refs[ref] = key
             hand = (source, row.external_id) if source in self.writable else None
-            ref = f"r{i}"
             self.known.append(Known(ref, row.name, row.type.value, row.zone, hand is not None))
-            self.existing.append(
-                Existing(ref=ref, name=row.name, reference=f"{source}/{row.external_id}", hand=hand)
-            )
+            self.existing.append(Existing(ref=ref, name=row.name, reference=key, hand=hand))
         zones = {z.name for z in p.zones} | set(zone_names(p)) | {r.zone for r, _ in rows if r.zone}
         self.zones = sorted(z for z in zones if user.sees_zone(z))
+        # A scoped user may not declare a zone that exists (it would hand over its content).
+        self.taken_zones = zones_in_use(session, p) if user.zones is not None else set()
 
 
 def _guard(session: Session, user: CurrentUser) -> Any:
@@ -107,21 +134,46 @@ def _guard(session: Session, user: CurrentUser) -> Any:
 
 
 def _check(
-    session: Session, context: AppContext, user: CurrentUser, row: ProposalRow, p: Preferences
+    session: Session,
+    context: AppContext,
+    user: CurrentUser,
+    proposal: "Asked",
+    p: Preferences,
+    refs: Mapping[str, str] | None,
 ) -> Outcome:
-    inventory = Inventory(session, context, user)
+    inventory = Inventory(session, context, user, refs)
     return check(
-        row.operations,
-        description=row.description,
+        proposal.operations,
+        description=proposal.description,
         preferences=p,
         existing=inventory.existing,
         writable=inventory.writable,
         new_source=_free("inventory", context, p),
         guard=_guard(session, user),
+        taken_zones=inventory.taken_zones,
     )
 
 
-def _view(row: ProposalRow, outcome: Outcome) -> ProposalView:
+class Asked:
+    """What a proposal holds that the check needs, read once from its row."""
+
+    def __init__(self, row: ProposalRow) -> None:
+        self.id = row.id
+        self.description = row.description
+        self.operations = list(row.operations)
+        self.refs = dict(row.refs)
+        self.fingerprint = row.fingerprint
+        self.added = row.added
+
+
+def fingerprint(outcome: Outcome) -> str:
+    """What the preview showed and what applying would write."""
+    shown = [(c.accepted, c.label, c.reason, c.notes) for c in outcome.checked]
+    data = json.dumps([shown, asdict(outcome.added)], sort_keys=True, default=str)
+    return hashlib.sha256(data.encode()).hexdigest()
+
+
+def _view(row: ProposalRow, outcome: Outcome | None, kept: list[str] | None = None) -> ProposalView:
     return ProposalView(
         id=row.id,
         state=row.state,
@@ -129,12 +181,13 @@ def _view(row: ProposalRow, outcome: Outcome) -> ProposalView:
             OperationView(
                 op=c.op, label=c.label, accepted=c.accepted, reason=c.reason, notes=c.notes
             )
-            for c in outcome.checked
+            for c in (outcome.checked if outcome else [])
         ],
         notes=row.notes,
         model=row.model,
         input_tokens=row.input_tokens,
         output_tokens=row.output_tokens,
+        kept=kept or [],
     )
 
 
@@ -149,14 +202,11 @@ def _audit(session: Session, context: AppContext, user: CurrentUser, detail: str
     )
 
 
-@router.post("", operation_id="propose", status_code=status.HTTP_201_CREATED)
-async def propose(
-    body: ProposalRequest, session: SessionDep, context: ContextDep, user: OperatorDep
-) -> ProposalView:
-    """Ask the AI assistant for a proposal and check it. Nothing is changed."""
-    provider = context.diagnosis.assistant
-    if provider is None:
-        raise HTTPException(409, "No AI assistant is configured (Settings → AI)")
+def _reserve(
+    session: Session, context: AppContext, user: CurrentUser, description: str
+) -> ProposalRow:
+    """Count and claim one of the day's proposals before the model is asked. No await
+    between counting and inserting: concurrent requests cannot all pass the count."""
     since = context.clock.now() - timedelta(hours=24)
     count = session.scalar(
         select(func.count())
@@ -165,33 +215,59 @@ async def propose(
     )
     if (count or 0) >= DAILY_LIMIT:
         raise HTTPException(429, f"At most {DAILY_LIMIT} proposals a day")
-    inventory = Inventory(session, context, user)
-    session.rollback()  # no transaction held open during the model call
-    try:
-        answer = await ask(provider, body.description, inventory.known, inventory.zones)
-    except LLMError as exc:
-        raise HTTPException(502, f"The AI assistant failed ({exc.failure.value})") from None
     row = ProposalRow(
         user_id=uuid.UUID(user.id),
         created_at=context.clock.now(),
-        description=body.description,
-        operations=[op if isinstance(op, dict) else {} for op in answer.operations],
+        description=description,
+        operations=[],
         accepted=[],
-        notes=answer.notes,
-        state=ProposalState.OPEN,
-        model=(answer.model or provider.disclosure.model)[:200],
-        input_tokens=answer.usage.input_tokens,
-        output_tokens=answer.usage.output_tokens,
+        notes=[],
+        state=ProposalState.ASKING,
+        model="",
+        input_tokens=0,
+        output_tokens=0,
+        refs={},
+        fingerprint="",
     )
-    outcome = _check(session, context, user, row, store.load(session))
-    row.accepted = [c.accepted for c in outcome.checked]
     session.add(row)
-    accepted = sum(row.accepted)
+    session.commit()
+    return row
+
+
+@router.post("", operation_id="propose", status_code=status.HTTP_201_CREATED)
+async def propose(
+    body: ProposalRequest, session: SessionDep, context: ContextDep, user: OperatorDep
+) -> ProposalView:
+    """Ask the AI assistant for a proposal and check it. Nothing is changed."""
+    provider = context.diagnosis.assistant
+    if provider is None:
+        raise HTTPException(409, "No AI assistant is configured (Settings → AI)")
+    inventory = Inventory(session, context, user)
+    row = _reserve(session, context, user, body.description)
+    try:
+        answer = await ask(provider, body.description, inventory.known, inventory.zones)
+    except LLMError as exc:
+        row.state = ProposalState.FAILED
+        row.model = (exc.model or provider.disclosure.model)[:200]
+        row.input_tokens, row.output_tokens = exc.usage.input_tokens, exc.usage.output_tokens
+        _audit(session, context, user, f"proposal failed: {exc.failure.value}")
+        session.commit()
+        raise HTTPException(502, f"The AI assistant failed ({exc.failure.value})") from None
+    row.operations = answer.operations
+    row.notes = answer.notes
+    row.refs = inventory.refs
+    row.model = (answer.model or provider.disclosure.model)[:200]
+    row.input_tokens = answer.usage.input_tokens
+    row.output_tokens = answer.usage.output_tokens
+    outcome = _check(session, context, user, Asked(row), store.load(session), row.refs)
+    row.accepted = [c.accepted for c in outcome.checked]
+    row.fingerprint = fingerprint(outcome)
+    row.state = ProposalState.OPEN
     _audit(
         session,
         context,
         user,
-        f"proposal asked for: {accepted} of {len(row.accepted)} operations accepted "
+        f"proposal asked for: {sum(row.accepted)} of {len(row.accepted)} operations accepted "
         f"({row.input_tokens}/{row.output_tokens} tokens)",
     )
     session.flush()
@@ -207,43 +283,129 @@ def _own(session: Session, user: CurrentUser, proposal_id: uuid.UUID) -> Proposa
     return row
 
 
+def _snapshots(p: Preferences, added: Added) -> dict[str, str]:
+    """Each resource and zone the proposal added, as it was added: Undo removes only
+    what is still exactly so."""
+    out: dict[str, str] = {}
+    for s in p.sources:
+        if isinstance(s, ManualSourceConfig):
+            for r in s.resources:
+                if (s.name, r.name) in added.resources:
+                    out[f"{s.name}/{r.name}"] = r.model_dump_json()
+    for z in p.zones:
+        if z.name in added.zones:
+            out[f"zone:{z.name}"] = z.model_dump_json()
+    return out
+
+
+def _state_from(
+    proposal_id: uuid.UUID, old: ProposalState, new: ProposalState, **values: Any
+) -> Any:
+    """Move the proposal's state inside the settings change's transaction: of two
+    concurrent requests only one gets past it (the other rolls back)."""
+
+    def also(session: Session) -> None:
+        statement = (
+            update(ProposalRow)
+            .where(ProposalRow.id == proposal_id, ProposalRow.state == old)
+            .values(state=new, **values)
+        )
+        if not claim(session, statement):
+            raise HTTPException(409, f"This proposal is not {old.value} any more")
+
+    return also
+
+
 @router.post("/{proposal_id}/apply", operation_id="applyProposal")
 async def apply_proposal(
     proposal_id: uuid.UUID, session: SessionDep, context: ContextDep, user: OperatorDep
 ) -> ProposalView:
-    """Apply the accepted operations as one change, if the server still accepts exactly
-    those (otherwise ask again)."""
+    """Apply the accepted operations as one change, if the server would still write
+    exactly what the preview showed (otherwise ask again)."""
     row = _own(session, user, proposal_id)
     if row.state is not ProposalState.OPEN:
-        raise HTTPException(409, "This proposal was applied already")
+        raise HTTPException(409, "This proposal is not open")
     if context.clock.now() - row.created_at > VALID_FOR:
         raise HTTPException(409, "This proposal is older than an hour: ask again")
     if not any(row.accepted):
         raise HTTPException(422, "Nothing in this proposal can be applied")
+    asked = Asked(row)
+    session.rollback()  # the change runs in its own transaction
     result: dict[str, Outcome] = {}
 
     def change(p: Preferences, _key: str | None) -> Changed:
         with context.session_factory() as fresh:
-            outcome = _check(fresh, context, user, row, p)
-        if [c.accepted for c in outcome.checked] != row.accepted:
-            raise HTTPException(409, "The inventory changed since the preview: ask again")
+            outcome = _check(fresh, context, user, asked, p, asked.refs)
+        if fingerprint(outcome) != asked.fingerprint:
+            raise HTTPException(409, CHANGED)
         result["outcome"] = outcome
+        added = {
+            **asdict(outcome.added),
+            "snapshots": _snapshots(outcome.preferences, outcome.added),
+        }
         labels = [c.label for c in outcome.checked if c.accepted]
-        return Changed(outcome.preferences, f"proposal applied: {'; '.join(labels)}"[:500])
+        return Changed(
+            outcome.preferences,
+            f"proposal applied: {'; '.join(labels)}"[:500],
+            also=_state_from(
+                asked.id,
+                ProposalState.OPEN,
+                ProposalState.APPLIED,
+                applied_at=context.clock.now(),
+                added=added,
+            ),
+        )
 
     await apply_change(context, user, change)
-    outcome = result["outcome"]
-    row.state = ProposalState.APPLIED
-    row.applied_at = context.clock.now()
-    row.added = asdict(outcome.added)
+    session.expire_all()
+    row = _own(session, user, proposal_id)
     _audit(session, context, user, f"proposal applied: {sum(row.accepted)} operations")
-    view = _view(row, outcome)
+    view = _view(row, result["outcome"])
     session.commit()
     return view
 
 
-def _undo(p: Preferences, added: Added, taken: set[str]) -> Preferences:
-    """``p`` without what the proposal added, where it is still as it was added."""
+_RELATIONS = ("depends_on", "connects_to", "member_of")
+
+
+def _refers(r: ManualResource, source: str, target: tuple[str, str]) -> bool:
+    """Whether ``r`` (in ``source``) refers to the resource ``target`` (source, name)."""
+    names = {f"{target[0]}/{target[1]}"} | ({target[1]} if source == target[0] else set())
+    values = [r.runs_on, *(v for kind in _RELATIONS for v in getattr(r, kind))]
+    return any(v in names for v in values if v)
+
+
+def undone(
+    p: Preferences, added: Added, snapshots: Mapping[str, str], taken: set[str]
+) -> tuple[Preferences, list[str]]:
+    """``p`` without what the proposal added, where it is still exactly as added and
+    nothing else needs it; what stays, by name."""
+    kept: list[str] = []
+    manual = [s for s in p.sources if isinstance(s, ManualSourceConfig) and s.name not in taken]
+    current = {(s.name, r.name): r for s in manual for r in s.resources}
+    gone = {
+        key
+        for key in added.resources
+        if key in current and current[key].model_dump_json() == snapshots.get("/".join(key))
+    }
+    kept += sorted(key[1] for key in added.resources if key in current and key not in gone)
+    while True:  # what something that stays still needs, stays too
+        needed = {
+            key
+            for key in gone
+            if any(
+                _refers(r, s.name, key)
+                for s in p.sources
+                if isinstance(s, ManualSourceConfig)
+                for r in s.resources
+                if (s.name, r.name) not in gone
+            )
+        }
+        if not needed:
+            break
+        gone -= needed
+        kept += sorted(key[1] for key in needed)
+
     sources: list[Any] = []
     for source in p.sources:
         if not isinstance(source, ManualSourceConfig) or source.name in taken:
@@ -251,37 +413,46 @@ def _undo(p: Preferences, added: Added, taken: set[str]) -> Preferences:
             continue
         resources = []
         for r in source.resources:
-            if (source.name, r.name) in added.resources:
+            if (source.name, r.name) in gone:
                 continue
-            update: dict[str, Any] = {}
+            update_: dict[str, Any] = {}
             for s, name, kind, ref in added.relations:
                 if (s, name) != (source.name, r.name):
                     continue
-                if kind == "runs_on" and r.runs_on == ref:
-                    update["runs_on"] = None
-                elif kind != "runs_on":
-                    update[kind] = [v for v in getattr(r, kind) if v != ref]
+                if kind == "runs_on":
+                    if update_.get("runs_on", r.runs_on) == ref:
+                        update_["runs_on"] = None
+                else:
+                    update_[kind] = [v for v in update_.get(kind, getattr(r, kind)) if v != ref]
             for s, name, old, new in added.moves:
                 if (s, name) == (source.name, r.name) and r.zone == new:
-                    update["zone"] = old
-            resources.append(r.model_copy(update=update) if update else r)
+                    update_["zone"] = old
+            resources.append(r.model_copy(update=update_) if update_ else r)
         if source.name == added.created_source and not resources:
             continue
         sources.append(source.model_copy(update={"resources": resources}))
     p = p.model_copy(update={"sources": sources})
     used = set(zone_names(p)) | {z.parent for z in p.zones if z.parent}
-    zones = [z for z in p.zones if z.name not in added.zones or z.name in used]
-    return p.model_copy(update={"zones": zones})
+    zones = []
+    for z in p.zones:
+        if z.name not in added.zones:
+            zones.append(z)
+        elif z.name in used or z.model_dump_json() != snapshots.get(f"zone:{z.name}"):
+            zones.append(z)
+            kept.append(z.name)
+    return p.model_copy(update={"zones": zones}), kept
 
 
 @router.post("/{proposal_id}/undo", operation_id="undoProposal")
 async def undo_proposal(
     proposal_id: uuid.UUID, session: SessionDep, context: ContextDep, user: OperatorDep
 ) -> ProposalView:
-    """Take back what the proposal added, where it is unchanged since."""
+    """Take back what the proposal added, where it is unchanged since and nothing else
+    needs it."""
     row = _own(session, user, proposal_id)
     if row.state is not ProposalState.APPLIED or row.added is None:
         raise HTTPException(409, "This proposal is not applied")
+    asked = Asked(row)
     data = row.added
     added = Added(
         zones=list(data.get("zones", [])),
@@ -290,15 +461,21 @@ async def undo_proposal(
         moves=[tuple(m) for m in data.get("moves", [])],
         created_source=data.get("created_source"),
     )
+    snapshots = dict(data.get("snapshots", {}))
+    session.rollback()
+    kept: list[str] = []
 
     def change(p: Preferences, _key: str | None) -> Changed:
-        return Changed(_undo(p, added, taken_names(context)), "proposal undone")
+        after, kept[:] = undone(p, added, snapshots, taken_names(context))
+        return Changed(
+            after,
+            "proposal undone" + (f", kept {', '.join(kept)}"[:400] if kept else ""),
+            also=_state_from(asked.id, ProposalState.APPLIED, ProposalState.UNDONE),
+        )
 
     await apply_change(context, user, change)
-    row.state = ProposalState.UNDONE
+    session.expire_all()
+    row = _own(session, user, proposal_id)
     _audit(session, context, user, "proposal undone")
-    with context.session_factory() as fresh:
-        outcome = _check(fresh, context, user, row, store.load(fresh))
-    view = _view(row, outcome)
     session.commit()
-    return view
+    return _view(row, None, kept)

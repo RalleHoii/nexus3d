@@ -5,7 +5,7 @@ at resources declared by hand, and only those can be moved."""
 
 import ipaddress
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -99,13 +99,15 @@ def _list(value: Any) -> list[str]:
 
 def _in_description(address: str, description: str) -> bool:
     """The address as written by the person: the URL (with or without a trailing
-    slash), or host:port, appears in the description as a whole word, ignoring case
-    (``http://192.0.2.1`` is not in ``http://192.0.2.10``)."""
+    slash), or host:port, appears in the description as a whole word, ignoring the
+    case of ASCII letters only (``http://192.0.2.1`` is not in ``http://192.0.2.10``).
+    Only ASCII addresses count: a look-alike letter (a dotless i, U+0131) would name
+    another host."""
     candidate = address.strip().rstrip("/")
-    if not candidate:
+    if not candidate or not candidate.isascii():
         return False
     pattern = r"(?<![\w.:/@-])" + re.escape(candidate) + r"/?(?![\w:/@%?#-]|\.\w)"
-    return re.search(pattern, description, re.IGNORECASE) is not None
+    return re.search(pattern, description, re.IGNORECASE | re.ASCII) is not None
 
 
 def address_check(address: str) -> HttpCheck | TcpCheck:
@@ -122,6 +124,18 @@ def address_check(address: str) -> HttpCheck | TcpCheck:
         if ":" in host:
             raise ValueError("not a URL or host:port") from None
     return TcpCheck(kind="tcp", host=host, port=port)
+
+
+RELATION_WORDS = (
+    ("runs_on", "runs on"),
+    ("depends_on", "needs"),
+    ("connects_to", "connected to"),
+    ("member_of", "member of"),
+)
+
+
+def _check_address(check: HttpCheck | TcpCheck) -> str:
+    return check.url if isinstance(check, HttpCheck) else f"{check.host}:{check.port}"
 
 
 def _label(op: dict[str, Any], names: Mapping[str, str]) -> str:
@@ -157,8 +171,12 @@ class _Work:
         writable: Sequence[str],
         new_source: str,
         guard: Callable[[Preferences, Preferences], str | None],
+        taken_zones: Collection[str],
     ) -> None:
         self.p = preferences
+        self.taken_zones = set(taken_zones)
+        self.detail = ""
+        """More for the label once an operation went through (what it writes)."""
         self.description = description
         self.by_ref = {e.ref.lower(): e for e in existing}
         self.writable = set(writable)
@@ -180,10 +198,14 @@ class _Work:
             sources.append(source)
         return p.model_copy(update={"sources": sources})
 
-    def shown(self, word: str) -> str:
-        """A ref as the name the user knows, for reasons in the preview."""
+    def name(self, word: str) -> str:
+        """A ref as the name the user knows."""
         found = self.by_ref.get(word.lower())
-        return repr((found.name if found else word)[:80])
+        return (found.name if found else word)[:80]
+
+    def shown(self, word: str) -> str:
+        """A ref as the name the user knows, quoted, for reasons in the preview."""
+        return repr(self.name(word))
 
     def _hand(self, word: str) -> tuple[str, str] | None:
         """A resource declared by hand: an existing one (by ref or name) or one this
@@ -218,7 +240,7 @@ class _Work:
         name = _text(op.get("name"), 100)
         if not name:
             raise Refused("a zone needs a name")
-        if name in {z.name for z in self.p.zones}:
+        if name in {z.name for z in self.p.zones} | self.taken_zones:
             raise Refused(f"zone {name[:80]!r} exists already")
         zone = ZoneConfig(
             name=name,
@@ -262,6 +284,14 @@ class _Work:
             connects_to=[self._reference(r, self.target) for r in _list(op.get("connects_to"))],
             member_of=[self._reference(r, self.target) for r in _list(op.get("member_of"))],
         )
+        parts = [f"checked at {_check_address(check)}"] if check else []
+        for key, verb in RELATION_WORDS:
+            words = _list(op.get(key)) if key != "runs_on" else ([runs_on] if runs_on else [])
+            if words:
+                parts.append(f"{verb} {', '.join(self.name(w) for w in words)}")
+        if resource.tags:
+            parts.append(f"tags {', '.join(resource.tags)}")
+        self.detail = "".join(f" · {part}" for part in parts)
         if self._source(self.p, self.target) is None:
             self.added.created_source = self.target
         self.added.resources.append((self.target, name))
@@ -292,6 +322,10 @@ class _Work:
         if ref in (hand[1], f"{hand[0]}/{hand[1]}"):
             raise Refused("a resource cannot depend on itself")
         if kind == "runs_on":
+            if resource.runs_on and resource.runs_on != ref:
+                raise Refused(f"{self.shown(start)} already runs on another resource")
+            if resource.runs_on == ref:
+                raise Refused("this relation exists already")
             changed = resource.model_copy(update={"runs_on": ref})
         else:
             values = list(getattr(resource, kind))
@@ -335,11 +369,13 @@ def check(
     writable: Sequence[str],
     new_source: str,
     guard: Callable[[Preferences, Preferences], str | None] = lambda _a, _b: None,
+    taken_zones: Collection[str] = (),
 ) -> Outcome:
     """Every operation in order: accepted (applied to the copy) or refused, why.
     ``writable``: the console's own sources declared by hand; ``new_source``: the name
-    for one if there is none; ``guard``: the user's area (a reason, or None)."""
-    work = _Work(preferences, description, existing, writable, new_source, guard)
+    for one if there is none; ``guard``: the user's area (a reason, or None);
+    ``taken_zones``: zone names a new zone may not have (in use, for a scoped user)."""
+    work = _Work(preferences, description, existing, writable, new_source, guard, taken_zones)
     names = {e.ref.lower(): e.name for e in existing}
     checked: list[Checked] = []
     for raw in operations:
@@ -374,7 +410,7 @@ def check(
                 if reason := guard(preferences, candidate):
                     raise Refused(reason)
             except (Refused, ValidationError, ValueError) as exc:
-                work.p = before
+                work.p, work.detail = before, ""
                 (
                     work.added.zones,
                     work.added.resources,
@@ -385,6 +421,7 @@ def check(
                 ) = snapshot
                 raise Refused(_reason(exc)) from None
             work.p = candidate
+            label, work.detail = label + work.detail, ""
             checked.append(Checked(op=op, accepted=True, label=label, notes=notes))
         except Refused as exc:
             checked.append(

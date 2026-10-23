@@ -118,7 +118,7 @@ def parse_json_object(text: str | None) -> dict[str, Any]:
     match = _FENCED.match(text)
     try:
         value = json.loads(match.group(1) if match else text)
-    except ValueError:
+    except (ValueError, RecursionError):  # nested deeper than the parser goes
         raise LLMError(LLMFailure.INVALID_OUTPUT) from None
     if not isinstance(value, dict):
         raise LLMError(LLMFailure.INVALID_OUTPUT)

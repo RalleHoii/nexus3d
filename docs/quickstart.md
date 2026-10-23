@@ -153,6 +153,25 @@ everywhere, give it a colour, a description or a parent zone, or delete it. The 
 view is a table: sort by any column, select several rows (Shift, Ctrl/⌘+A) and move,
 tag or delete them at once, with Undo.
 
+## 2c. Describe it in your words (AI proposal)
+
+With an AI assistant configured (section 4), **+ Add → Describe (AI)** turns a few
+sentences into a proposal for the inventory, e.g. "A Proxmox host pve at
+https://192.0.2.10:8006 in the basement with two VMs; Docker on vm1 runs files, which
+needs our postgres". Before anything is sent the dialog says where it goes: your text
+and the names, types and zones of the resources you can see, nothing else.
+
+The proposal is a preview: zones, resources and relations the server would add, and
+what it refuses and why. Nothing changes until you press **Apply**; then it is one
+change with **Undo** (also Ctrl/⌘+Z). Discovered resources are never changed (relations
+can point at them), an address is only used if you wrote it, and operators stay in
+their zones. Operators and administrators can ask 30 times a day; a preview is valid
+for an hour.
+
+`make eval-proposals` runs the injection cases against your provider (costs money);
+`make eval-proposals ARGS=--obedient` runs them with a scripted model that follows
+every injected instruction.
+
 ## 3. Read a Docker host
 
 ```yaml

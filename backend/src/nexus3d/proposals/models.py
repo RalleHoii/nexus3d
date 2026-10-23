@@ -11,6 +11,9 @@ from nexus3d.domain.ids import uuid7
 
 
 class ProposalState(StrEnum):
+    ASKING = "asking"
+    """Counted against the daily budget while the model answers."""
+    FAILED = "failed"
     OPEN = "open"
     APPLIED = "applied"
     UNDONE = "undone"
@@ -32,6 +35,11 @@ class ProposalRow(Base):
     model: Mapped[str] = mapped_column(String(200))
     input_tokens: Mapped[int] = mapped_column(Integer, default=0)
     output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    refs: Mapped[dict[str, str]] = mapped_column(JSON, default=dict)
+    """The model's references: ``r1`` -> ``<source>/<external id>``, so applying
+    resolves them to the resources the preview named."""
+    fingerprint: Mapped[str] = mapped_column(String(64), default="")
+    """What the preview showed and would write; applying needs the same."""
     applied_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     added: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     """What applying added or changed, for Undo."""

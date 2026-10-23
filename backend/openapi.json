@@ -3108,6 +3108,8 @@
       },
       "ProposalState": {
         "enum": [
+          "asking",
+          "failed",
           "open",
           "applied",
           "undone"
@@ -3125,6 +3127,14 @@
           "input_tokens": {
             "title": "Input Tokens",
             "type": "integer"
+          },
+          "kept": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Kept",
+            "type": "array"
           },
           "model": {
             "title": "Model",
@@ -10047,7 +10057,7 @@
     },
     "/api/v1/proposals/{proposal_id}/apply": {
       "post": {
-        "description": "Apply the accepted operations as one change, if the server still accepts exactly\nthose (otherwise ask again).",
+        "description": "Apply the accepted operations as one change, if the server would still write\nexactly what the preview showed (otherwise ask again).",
         "operationId": "applyProposal",
         "parameters": [
           {
@@ -10114,7 +10124,7 @@
     },
     "/api/v1/proposals/{proposal_id}/undo": {
       "post": {
-        "description": "Take back what the proposal added, where it is unchanged since.",
+        "description": "Take back what the proposal added, where it is unchanged since and nothing else\nneeds it.",
         "operationId": "undoProposal",
         "parameters": [
           {

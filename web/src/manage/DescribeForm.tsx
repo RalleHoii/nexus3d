@@ -129,9 +129,14 @@ export function DescribeForm({ onCancel, onApplied }: { onCancel: () => void; on
             label: "Undo",
             run: () =>
               api.undoProposal(proposalId).then(
-                () => {
+                (undone) => {
                   refresh();
-                  toasts.show({ message: "Took the proposal back" });
+                  const { kept } = undone;
+                  toasts.show({
+                    message: kept.length
+                      ? `Took the proposal back; kept ${kept.join(", ")}: changed since or still needed`
+                      : "Took the proposal back",
+                  });
                 },
                 (e: unknown) => {
                   toasts.show({ message: errorText(e), tone: "error" });

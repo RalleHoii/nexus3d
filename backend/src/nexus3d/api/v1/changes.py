@@ -65,7 +65,11 @@ async def apply_change(
                 # stored must read back in full, or the next start would drop a source.
                 checked = Preferences.model_validate_json(changed.preferences.model_dump_json())
             except ValidationError as exc:
-                raise HTTPException(422, first_error(exc)) from None
+                message = first_error(exc)
+                if user.zones is not None and _names_hidden(session, user.zones, message):
+                    # The reason would name what the user cannot see.
+                    raise HTTPException(403, AREA) from None
+                raise HTTPException(422, message) from None
             except HTTPException as exc:
                 if user.zones is not None and exc.status_code == 404:
                     # "No such resource" would tell a scoped user what exists elsewhere.
@@ -151,6 +155,14 @@ def guard_area(
             changed.append((key, now[0]))
     _guard_zones(zones, before, after)
     _guard_references(session, zones, old, new, changed)
+
+
+def _names_hidden(session: Session, zones: frozenset[str], message: str) -> bool:
+    """Whether ``message`` names an entry or a zone outside ``zones``."""
+    p = store.load(session)
+    hidden = {name for (_, _, name), (_, zone) in _entries(p).items() if zone not in zones}
+    hidden |= {z for z in zones_in_use(session, p) if z not in zones}
+    return any(f"'{name}'" in message or f'"{name}"' in message for name in hidden)
 
 
 def zones_in_use(session: Session, p: Preferences) -> set[str]:

@@ -22,6 +22,7 @@ const proposal: Proposal = {
   model: "m1",
   input_tokens: 812,
   output_tokens: 140,
+  kept: [],
   notes: ["<b>Assumed</b> vm1 runs Docker."],
   operations: [
     { op: {}, label: "New zone basement", accepted: true, reason: null, notes: [] },
@@ -40,11 +41,13 @@ type Call = { url: string; method: string; body: unknown };
 let calls: Call[];
 let info: AssistantInfo;
 let applyStatus: number;
+let kept: string[];
 
 beforeEach(() => {
   calls = [];
   info = assistant;
   applyStatus = 200;
+  kept = [];
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string, init?: RequestInit) => {
@@ -64,7 +67,7 @@ beforeEach(() => {
               }),
             );
       }
-      if (url === "/api/v1/proposals/p1/undo") return json({ ...proposal, state: "undone" });
+      if (url === "/api/v1/proposals/p1/undo") return json({ ...proposal, state: "undone", kept });
       return json({}, 404);
     }),
   );
@@ -148,5 +151,16 @@ describe("describing what to add (2d)", () => {
     expect(await screen.findByText("The inventory changed since the preview: ask again")).toBeDefined();
     expect(onApplied).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Ask again" })).toBeDefined();
+  });
+});
+
+describe("taking a proposal back (2d review)", () => {
+  it("says what stayed because it changed since or is still needed", async () => {
+    kept = ["pve"];
+    show();
+    await ask();
+    fireEvent.click(screen.getByRole("button", { name: "Apply 2 changes" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("Took the proposal back; kept pve: changed since or still needed")).toBeDefined();
   });
 });

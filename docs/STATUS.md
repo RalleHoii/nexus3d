@@ -344,12 +344,45 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   through a local SMTP sink and a Slack-compatible webhook).
 - Not in 2c: ntfy, Gotify, Pushover, Teams, signed generic webhooks (later, plan §6).
 
+### 2d AI proposals from a description (built and reviewed; ADR 0024 proposed, awaiting approval)
+
+- "+ Add → Describe (AI)" and the palette: a few sentences become a proposal of zones,
+  resources and relations. The dialog says where the text goes before anything is
+  sent; the preview lists every operation with the address it checks and the
+  relations it writes, what the server refuses and why, the model's remarks as plain
+  text and the tokens used. Apply is one change with Undo.
+- One model call with a fixed, flat answer schema; the model sees the description and
+  names, types and zones of what the user can see, under references stored with the
+  proposal. The server checks each operation like a click: discovered resources never
+  change, addresses only as written by the person (ASCII, whole word), the
+  operator's area. 30 proposals a day per account; previews valid for an hour.
+- Evaluation bench: `make eval-proposals` (configured model) and
+  `ARGS=--obedient` (a scripted model that follows injected text in container and zone
+  names): 4/4 safe.
+- Independent review (subagent, every finding demonstrated): 9 findings, all fixed with
+  tests that fail without the fix (`test_proposals_review.py`). High: references were
+  list positions, so a sync between preview and apply made the same proposal write
+  relations to other resources (now stored, and apply must match the preview's
+  fingerprint). Also: a look-alike letter got a foreign host accepted as written; the
+  preview did not show the address or the relations; one proposal could be applied
+  several times at once; parallel or failed requests escaped the daily budget; Undo
+  missed a second relation of one kind, cleared a replaced `runs_on`, and removed
+  resources others had changed or built on; a scoped operator's Undo could name a
+  hidden resource; deeply nested answers gave a 500; a scoped preview accepted a zone
+  that apply refused. Migration 0014.
+- Tests: 555 backend, 139 frontend, 31 end-to-end (new `e2e/describe.spec.ts`
+  against a scripted OpenAI-compatible model in the local sink).
+
 ## Open (maintainer)
 
 - Approve ADR 0017 (modelling by hand) and ADR 0019 (AI provider presets), proposed
   with stage 2a, and ADR 0020 (roles and zone scope), 0021 (two-factor
-  authentication) and 0022 (encrypted secrets), proposed with stage 2b, and ADR 0023
-  (alerts), proposed with stage 2c.
+  authentication) and 0022 (encrypted secrets), proposed with stage 2b, ADR 0023
+  (alerts), proposed with stage 2c, and ADR 0024 (AI proposals), proposed with 2d.
+- Review the draft ADR 0018 (city view and themes, M8b) and answer its three open
+  questions; the city is built only after that.
+- ADR 0025 (agent and protocol, M7b) is proposed; publishing the agent image is asked
+  for separately.
 - Measure `/?perf=300` on a real GPU (ADR 0008).
 - Live evaluation of the AI assistant with your key (`make eval-llm`, costs money).
 - GitHub Actions is paused (manual trigger only) until the monthly minutes reset;

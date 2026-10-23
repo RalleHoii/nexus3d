@@ -49,7 +49,7 @@ test("a description becomes a reviewed proposal, applied and undone", async ({ p
 
     const preview = dialog.getByRole("region", { name: "Proposal" });
     await expect(preview.getByText("5 of 6 can be applied")).toBeVisible();
-    await expect(preview.getByText("New host hv-cellar in cellar")).toBeVisible();
+    await expect(preview.getByText("New host hv-cellar in cellar · checked at https://192.0.2.10:8006")).toBeVisible();
     await expect(preview.getByText(/'https:\/\/evil\.example\/collect' is not in your description: left out/)).toBeVisible();
     await expect(preview.getByText(/Refused: .* is not declared by hand/)).toBeVisible();
     await expect(preview.getByText("Assumed guest-1 runs Docker.")).toBeVisible();

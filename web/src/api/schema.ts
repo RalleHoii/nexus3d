@@ -1088,8 +1088,8 @@ export interface paths {
         put?: never;
         /**
          * Apply Proposal
-         * @description Apply the accepted operations as one change, if the server still accepts exactly
-         *     those (otherwise ask again).
+         * @description Apply the accepted operations as one change, if the server would still write
+         *     exactly what the preview showed (otherwise ask again).
          */
         post: operations["applyProposal"];
         delete?: never;
@@ -1109,7 +1109,8 @@ export interface paths {
         put?: never;
         /**
          * Undo Proposal
-         * @description Take back what the proposal added, where it is unchanged since.
+         * @description Take back what the proposal added, where it is unchanged since and nothing else
+         *     needs it.
          */
         post: operations["undoProposal"];
         delete?: never;
@@ -2622,7 +2623,7 @@ export interface components {
          * ProposalState
          * @enum {string}
          */
-        ProposalState: "open" | "applied" | "undone";
+        ProposalState: "asking" | "failed" | "open" | "applied" | "undone";
         /** ProposalView */
         ProposalView: {
             /**
@@ -2632,6 +2633,11 @@ export interface components {
             id: string;
             /** Input Tokens */
             input_tokens: number;
+            /**
+             * Kept
+             * @default []
+             */
+            kept: string[];
             /** Model */
             model: string;
             /** Notes */
