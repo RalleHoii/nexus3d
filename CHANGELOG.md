@@ -56,6 +56,10 @@ First version for self-hosters.
   (no scan, nothing sent to the devices) and the devices appear by themselves, with their subnet;
   "Exclude from discovery" hides one for good, Settings → Servers includes it again or
   turns discovery off per server; `NEXUS3D_DISCOVERY=off` on the host.
+- The assistant also creates (ADR 0026 addition): ask it in the chat to add, connect
+  or move things and it proposes the changes as a card in the conversation, built
+  from your own words and checked like a click; Apply writes them, Undo takes them
+  back. It never changes the infrastructure.
 - The city, upgraded (ADR 0018): streets and raised blocks, street lamps, a sky, soft
   shadows, glow in the night themes, roof details, buildings that stand taller the more
   depends on them, a lower camera, buildings rising on the first view; effects are

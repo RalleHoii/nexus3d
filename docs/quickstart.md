@@ -273,6 +273,12 @@ in your area; answers name resources as links and cite the evidence they rely on
 Operators and administrators can ask, at most 200 questions a day each; each
 account keeps its newest 20 conversations, which nobody else can read (ADR 0026).
 
+It also **creates**: "add a NAS called nas-01 in the basement at http://192.0.2.50/,
+Nextcloud depends on it" gets a proposal card in the conversation, built from your own
+words and checked like a click, with what is accepted and what is refused. **Apply**
+writes it to the inventory, **Undo** takes it back; until then nothing changes. It
+never changes the infrastructure itself, and an address is used only if you typed it.
+
 The same settings can also be fixed through `.env` (see `.env.example`), e.g.
 `NEXUS3D_DEMO=false` or `NEXUS3D_LLM_PROVIDER=anthropic` with `NEXUS3D_LLM_API_KEY`.
 The console then shows them as set by the server. Data lives in the `nexus3d-data`

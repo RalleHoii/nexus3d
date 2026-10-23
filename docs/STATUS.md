@@ -619,6 +619,16 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
 - Software rendering, 300 resources: Plain 3 fps (was 4), full effects 2 fps. Real-GPU
   measurement still open; instancing is the next step if needed.
 
+### The assistant creates (maintainer's request 2026-10-23)
+
+- The chat answer may set `propose`; the server builds a proposal (ADR 0024) from the
+  user's own messages of the conversation and shows it in the chat as a card with
+  Apply and Undo. Migration 0019 (`chat_messages.proposal_id`, `proposals.shown`),
+  `GET /api/v1/proposals/{id}`. Tests: `test_chat_create.py` (applied only on request;
+  an address only the model wrote is dropped; earlier user messages count; no second
+  model call unless asked; a used-up day is said), `ProposalCard.test.tsx`, and the
+  chat E2E proposes, applies and takes back through the scripted model.
+
 ## Open (maintainer)
 
 Decided 2026-10-23: ADR 0017 and 0019–0025 accepted; stage 2e approved (changes ADR

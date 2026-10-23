@@ -8,6 +8,7 @@ import { EvidenceDialog } from "../console/EvidenceDialog";
 import { errorText } from "../settings/save";
 import { recall, remember } from "../ui/remember";
 import { failureText, providerProblem } from "./failures";
+import { ProposalCard } from "./ProposalCard";
 import { segments } from "./segments";
 
 const MAX_QUESTION = 2000;
@@ -68,6 +69,7 @@ function Answer({
           ),
         )}
       </p>
+      {message.proposal_id ? <ProposalCard proposalId={message.proposal_id} /> : null}
       {message.evidence.length ? (
         <p className="flex flex-wrap items-center gap-1.5 text-xs text-faint">
           <span className="mono-label">Evidence</span>
@@ -115,7 +117,8 @@ function Intro({ info, onAsk }: { info: AssistantInfo; onAsk: (text: string) => 
     <div className="space-y-3 text-sm text-muted">
       <p>
         Ask about your infrastructure: what is down, what depends on what, what changed. The assistant reads with
-        the same read-only checks as investigations and cannot change anything.
+        the same read-only checks as investigations. Ask it to add or connect things, and it proposes the changes
+        to the inventory for you to review and apply; it never changes your infrastructure.
       </p>
       <p className="text-xs text-faint">
         Sends to <span className="font-mono text-muted">{info.endpoint}</span> ({info.provider} · {info.model})

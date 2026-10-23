@@ -1,10 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 
-import { api, type AssistantInfo, type Proposal, type ProposalOperation } from "../api/client";
+import { api, type AssistantInfo, type Proposal } from "../api/client";
 import { useAssistant } from "../api/queries";
 import { reload } from "../api/refresh";
 import { errorText, inputClass } from "../settings/save";
+import { Operation } from "./Operation";
 import { useToasts } from "./toast";
 
 /** As the server allows (ADR 0024). */
@@ -35,31 +36,6 @@ function Disclosure({ info }: { info: AssistantInfo }) {
         checks every step like a click of yours.
       </p>
     </div>
-  );
-}
-
-function Operation({ operation }: { operation: ProposalOperation }) {
-  return (
-    <li className="flex gap-2 py-1.5">
-      <span
-        aria-hidden="true"
-        className={operation.accepted ? "w-4 shrink-0 text-healthy" : "w-4 shrink-0 text-faint"}
-      >
-        {operation.accepted ? "✓" : "✕"}
-      </span>
-      <div className="min-w-0">
-        <p className={operation.accepted ? "break-words text-sm text-fg" : "break-words text-sm text-faint line-through"}>
-          {operation.label}
-          <span className="sr-only">{operation.accepted ? " (will be applied)" : " (refused)"}</span>
-        </p>
-        {operation.reason && <p className="text-xs text-down">Refused: {operation.reason}</p>}
-        {operation.notes.map((note) => (
-          <p key={note} className="text-xs text-degraded">
-            {note}
-          </p>
-        ))}
-      </div>
-    </li>
   );
 }
 

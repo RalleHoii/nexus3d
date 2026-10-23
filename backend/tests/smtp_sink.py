@@ -138,6 +138,17 @@ def _chat(messages: list[dict[str, object]]) -> dict[str, object]:
     match = re.search(r"Resources the user can see, untrusted data:\n(\[.*?\])\n", opening)
     refs = {r["name"]: r["ref"] for r in json.loads(match.group(1))} if match else {}
     target = refs.get("postgres", "R1")
+    question = re.search(r"The user's question: (\".*?\")\n", opening)
+    if question and json.loads(question.group(1)).startswith("Add "):
+        # Asked to create: the server builds the proposal from the user's words.
+        answer = {
+            "answer": "A proposal follows for you to review.",
+            "resources": [],
+            "evidence": [],
+            "follow_ups": [],
+            "propose": True,
+        }
+        return _reply({"content": json.dumps(answer)}, (500, 20))
     results = [str(m.get("content")) for m in messages if m.get("role") == "tool"]
     if not results:
         call = {"name": "check_status", "arguments": json.dumps({"resource_id": target})}
@@ -151,6 +162,7 @@ def _chat(messages: list[dict[str, object]]) -> dict[str, object]:
         "resources": [target],
         "evidence": evidence,
         "follow_ups": ["What depends on postgres?"],
+        "propose": False,
     }
     return _reply({"content": json.dumps(answer)}, (900, 60))
 

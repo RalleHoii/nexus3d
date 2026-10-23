@@ -115,6 +115,7 @@ REQUIRED: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/proposals"): "operator",
     ("POST", "/api/v1/proposals/{proposal_id}/apply"): "operator",
     ("POST", "/api/v1/proposals/{proposal_id}/undo"): "operator",
+    ("GET", "/api/v1/proposals/{proposal_id}"): "operator",
     ("GET", "/api/v1/agents"): "admin",
     ("POST", "/api/v1/agents"): "admin",
     ("POST", "/api/v1/agents/{name}/token"): "admin",

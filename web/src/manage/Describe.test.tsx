@@ -20,6 +20,7 @@ const assistant: AssistantInfo = {
 const proposal: Proposal = {
   id: "p1",
   state: "open",
+  stale: false,
   model: "m1",
   input_tokens: 812,
   output_tokens: 140,

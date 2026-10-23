@@ -407,6 +407,7 @@ export const api = {
     request<undefined>("POST", "/api/v1/agents/exclude", undefined, { resource_id: resourceId }),
   // --- proposals from a description (ADR 0024) ---
   propose: (description: string) => request<Proposal>("POST", "/api/v1/proposals", undefined, { description }),
+  proposal: (proposalId: string) => getJson<Proposal>(`/api/v1/proposals/${id(proposalId)}`),
   applyProposal: (proposalId: string) =>
     request<Proposal>("POST", `/api/v1/proposals/${id(proposalId)}/apply`),
   undoProposal: (proposalId: string) =>

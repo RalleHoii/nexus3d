@@ -43,6 +43,9 @@ class ProposalRow(Base):
     applied_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     added: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     """What applying added or changed, for Undo."""
+    shown: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    """The preview as it was shown (operation, label, accepted, reason, notes), so the
+    proposal can be shown again later, e.g. in the chat."""
 
 
 Index("ix_proposals_user_created", ProposalRow.user_id, ProposalRow.created_at)

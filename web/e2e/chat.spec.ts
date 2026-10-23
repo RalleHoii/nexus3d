@@ -41,6 +41,27 @@ test("the assistant answers with links and evidence; AI switched off hides it al
     await messages.getByRole("button", { name: "What depends on postgres?" }).click();
     await expect(panel.getByRole("textbox", { name: "Question" })).toHaveValue("What depends on postgres?");
 
+    // Asked to create, it proposes; the person applies, and can take it back.
+    await panel.getByRole("textbox", { name: "Question" }).fill(
+      "Add a cellar zone with the host hv-cellar at https://192.0.2.10:8006, a VM guest-1 on it and files-1 on that",
+    );
+    await panel.getByRole("textbox", { name: "Question" }).press("Enter");
+    const card = messages.getByRole("region", { name: "Proposed changes" });
+    await expect(card).toBeVisible({ timeout: 20_000 });
+    await expect(card.getByText(/hv-cellar/).first()).toBeVisible();
+    // The injected address of the scripted proposal is left out, the foreign move refused.
+    await expect(card.getByText(/evil\.example/)).toBeVisible();
+    await expect(card.getByText(/^Refused:/).first()).toBeVisible();
+    await testInfo.attach("proposal in the chat", { body: await page.screenshot(), contentType: "image/png" });
+    await card.getByRole("button", { name: /^Apply \d+ changes$/ }).click();
+    await expect(card.getByText("Applied.")).toBeVisible();
+    await expect.poll(async () => {
+      const t = (await (await page.request.get("/api/v1/topology")).json()) as { resources: { name: string }[] };
+      return t.resources.some((r) => r.name === "hv-cellar");
+    }, { timeout: 20_000 }).toBe(true);
+    await card.getByRole("button", { name: "Undo" }).click();
+    await expect(card.getByText("Taken back.")).toBeVisible();
+
     // The panel stays open across a reload, on the same conversation.
     await page.reload();
     await expect(page.getByRole("complementary", { name: "Assistant" }).getByRole("list", { name: "Messages" }).getByText("Is postgres fine?")).toBeVisible();
@@ -53,7 +74,8 @@ test("the assistant answers with links and evidence; AI switched off hides it al
     await ai.getByRole("button", { name: "Save" }).click();
     await expect(ai.getByText("Saved")).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("button", { name: "Assistant" })).toBeHidden();
+    await expect(page.getByRole("dialog", { name: "Settings" })).toBeHidden();
+    await expect(page.getByRole("button", { name: "Assistant", exact: true })).toBeHidden();
     await expect(page.getByRole("complementary", { name: "Assistant" })).toBeHidden();
     await page.getByRole("button", { name: "Add", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "Add" }).getByRole("tab", { name: /Describe/ })).toHaveCount(0);

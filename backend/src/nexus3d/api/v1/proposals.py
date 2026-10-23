@@ -77,6 +77,8 @@ class ProposalView(BaseModel):
     output_tokens: int
     kept: list[str] = []
     """After Undo: what stayed because it changed since or something else needs it."""
+    stale: bool = False
+    """Open, but the inventory changed since the preview: applying would refuse."""
 
 
 class Inventory:
@@ -174,16 +176,35 @@ def fingerprint(outcome: Outcome) -> str:
     return hashlib.sha256(data.encode()).hexdigest()
 
 
-def _view(row: ProposalRow, outcome: Outcome | None, kept: list[str] | None = None) -> ProposalView:
-    return ProposalView(
-        id=row.id,
-        state=row.state,
-        operations=[
+def _shown(outcome: Outcome) -> list[dict[str, Any]]:
+    return [
+        {"op": c.op, "label": c.label, "accepted": c.accepted, "reason": c.reason, "notes": c.notes}
+        for c in outcome.checked
+    ]
+
+
+def _view(
+    row: ProposalRow,
+    outcome: Outcome | None,
+    kept: list[str] | None = None,
+    *,
+    stale: bool = False,
+) -> ProposalView:
+    operations = (
+        [
             OperationView(
                 op=c.op, label=c.label, accepted=c.accepted, reason=c.reason, notes=c.notes
             )
-            for c in (outcome.checked if outcome else [])
-        ],
+            for c in outcome.checked
+        ]
+        if outcome
+        else [OperationView.model_validate(o) for o in row.shown if isinstance(o, dict)]
+    )
+    return ProposalView(
+        id=row.id,
+        state=row.state,
+        stale=stale,
+        operations=operations,
         notes=row.notes,
         model=row.model,
         input_tokens=row.input_tokens,
@@ -240,11 +261,21 @@ async def propose(
     body: ProposalRequest, session: SessionDep, context: ContextDep, user: OperatorDep
 ) -> ProposalView:
     """Ask the AI assistant for a proposal and check it. Nothing is changed."""
+    return await make_proposal(session, context, user, body.description)
+
+
+async def make_proposal(
+    session: Session, context: AppContext, user: CurrentUser, description: str
+) -> ProposalView:
+    """A checked proposal from the user's own words (also for the chat, ADR 0026).
+    HTTPException when there is no assistant, the day's proposals are used up or the
+    model fails."""
     provider = require_assistant(context)
+    description = description[-MAX_DESCRIPTION:]
     inventory = Inventory(session, context, user)
-    row = _reserve(session, context, user, body.description)
+    row = _reserve(session, context, user, description)
     try:
-        answer = await ask(provider, body.description, inventory.known, inventory.zones)
+        answer = await ask(provider, description, inventory.known, inventory.zones)
     except LLMError as exc:
         row.state = ProposalState.FAILED
         row.model = (exc.model or provider.disclosure.model)[:200]
@@ -260,6 +291,7 @@ async def propose(
     row.output_tokens = answer.usage.output_tokens
     outcome = _check(session, context, user, Asked(row), store.load(session), row.refs)
     row.accepted = [c.accepted for c in outcome.checked]
+    row.shown = _shown(outcome)
     row.fingerprint = fingerprint(outcome)
     row.state = ProposalState.OPEN
     _audit(
@@ -273,6 +305,22 @@ async def propose(
     view = _view(row, outcome)
     session.commit()
     return view
+
+
+@router.get("/{proposal_id}", operation_id="getProposal")
+def get_proposal(
+    proposal_id: uuid.UUID, session: SessionDep, context: ContextDep, user: OperatorDep
+) -> ProposalView:
+    """A proposal as its preview showed it, and whether it can still be applied."""
+    row = _own(session, user, proposal_id)
+    stale = False
+    if row.state is ProposalState.OPEN:
+        outcome = _check(session, context, user, Asked(row), store.load(session), row.refs)
+        stale = fingerprint(outcome) != row.fingerprint or (
+            context.clock.now() - row.created_at > VALID_FOR
+        )
+    session.rollback()  # the check reads only
+    return _view(row, None, stale=stale)
 
 
 def _own(session: Session, user: CurrentUser, proposal_id: uuid.UUID) -> ProposalRow:

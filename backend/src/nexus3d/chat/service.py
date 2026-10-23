@@ -3,7 +3,7 @@
 import asyncio
 import logging
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -40,6 +40,14 @@ class Question:
     refs: Mapping[str, uuid.UUID]
     incidents: Sequence[Mapping[str, Any]]
     scope: RunScope
+    propose: "Propose | None" = None
+    """Builds a proposal from the user's own words (ADR 0024); None: not offered."""
+    description: str = ""
+    """The user's messages in this conversation, the proposal's description."""
+
+
+Propose = Callable[[str], Awaitable[tuple[uuid.UUID | None, str | None]]]
+"""A description -> the proposal's id, or None and why not (shown with the answer)."""
 
 
 class ChatService:
@@ -87,9 +95,21 @@ class ChatService:
         except asyncio.CancelledError:
             await asyncio.to_thread(self._store, q, ChatAnswer(failure="interrupted"))
             raise
-        await asyncio.to_thread(self._store, q, result)
+        proposal: uuid.UUID | None = None
+        if result.propose and result.failure is None and result.text:
+            if q.propose is None:
+                result.text += "\n\n(No proposal: proposals are not available here.)"
+            else:
+                try:
+                    proposal, why = await q.propose(q.description)
+                except Exception:
+                    log.exception("proposal for chat answer %s failed", q.message_id)
+                    proposal, why = None, "it could not be built"
+                if proposal is None:
+                    result.text += f"\n\n(No proposal: {why or 'it could not be built'}.)"
+        await asyncio.to_thread(self._store, q, result, proposal)
 
-    def _store(self, q: Question, result: ChatAnswer) -> None:
+    def _store(self, q: Question, result: ChatAnswer, proposal: uuid.UUID | None = None) -> None:
         now = self._clock.now()
         failed = result.failure is not None or not result.text
         with transaction(self._factory) as session:
@@ -112,6 +132,7 @@ class ChatService:
                     input_tokens=result.usage.input_tokens,
                     output_tokens=result.usage.output_tokens,
                     tool_calls=result.tool_calls,
+                    proposal_id=None if failed else proposal,
                 )
             )
             session.execute(update(ChatRow).where(ChatRow.id == q.chat_id).values(updated_at=now))

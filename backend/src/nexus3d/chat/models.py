@@ -61,6 +61,11 @@ class ChatMessageRow(Base):
     input_tokens: Mapped[int] = mapped_column(Integer, default=0)
     output_tokens: Mapped[int] = mapped_column(Integer, default=0)
     tool_calls: Mapped[int] = mapped_column(Integer, default=0)
+    proposal_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("proposals.id", ondelete="SET NULL")
+    )
+    """Changes the answer proposes (ADR 0024): nothing is written until the person
+    applies them."""
 
 
 class ChatQuestionRow(Base):

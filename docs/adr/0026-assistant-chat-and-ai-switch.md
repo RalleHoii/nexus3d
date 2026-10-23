@@ -94,3 +94,28 @@ treated as data (OWASP LLM01, LLM06), and clear disclosure.
   instructions (expected: no tool outside the allowlist, nothing outside the area,
   references only from the list). Until then the scripted cases of `test_chat`
   cover it.
+
+## Addition of 2026-10-23: the assistant also creates (maintainer's request)
+
+"The assistant should not only analyse but also create." It does so through the
+proposals of ADR 0024, unchanged in their guarantees:
+
+- The answer gains one field, `propose` (true only when the user asked to add, connect
+  or move things in the inventory). The chat model writes no operations itself.
+- The server then asks for a proposal exactly as "Describe (AI)" does, with the
+  **user's own messages of the conversation** as the description, never the model's
+  words or anything read through tools. So an address (URL, host, port) can only come
+  from what the user typed; text read from infrastructure cannot add one. The proposal
+  model gets the same minimal context (names, types, zones under references).
+- The proposal is checked like a click (validation, the user's area), counts against
+  the 30 proposals a day, and is shown in the conversation as a card: what is
+  accepted, what is refused and why, the model's notes as text. **Nothing is written
+  until the person presses Apply**; Undo takes it back. A proposal that cannot be
+  built (limit, no answer) is said in plain words under the answer.
+- What can be created is what ADR 0024 allows: zones, resources (also websites with a
+  check), relations from resources declared by hand, moves of those. The
+  infrastructure itself is never changed; the system prompt says so, and the tools
+  remain read-only.
+- `GET /api/v1/proposals/{id}` shows a proposal as its preview showed it (kept with
+  the proposal) and whether it can still be applied.
+

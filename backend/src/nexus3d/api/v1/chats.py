@@ -17,6 +17,7 @@ from nexus3d.api.assistant import require_assistant
 from nexus3d.api.context import AppContext, ContextDep
 from nexus3d.api.problems import PROBLEM_RESPONSES
 from nexus3d.api.security import CurrentUser, OperatorDep
+from nexus3d.api.v1.proposals import make_proposal
 from nexus3d.audit.log import record
 from nexus3d.chat.answer import (
     CONTEXT_INCIDENTS,
@@ -89,6 +90,8 @@ class MessageView(BaseModel):
     input_tokens: int
     output_tokens: int
     tool_calls: int
+    proposal_id: uuid.UUID | None = None
+    """Changes the answer proposes; GET /proposals/{id} shows them (ADR 0024)."""
 
 
 class ChatView(BaseModel):
@@ -177,6 +180,7 @@ def _view(session: Session, user: CurrentUser, chat: ChatRow) -> ChatView:
                 model=m.model,
                 input_tokens=m.input_tokens,
                 output_tokens=m.output_tokens,
+                proposal_id=m.proposal_id,
                 tool_calls=m.tool_calls,
             )
             for m in messages
@@ -329,6 +333,10 @@ def _claim(
             for m in earlier
             if m.state is MessageState.DONE and m.text
         ][-MAX_HISTORY:]
+        # A proposal is built from what the user typed in this conversation, never from
+        # the model's words: only those can name an address (ADR 0024).
+        typed = [m.text for m in earlier if m.role is MessageRole.USER and m.text][-MAX_HISTORY:]
+        description = "\n".join([*typed, question])
         incidents = _incidents(session, visible, ref_of)
         session.add(
             ChatMessageRow(
@@ -353,6 +361,15 @@ def _claim(
         session.flush()
         _forget(session, user, keep=chat.id)
         view = _view(session, user, chat)
+
+        async def propose(text: str) -> tuple[uuid.UUID | None, str | None]:
+            with context.session_factory() as fresh:
+                try:
+                    made = await make_proposal(fresh, context, user, text)
+                except HTTPException as exc:
+                    return None, str(exc.detail).rstrip(".").lower()[:120]
+            return made.id, None
+
         q = Question(
             chat_id=chat.id,
             message_id=reply.id,
@@ -369,6 +386,8 @@ def _claim(
                 max_calls=MAX_TOOL_CALLS,
                 visible=None if visible is None else frozenset(visible),
             ),
+            propose=propose,
+            description=description,
         )
     return view, q
 
