@@ -46,7 +46,12 @@ test("the city shows a failure, selects buildings and explains itself", async ({
     await expect(page.getByRole("complementary", { name: "Resource details" }).getByRole("heading", { name: "postgres" })).toBeVisible();
 
     await page.getByRole("button", { name: "Legend" }).click();
-    await expect(page.getByText("Height shows the type, not load: no source reports load yet.")).toBeVisible();
+    await expect(page.getByText(/Height shows the type, and grows with how much depends on it/)).toBeVisible();
+    // Effects can be chosen; the choice stays in this browser.
+    await page.getByRole("button", { name: "Plain" }).click();
+    await expect(page.getByRole("button", { name: "Plain" })).toHaveAttribute("aria-pressed", "true");
+    expect(await page.evaluate(() => window.localStorage.getItem("nexus3d.city-effects"))).toBe("light");
+    await page.getByRole("button", { name: "Auto" }).click();
 
     // The chosen view is kept.
     await page.getByRole("group", { name: "View" }).getByRole("button", { name: "Topology" }).click();

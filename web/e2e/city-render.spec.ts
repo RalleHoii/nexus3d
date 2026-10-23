@@ -46,6 +46,7 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/");
   await expect(page.getByLabel("3D city")).toBeVisible();
   await page.waitForFunction(() => "__nexus3d" in window);
+  await page.waitForTimeout(2500); // the buildings rise on the first view
 });
 
 test("a status change while watching reaches the shader", async ({ page }) => {

@@ -1,4 +1,4 @@
-import type { Resource, ResourceType } from "../api/client";
+import type { Relation, Resource, ResourceType } from "../api/client";
 import { SHARED_ZONE } from "../topology/layout";
 import { LAYER_OF, LAYERS } from "../topology/vocabulary";
 
@@ -24,18 +24,33 @@ export interface Shape {
 }
 
 export const SHAPE: Record<ResourceType, Shape> = {
-  website: { w: 0.7, d: 0.7, h: 3.4 }, // a slim lighthouse
-  dns_record: { w: 0.9, d: 0.9, h: 2.6 }, // a lattice mast
-  certificate: { w: 1.6, d: 1.2, h: 0.8 }, // a pavilion
-  proxy: { w: 2.2, d: 1.0, h: 1.8 }, // a gate
-  service: { w: 1.4, d: 1.4, h: 2.6 }, // a tower
-  container: { w: 1.2, d: 1.2, h: 2.0 }, // a smaller tower
-  vm: { w: 1.8, d: 1.6, h: 1.6 }, // a block
-  database: { w: 1.6, d: 1.6, h: 1.8 }, // a silo
-  host: { w: 2.4, d: 1.8, h: 1.4 }, // a hall with an antenna
-  network: { w: 2.2, d: 0.8, h: 0.4 }, // a low switch yard
-  device: { w: 1.0, d: 0.8, h: 1.0 }, // a cabinet
+  website: { w: 0.9, d: 0.9, h: 5.4 }, // a slim lighthouse
+  dns_record: { w: 1.1, d: 1.1, h: 4.4 }, // a lattice mast
+  certificate: { w: 2.0, d: 1.5, h: 1.4 }, // a pavilion
+  proxy: { w: 2.7, d: 1.3, h: 3.0 }, // a gate
+  service: { w: 1.8, d: 1.8, h: 4.4 }, // a tower
+  container: { w: 1.5, d: 1.5, h: 3.4 }, // a smaller tower
+  vm: { w: 2.2, d: 2.0, h: 2.6 }, // a block
+  database: { w: 2.0, d: 2.0, h: 3.0 }, // a silo
+  host: { w: 2.9, d: 2.2, h: 2.2 }, // a hall with an antenna
+  network: { w: 2.7, d: 1.0, h: 0.6 }, // a low switch yard
+  device: { w: 1.3, d: 1.0, h: 1.6 }, // a cabinet
 };
+
+/** What many depend on stands taller: up to 2.2 times its type's height. */
+export function stature(dependents: number): number {
+  return 1 + Math.min(1.2, 0.4 * Math.log2(1 + dependents));
+}
+
+/** How many depend on each resource (every relation but membership). */
+export function dependents(relations: readonly Relation[]): Map<string, number> {
+  const count = new Map<string, number>();
+  for (const r of relations) {
+    if (r.type === "member_of" || r.from_id === r.to_id) continue;
+    count.set(r.to_id, (count.get(r.to_id) ?? 0) + 1);
+  }
+  return count;
+}
 
 export interface Lot {
   x: number;
@@ -86,7 +101,12 @@ function rowsOf(members: readonly Resource[]): Resource[][] {
   return rows;
 }
 
-export function cityLayout(resources: readonly Resource[], declared: readonly string[] = []): City {
+export function cityLayout(
+  resources: readonly Resource[],
+  declared: readonly string[] = [],
+  relations: readonly Relation[] = [],
+): City {
+  const leaning = dependents(relations);
   const byZone = new Map<string, Resource[]>();
   for (const name of declared) byZone.set(name, []);
   for (const r of resources) {
@@ -122,7 +142,9 @@ export function cityLayout(resources: readonly Resource[], declared: readonly st
         // The first row is at the front (largest z), as in the topology view.
         const z = z0 + rowDepth - (index + 0.5) * ROW_GAP;
         row.forEach((r, slot) => {
-          lots.set(r.id, { x: x0 + offset + (slot + 0.5) * LOT, z, slot, shape: SHAPE[r.type] });
+          const base = SHAPE[r.type];
+          const shape = { ...base, h: base.h * stature(leaning.get(r.id) ?? 0) };
+          lots.set(r.id, { x: x0 + offset + (slot + 0.5) * LOT, z, slot, shape });
         });
       });
       districts.push({

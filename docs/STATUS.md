@@ -606,6 +606,19 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   listening (parsing untrusted multicast), nmap (a subprocess). A device the host
   never talks to does not appear; an opt-in sweep can follow if needed.
 
+### City upgrade (maintainer's feedback 2026-10-23: "boring, not 3D")
+
+- Streets, raised district blocks, lamps, sky, shadows, glow (bloom) in the night
+  themes, roof details, height by dependents, camera at 30°, buildings rising on the
+  first view, fewer labels; effects Auto / Shadows and glow / Plain in the legend.
+  Reverses ADR 0018's "no post-processing dependency" (`@react-three/postprocessing`
+  MIT, `postprocessing` Zlib); recorded in the ADR for the maintainer's veto.
+- The test probe now finds a point of a building that is in sight (taller buildings
+  and the lower camera hide the middle of some); one test brings a new zone into view
+  with "Fit view" first, as a person would.
+- Software rendering, 300 resources: Plain 3 fps (was 4), full effects 2 fps. Real-GPU
+  measurement still open; instancing is the next step if needed.
+
 ## Open (maintainer)
 
 Decided 2026-10-23: ADR 0017 and 0019–0025 accepted; stage 2e approved (changes ADR

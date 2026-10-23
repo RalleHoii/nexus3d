@@ -227,8 +227,10 @@ off per server. If it says the agent "sees only its container network", start it
 
 **City** (the default 3D view), **Topology**, **List** and **Audit** are in the header;
 the choice is kept in this browser. In the city, a zone is a district and a resource a
-building: its shape tells the type (the legend lists them), its light the status.
-Without WebGL the console opens the list.
+building: its shape tells the type (the legend lists them), its light the status, and
+it stands taller the more depends on it. The legend also chooses the **effects**: Auto
+(shadows and glow, dropped when frames get slow), Shadows and glow, or Plain for weak
+graphics. Without WebGL the console opens the list.
 
 Each account chooses its theme in its account dialog (**Appearance**): Neon night,
 Miniature, Holo blueprint or Black and white (status without colour, also for printing).

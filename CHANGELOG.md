@@ -56,6 +56,10 @@ First version for self-hosters.
   (no scan, nothing sent to the devices) and the devices appear by themselves, with their subnet;
   "Exclude from discovery" hides one for good, Settings → Servers includes it again or
   turns discovery off per server; `NEXUS3D_DISCOVERY=off` on the host.
+- The city, upgraded (ADR 0018): streets and raised blocks, street lamps, a sky, soft
+  shadows, glow in the night themes, roof details, buildings that stand taller the more
+  depends on them, a lower camera, buildings rising on the first view; effects are
+  Auto, Shadows and glow, or Plain (legend), Auto drops to Plain when frames get slow.
 - The city (ADR 0018), the default 3D view: districts per zone, buildings by type,
   light by status (dark with a red ring when down, amber and hatched when degraded),
   arcs for dependencies with lights flowing where it matters; selection, menus,

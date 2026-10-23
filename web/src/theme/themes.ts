@@ -42,6 +42,15 @@ export interface SceneLook {
   glass: boolean;
   /** Healthy buildings are white and status shows by shade, hatching and rings only. */
   monochrome: boolean;
+  /** The sky behind the city, from the top to the horizon. */
+  sky: [string, string];
+  /** Streets between the districts, and the sides of the district blocks. */
+  street: string;
+  side: string;
+  /** How strongly lights glow (0: no glow); only with full effects. */
+  bloom: number;
+  /** How dark shadows fall (0 to 1). */
+  shadow: number;
 }
 
 export interface Theme {
@@ -84,6 +93,11 @@ export const THEMES: Record<ThemeId, Theme> = {
       fog: 1.6,
       glass: false,
       monochrome: false,
+      sky: ["#030308", "#171332"],
+      street: "#0c0c14",
+      side: "#08080e",
+      bloom: 1.1,
+      shadow: 0.65,
     },
   },
   miniature: {
@@ -116,6 +130,11 @@ export const THEMES: Record<ThemeId, Theme> = {
       fog: 2.2,
       glass: false,
       monochrome: false,
+      sky: ["#f7f1e4", "#e2d5bb"],
+      street: "#ece3cf",
+      side: "#c2b59a",
+      bloom: 0,
+      shadow: 0.4,
     },
   },
   holo: {
@@ -148,6 +167,11 @@ export const THEMES: Record<ThemeId, Theme> = {
       fog: 1.8,
       glass: true,
       monochrome: false,
+      sky: ["#01070d", "#07283b"],
+      street: "#04131c",
+      side: "#020c13",
+      bloom: 0.9,
+      shadow: 0.3,
     },
   },
   mono: {
@@ -180,6 +204,11 @@ export const THEMES: Record<ThemeId, Theme> = {
       fog: 0,
       glass: false,
       monochrome: true,
+      sky: ["#ffffff", "#ececec"],
+      street: "#f7f7f7",
+      side: "#d2d2d2",
+      bloom: 0,
+      shadow: 0.3,
     },
   },
 };

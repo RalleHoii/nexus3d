@@ -8,6 +8,7 @@ import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } 
 import {
   type Material,
   type Mesh,
+  type Object3D,
   type PerspectiveCamera,
   Plane,
   Raycaster,
@@ -241,7 +242,18 @@ export function DragLine({ start, floor, color, moved }: {
 }
 
 /** Dev-only hook for end-to-end tests: screen coordinates of a resource. */
-export function TestProbe({ locate }: { locate: (id: string) => Vector3 | null }) {
+/**
+ * Dev-only hook for end-to-end tests. `project` gives the screen point of a resource
+ * where a click reaches it: with `candidates`, the first of them not hidden behind
+ * something else (objects carry their resource in `userData.resourceId`).
+ */
+export function TestProbe({
+  locate,
+  candidates,
+}: {
+  locate: (id: string) => Vector3 | null;
+  candidates?: (id: string) => Vector3[];
+}) {
   const camera = useThree((s) => s.camera);
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
@@ -280,7 +292,21 @@ export function TestProbe({ locate }: { locate: (id: string) => Vector3 | null }
         const p = locate(id);
         if (!p) return null;
         camera.updateMatrixWorld();
-        const v = p.clone().project(camera);
+        const ray = new Raycaster();
+        const owner = (o: Object3D | null): unknown => {
+          for (let at = o; at; at = at.parent) {
+            if (at.userData.resourceId !== undefined) return at.userData.resourceId;
+          }
+          return undefined;
+        };
+        const visible = (candidates?.(id) ?? []).find((c) => {
+          const ndc = c.clone().project(camera);
+          if (Math.abs(ndc.x) > 1 || Math.abs(ndc.y) > 1) return false;
+          ray.setFromCamera(new Vector2(ndc.x, ndc.y), camera);
+          const first = ray.intersectObjects(scene.children, true).find((hit) => (hit.object as Partial<Mesh>).isMesh);
+          return first !== undefined && owner(first.object) === id;
+        });
+        const v = (visible ?? p).clone().project(camera);
         const rect = canvas.getBoundingClientRect();
         return {
           x: rect.left + ((v.x + 1) / 2) * rect.width,
@@ -292,6 +318,6 @@ export function TestProbe({ locate }: { locate: (id: string) => Vector3 | null }
     return () => {
       Reflect.deleteProperty(window, "__nexus3d");
     };
-  }, [locate, camera, canvas, gl, scene]);
+  }, [locate, candidates, camera, canvas, gl, scene]);
   return null;
 }

@@ -1,6 +1,6 @@
-import { Edges as Outline, OrbitControls } from "@react-three/drei";
+import { OrbitControls, PerformanceMonitor } from "@react-three/drei";
 import { Canvas, type ThreeEvent } from "@react-three/fiber";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Color, Fog, Vector3 } from "three";
 
 import type { Resource, Topology } from "../api/client";
@@ -8,18 +8,41 @@ import { type Anchor, Animator, CameraRig, DragLine, LabelLayer, LabelProjector,
 import { CLICK_SLOP, type Drag, type Point2, useRightClick } from "../scene/gestures";
 import { THEMES } from "../theme/themes";
 import { useThemeId } from "../theme/useTheme";
+import { recall, remember } from "../ui/remember";
 import { StatusIcon } from "../ui/StatusIcon";
 import { type ArcColors, Arcs } from "./Arcs";
 import { classifyArcs, moving } from "./arcs";
 import { Building } from "./Building";
+import { DistrictBlock, StreetLamps, Streets } from "./Ground";
 import { BASE } from "./looks";
 import { cityLayout } from "./layout";
 
+const Effects = lazy(() => import("./Effects"));
+
 const NO_COLORS: ReadonlyMap<string, string> = new Map();
 const NO_ZONES: readonly string[] = [];
-/** Every label for small cities; above that, labels of the rest only nearby. */
-const ALL_LABELS_UP_TO = 40;
-const NEAR = 26;
+/** Healthy buildings other than hosts are named only nearby (and when hovered). */
+const NEAR = 30;
+/** How long the buildings take to rise on the first view, all together. */
+const INTRO_SECONDS = 2.2;
+
+export type EffectsChoice = "auto" | "full" | "light";
+const CHOICES: readonly EffectsChoice[] = ["auto", "full", "light"];
+
+/** Shadows and glow, or plain: per browser; "auto" drops to plain if frames get slow. */
+function useEffectsChoice(): [EffectsChoice, (choice: EffectsChoice) => void] {
+  const [choice, setChoice] = useState<EffectsChoice>(() => {
+    const saved = recall("city-effects");
+    return CHOICES.find((c) => c === saved) ?? "auto";
+  });
+  return [
+    choice,
+    (next) => {
+      setChoice(next);
+      remember("city-effects", next);
+    },
+  ];
+}
 
 function prefersReducedMotion(): boolean {
   return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -35,7 +58,17 @@ function LabelChip({ resource }: { resource: Resource }) {
 }
 
 /** What the city's shapes and lights mean: honest about what is not shown. */
-function Legend({ light }: { light: boolean }) {
+function Legend({
+  light,
+  effects,
+  onEffects,
+  slow,
+}: {
+  light: boolean;
+  effects: EffectsChoice;
+  onEffects: (choice: EffectsChoice) => void;
+  slow: boolean;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <div className="absolute bottom-4 left-4 max-w-xs">
@@ -54,7 +87,28 @@ function Legend({ light }: { light: boolean }) {
           </p>
           <p className="mb-1 mt-2 text-fg">Lines</p>
           <p>Arcs: dependencies, lights flow towards what is needed (red where it is down). On the ground: runs on, member of.</p>
-          <p className="mt-2 text-faint">Height shows the type, not load: no source reports load yet.</p>
+          <p className="mt-2 text-faint">
+            Height shows the type, and grows with how much depends on it; not load: no source reports load yet.
+          </p>
+          <fieldset className="mt-3">
+            <legend className="mb-1 text-fg">Effects</legend>
+            <div className="flex gap-1">
+              {CHOICES.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  aria-pressed={effects === c}
+                  onClick={() => {
+                    onEffects(c);
+                  }}
+                  className="mono-label rounded border border-line px-2 py-1 text-muted aria-pressed:border-ember aria-pressed:text-fg"
+                >
+                  {c === "auto" ? "Auto" : c === "full" ? "Shadows and glow" : "Plain"}
+                </button>
+              ))}
+            </div>
+            {effects === "auto" && slow ? <p className="mt-1 text-faint">Plain for now: frames were slow here.</p> : null}
+          </fieldset>
         </div>
       ) : null}
       <button
@@ -110,16 +164,49 @@ export default function CityScene({
   const theme = THEMES[themeId];
   const animate = useMemo(() => !prefersReducedMotion(), []);
   const shownIds = focusIds ?? visibleIds;
-  const city = useMemo(() => cityLayout(topology.resources, declaredZones), [topology.resources, declaredZones]);
+  const city = useMemo(
+    () => cityLayout(topology.resources, declaredZones, topology.relations),
+    [topology.resources, declaredZones, topology.relations],
+  );
+  const [effects, setEffects] = useEffectsChoice();
+  const [slow, setSlow] = useState(false);
+  const full = effects === "full" || (effects === "auto" && !slow);
+  // The buildings rise once, on the first view; later arrivals rise at once.
+  const [intro, setIntro] = useState(animate);
+  useEffect(() => {
+    if (!intro) return;
+    const done = setTimeout(() => {
+      setIntro(false);
+    }, INTRO_SECONDS * 1000);
+    return () => {
+      clearTimeout(done);
+    };
+  }, [intro]);
   const byId = useMemo(() => new Map(topology.resources.map((r) => [r.id, r])), [topology.resources]);
   const bounds = useMemo(
-    () => ({ width: city.width, depth: city.depth, height: 4, empty: city.lots.size === 0, elevation: 40 }),
+    () => ({ width: city.width, depth: city.depth, height: 6, empty: city.lots.size === 0, elevation: 30 }),
     [city],
   );
   const locate = useCallback(
     (id: string) => {
       const lot = city.lots.get(id);
       return lot ? new Vector3(lot.x, BASE + lot.shape.h / 2, lot.z) : null;
+    },
+    [city],
+  );
+  /** Points on a building, from its middle up: the probe takes the first one in sight. */
+  const candidates = useCallback(
+    (id: string) => {
+      const lot = city.lots.get(id);
+      if (!lot) return [];
+      const { w, d, h } = lot.shape;
+      const out: Vector3[] = [];
+      for (const y of [0.5, 0.75, 0.95, 0.25]) {
+        for (const [dx, dz] of [[0, 0], [0, 0.4], [-0.3, 0.4], [0.3, 0.4]] as const) {
+          out.push(new Vector3(lot.x + dx * w, BASE + y * h, lot.z + dz * d));
+        }
+      }
+      return out;
     },
     [city],
   );
@@ -191,7 +278,6 @@ export default function CityScene({
     };
   }, [hoveredId]);
 
-  const many = topology.resources.length > ALL_LABELS_UP_TO;
   const elements = useRef(new Map<string, HTMLElement>());
   const anchors = useMemo(() => {
     const result: Anchor[] = city.districts.map((d) => ({
@@ -213,9 +299,9 @@ export default function CityScene({
     for (const r of topology.resources) {
       const lot = city.lots.get(r.id);
       if (!lot) continue;
-      // In a large city only hosts and what needs attention are named from afar.
-      // The hovered one is shown by the projector (`always`), so hovering redraws no label.
-      const always = !many || r.type === "host" || r.status !== "healthy" || r.id === selectedId;
+      // Hosts and what needs attention are named from afar, the rest nearby. The
+      // hovered one is shown by the projector (`always`), so hovering redraws no label.
+      const always = r.type === "host" || r.status !== "healthy" || r.id === selectedId;
       result.push({
         key: `resource:${r.id}`,
         x: lot.x,
@@ -228,13 +314,13 @@ export default function CityScene({
       });
     }
     return result;
-  }, [city, topology.resources, many, selectedId, shownIds, zoneColors]);
+  }, [city, topology.resources, selectedId, shownIds, zoneColors]);
 
   const scene = theme.scene;
   const span = Math.max(city.width, city.depth, 20);
   const fog = useMemo(
-    () => (scene.fog > 0 ? new Fog(new Color(scene.ground), span * 0.9, span * (0.9 + scene.fog)) : null),
-    [scene.fog, scene.ground, span],
+    () => (scene.fog > 0 ? new Fog(new Color(scene.sky[1]), span * 1.1, span * (1.1 + scene.fog)) : null),
+    [scene.fog, scene.sky, span],
   );
   const arcs = useMemo(
     () => classifyArcs(topology.relations, city, byId, visibleIds, selectedId, focusIds),
@@ -250,7 +336,11 @@ export default function CityScene({
     }),
     [theme, scene],
   );
-  const active = animate && moving(arcs, topology.resources, shownIds);
+  const active = animate && (intro || moving(arcs, topology.resources, shownIds));
+  const zoneMenuAt = (zone: string | null) => (e: ThreeEvent<MouseEvent>) => {
+    e.stopPropagation();
+    zoneMenu?.(zone, { x: e.nativeEvent.clientX, y: e.nativeEvent.clientY });
+  };
   // A drag (an orbit, a connection) that ends on the ground or a district is not a click.
   const deselect = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
@@ -261,13 +351,15 @@ export default function CityScene({
     <div className="relative h-full w-full" {...rightClick.handlers}>
       <Canvas
         frameloop={frameloop}
-        camera={{ position: [0, 24, 20], fov: 35, near: 0.1, far: 5000 }}
+        camera={{ position: [0, 24, 20], fov: 38, near: 0.1, far: 5000 }}
+        shadows={full}
         dpr={[1, 2]}
         onPointerMissed={(event) => {
           if (event.type === "contextmenu") zoneMenu?.(null, { x: event.clientX, y: event.clientY });
           else onSelect(null);
         }}
-        style={{ background: scene.ground }}
+        // The horizon is fogged into the sky's lower colour: the sky meets it there.
+        style={{ background: `linear-gradient(to bottom, ${scene.sky[0]} 0%, ${scene.sky[1]} 38%, ${scene.sky[1]} 100%)` }}
         aria-label="3D city"
         // Light themes without tone mapping: paper stays white. Set when the canvas is made.
         flat={theme.light}
@@ -275,33 +367,34 @@ export default function CityScene({
       >
         {fog ? <primitive attach="fog" object={fog} /> : null}
         <ambientLight intensity={scene.ambient} />
-        <hemisphereLight args={[theme.light ? "#ffffff" : "#8899ff", scene.ground, 0.35]} />
-        <directionalLight position={[14, 22, 12]} intensity={scene.sun} />
-        {/* Empty ground: nothing selected (it catches clicks, so no "missed" event). */}
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.02, 0]} onClick={deselect} onContextMenu={(e) => {
-          e.stopPropagation();
-          zoneMenu?.(null, { x: e.nativeEvent.clientX, y: e.nativeEvent.clientY });
-        }}>
-          <planeGeometry args={[span * 4, span * 4]} />
-          {/* Unlit: the ground in its own colour, paper stays paper. */}
-          <meshBasicMaterial color={scene.ground} />
-        </mesh>
-        {scene.glass ? <gridHelper args={[span * 2, Math.round(span), scene.edge, scene.district]} position={[0, -0.01, 0]} /> : null}
+        <hemisphereLight args={[theme.light ? "#ffffff" : "#8899ff", scene.street, 0.45]} />
+        <directionalLight
+          position={[span * 0.45, span * 0.8, span * 0.35]}
+          intensity={scene.sun}
+          castShadow={full}
+          shadow-mapSize={[2048, 2048]}
+          shadow-camera-left={-span * 0.9}
+          shadow-camera-right={span * 0.9}
+          shadow-camera-top={span * 0.9}
+          shadow-camera-bottom={-span * 0.9}
+          shadow-camera-far={span * 3}
+          shadow-bias={-0.0005}
+          shadow-intensity={scene.shadow}
+        />
+        {/* Empty streets: nothing selected (they catch clicks, so no "missed" event). */}
+        <Streets scene={scene} span={span} shadows={full} onClick={deselect} onMenu={zoneMenuAt(null)} />
         {city.districts.map((d) => (
-          <mesh
+          <DistrictBlock
             key={d.name}
-            position={[(d.minX + d.maxX) / 2, 0, (d.minZ + d.maxZ) / 2]}
+            district={d}
+            scene={scene}
+            outline={zoneColors.get(d.name) ?? scene.edge}
+            shadows={full}
             onClick={deselect}
-            onContextMenu={(e) => {
-              e.stopPropagation();
-              zoneMenu?.(d.name, { x: e.nativeEvent.clientX, y: e.nativeEvent.clientY });
-            }}
-          >
-            <boxGeometry args={[d.maxX - d.minX, BASE * 2, d.maxZ - d.minZ]} />
-            <meshStandardMaterial color={scene.district} roughness={0.95} transparent={scene.glass} opacity={scene.glass ? 0.6 : 1} />
-            <Outline color={zoneColors.get(d.name) ?? scene.edge} />
-          </mesh>
+            onMenu={zoneMenuAt(d.name)}
+          />
         ))}
+        <StreetLamps districts={city.districts} scene={scene} glow={!theme.light} />
         <Arcs groups={arcs} colors={colors} animate={animate} />
         {drag ? (
           <DragLine key={drag.fromId} start={locate(drag.fromId)} floor={BASE + 1} moved={drag.moved} color={theme.tokens.ember} />
@@ -322,6 +415,8 @@ export default function CityScene({
               hovered={r.id === hoveredId}
               ember={theme.tokens.ember}
               animate={animate}
+              shadows={full}
+              rise={animate ? (intro ? ((lot.x + lot.z) / (city.width + city.depth + 1) + 0.5) * (INTRO_SECONDS - 0.9) : 0) : null}
               onSelect={select}
               onHover={setHoveredId}
               onMenu={resourceMenu}
@@ -335,11 +430,23 @@ export default function CityScene({
         {/* Frames only while something moves: the ring around a failure that is not
             dimmed, lights on the arcs of the selection, the focus or a failure. */}
         <Animator active={active} />
-        <TestProbe locate={locate} />
+        <TestProbe locate={locate} candidates={candidates} />
         <LabelProjector anchors={anchors} elements={elements} always={hoveredId ? `resource:${hoveredId}` : null} />
+        {effects === "auto" ? (
+          <PerformanceMonitor
+            onDecline={() => {
+              setSlow(true);
+            }}
+          />
+        ) : null}
+        {full ? (
+          <Suspense fallback={null}>
+            <Effects bloom={scene.bloom} light={theme.light} />
+          </Suspense>
+        ) : null}
       </Canvas>
       <LabelLayer anchors={anchors} elements={elements} />
-      <Legend light={theme.light} />
+      <Legend light={theme.light} effects={effects} onEffects={setEffects} slow={slow} />
     </div>
   );
 }

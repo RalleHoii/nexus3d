@@ -104,3 +104,31 @@ Measured in the development container with software rendering (no GPU), 300
 resources: topology 10 fps, city 4 fps. A measurement on a real integrated GPU is
 still open (as for ADR 0008); if the city misses the budget there, instancing the
 buildings per type and status is the next step.
+
+## Upgrade of 2026-10-23 (maintainer: "the city still looks boring and not 3D")
+
+The first build read as a wire diagram: small buildings on thin plates, an empty
+background, no shadows, a steep camera. Changed, and open to the maintainer's veto:
+
+- **Streets and blocks:** districts are raised blocks (darker sides, the zone's outline)
+  between streets with faint lane lines; lamps line the blocks (two instanced meshes);
+  a sky gradient per theme meets the fog at the horizon.
+- **Buildings** are larger, with roof units, bands, a gallery, beacons and lit signs.
+  **Height grows with what depends on a resource** (up to 2.2 times its type's height),
+  so the hubs of the inventory stand out; it still shows no load.
+- **Light:** a sun with soft shadows; in the night themes, glow (bloom) on windows,
+  lamps and lanterns, and a vignette. This **reverses "no post-processing dependency"**
+  above: `@react-three/postprocessing` (MIT) and `postprocessing` (Zlib) are added.
+  Effects are a choice in the legend (Auto, Shadows and glow, Plain), kept per browser;
+  Auto starts with effects and drops to Plain when frames get slow (drei's
+  `PerformanceMonitor`). Plain is the first build's cost plus the blocks and lamps.
+- **Camera** at 30° instead of 40°, so buildings show their sides.
+- **On the first view** the buildings rise out of the ground within about two seconds
+  (not with reduced motion); later arrivals rise at once.
+- **Labels:** hosts and what needs attention from afar, the rest nearby or on hover,
+  for every city size.
+
+Measured with software rendering, 300 resources: Plain 3 fps (was 4), Shadows and glow
+2 fps. Idle cities draw nothing; a real-GPU measurement is still open, and instancing
+remains the next step if the budget is missed there.
+

@@ -122,8 +122,10 @@ test("a host with three containers and a router with two switches, with the mous
   await dialog.getByRole("button", { name: "Connect" }).click();
   await expect(toast(page, "Connected: ap-1 connected to switch-2")).toBeVisible();
 
-  // Drag in 3D from the Docker host onto a switch.
+  // Drag in 3D from the Docker host onto a switch; the new zone is brought into view first.
   await expect.poll(() => page.evaluate(() => "__nexus3d" in window)).toBe(true);
+  await page.getByRole("button", { name: "Fit view" }).click();
+  await page.waitForTimeout(300);
   await expect.poll(async () => (await screenPoint(page, "docker-host")).x).toBeGreaterThan(0);
   const from = await screenPoint(page, "docker-host");
   const to = await screenPoint(page, "switch-1");
