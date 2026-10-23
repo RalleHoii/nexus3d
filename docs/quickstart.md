@@ -286,7 +286,8 @@ allowlist, on a network only Nexus3d shares.
 - **Automatic copies:** once a day (`NEXUS3D_BACKUP_INTERVAL_HOURS`, 0 switches it off)
   the console copies its database to `backups/` in the volume, consistent while it
   runs and checked before it is kept; the newest seven stay (`NEXUS3D_BACKUP_KEEP`).
-  `nexus3d backup` makes one now. To put one back, stop the console first; the
+  `nexus3d backup` makes one now. To put one back, stop the console first (restore
+  refuses while it runs, and takes only a Nexus3d copy this version can read); the
   database before is kept next to it:
 
   ```sh

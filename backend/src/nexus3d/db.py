@@ -10,6 +10,7 @@ from typing import Any
 
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy import Connection, DateTime, Engine, Enum, create_engine, event
 from sqlalchemy.engine.interfaces import DBAPIConnection
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
@@ -100,9 +101,20 @@ def migration_connection(engine: Engine) -> Iterator[Connection]:
                 connection.commit()
 
 
-def run_migrations(engine: Engine) -> None:
+def _alembic() -> Config:
     config = Config()
     config.set_main_option("script_location", str(resources.files("nexus3d") / "migrations"))
+    return config
+
+
+def known_revisions() -> set[str]:
+    """Every schema revision this version knows (a database at another one is from a
+    newer release, or not Nexus3d's)."""
+    return {r.revision for r in ScriptDirectory.from_config(_alembic()).walk_revisions()}
+
+
+def run_migrations(engine: Engine) -> None:
+    config = _alembic()
     with migration_connection(engine) as connection:
         config.attributes["connection"] = connection
         command.upgrade(config, "head")

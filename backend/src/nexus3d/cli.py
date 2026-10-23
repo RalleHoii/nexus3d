@@ -200,7 +200,7 @@ def backup_now(settings: Settings) -> int:
         return _fail("no SQLite database file to copy")
     directory = service.directory if service else settings.backup_dir or database.parent / "backups"
     path = backup(database, directory, SystemClock().now())
-    prune(directory, settings.backup_keep)
+    prune(directory, settings.backup_keep, SystemClock().now())
     print(f"copied to {path}")
     return 0
 

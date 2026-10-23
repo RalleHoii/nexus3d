@@ -158,7 +158,8 @@ def create_app(
             alerting.cancel()
             if copying is not None:
                 copying.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
+                # Copies never stop the rest of the shutdown.
+                with contextlib.suppress(asyncio.CancelledError, Exception):
                     await copying
             with contextlib.suppress(asyncio.CancelledError):
                 await alerting

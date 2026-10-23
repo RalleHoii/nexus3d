@@ -11,16 +11,22 @@ from fastapi.testclient import TestClient
 
 from nexus3d.backup import BackupError, BackupService, backup, copies, prune, restore
 from nexus3d.cli import main
+from nexus3d.db import known_revisions
 from nexus3d.domain.clock import FixedClock
 from nexus3d.main import create_app
 from nexus3d.settings import get_settings
 from tests.support import make_settings, sign_in
+
+HEAD = max(known_revisions())
 
 
 def _database(path: Path, rows: int = 0) -> Path:
     connection = sqlite3.connect(path)
     connection.execute("PRAGMA journal_mode=WAL")
     connection.execute("CREATE TABLE things (n INTEGER)")
+    # Marked as a Nexus3d database at the newest schema, as restore requires.
+    connection.execute("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL)")
+    connection.execute("INSERT INTO alembic_version VALUES (?)", (HEAD,))
     connection.executemany("INSERT INTO things VALUES (?)", [(i,) for i in range(rows)])
     connection.commit()
     connection.close()
@@ -67,7 +73,7 @@ def test_only_the_newest_copies_are_kept(tmp_path: Path, clock: FixedClock) -> N
         backup(database, directory, clock.now() + timedelta(days=day))
     (directory / "notes.txt").write_text("not a copy")
 
-    removed = prune(directory, 3)
+    removed = prune(directory, 3, clock.now() + timedelta(days=4))
 
     assert [p.name for p in removed] == [
         "nexus3d-20260115T120000Z.db",

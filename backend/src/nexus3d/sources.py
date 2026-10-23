@@ -283,10 +283,17 @@ class Runtime:
         self.started_at = clock.now()
         self.last_round_at: datetime | None = None
         """When the last refresh finished reading every source."""
+        self.last_progress_at: datetime | None = None
+        """When the loop last finished reading a source (a long round still moves)."""
 
     def round_age(self) -> float:
-        """Seconds since the last finished round (or since the start, before one)."""
-        return (self.clock.now() - (self.last_round_at or self.started_at)).total_seconds()
+        """Seconds without progress: since a source was last read, or a round ended
+        (or since the start, before either)."""
+        last = max(
+            (t for t in (self.last_round_at, self.last_progress_at) if t is not None),
+            default=self.started_at,
+        )
+        return (self.clock.now() - last).total_seconds()
 
     async def refresh(
         self, note: Note | None = None, change: Callable[[], None] | None = None
@@ -300,6 +307,7 @@ class Runtime:
             ids: list[uuid.UUID] = []
             for source in list(self.sources):
                 ids += await sync_source(source, self.factory, self.clock)
+                self.last_progress_at = self.clock.now()
             self.last_round_at = self.clock.now()
             ok = True
             try:

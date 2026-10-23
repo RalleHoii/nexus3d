@@ -77,7 +77,13 @@ def _metrics(context: AppContext) -> str:
         lines.extend(f"{name}{labels} {value:g}" for labels, value in values)
 
     with context.session_factory() as session:
-        sources = list(session.scalars(select(SourceRow).order_by(SourceRow.name)))
+        # Only what is configured now: a removed source's row stays, its series not.
+        configured = list(context.live.capabilities)
+        sources = list(
+            session.scalars(
+                select(SourceRow).where(SourceRow.name.in_(configured)).order_by(SourceRow.name)
+            )
+        )
         gauge(
             "nexus3d_source_up",
             "1 when the source's last sync worked.",

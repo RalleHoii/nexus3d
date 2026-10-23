@@ -410,6 +410,17 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   `nexus3d backup`, and `nexus3d restore` which keeps the database before.
   The secret key is never in a copy (ADR 0022). Tested: consistency under writes,
   retention, schedule, restore, a broken copy refused (`test_backup.py`).
+- Independent review of the copies and of the self-monitoring (subagent, every finding
+  demonstrated): 7 findings, all fixed with tests that fail without the fix
+  (`test_ops_review.py`). Medium: a failed copy left a partial file readable by
+  others, and copies were written 0644 before the chmod (now created 0600, cleaned
+  up, directory 0700); restore accepted any SQLite file, also one from a newer
+  release (now only a sound Nexus3d copy at a known schema); restore while the
+  console ran lost later writes (now refused); a badly named file stopped the copy
+  loop and the shutdown. Low: a copy from a wrong clock stopped later copies; a long
+  round counted as a stalled sync; metrics kept removed sources. Found while
+  testing the fixes: every copy left `-wal`/`-shm` files beside it (copies are now
+  single files).
 
 ### Nexus3d watches itself (phase 2 plan §9.3)
 
