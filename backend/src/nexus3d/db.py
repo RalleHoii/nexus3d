@@ -1,5 +1,6 @@
 """Database engine, session factory and migrations (SQLite, ADR 0003)."""
 
+import contextlib
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -64,7 +65,13 @@ def _sqlite_pragmas(dbapi_connection: DBAPIConnection, _record: ConnectionPoolEn
 
 def create_db_engine(url: str) -> Engine:
     if url.startswith("sqlite:///") and not url.startswith("sqlite:///:memory:"):
-        Path(url.removeprefix("sqlite:///")).parent.mkdir(parents=True, exist_ok=True)
+        path = Path(url.removeprefix("sqlite:///"))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        # Password hashes and sealed secrets: readable by Nexus3d only, also for
+        # databases made before it created its files that way.
+        for name in (path.name, f"{path.name}-wal", f"{path.name}-shm"):
+            with contextlib.suppress(OSError):
+                (path.parent / name).chmod(0o600)
     is_sqlite = url.startswith("sqlite")
     # Sessions are used from FastAPI's thread pool; SQLAlchemy's pool serialises access.
     engine = create_engine(url, connect_args={"check_same_thread": False} if is_sqlite else {})

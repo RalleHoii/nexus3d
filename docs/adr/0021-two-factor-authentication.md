@@ -1,6 +1,6 @@
 # 0021: Two-factor authentication: TOTP, recovery codes, passkeys
 
-Status: proposed (2026-10-22), extends ADR 0010; direction approved in the phase 2
+Status: accepted (2026-10-23, proposed 2026-10-22), extends ADR 0010; direction approved in the phase 2
 plan (`docs/phase-2/01-plan.md` §5.4)
 
 ## Context

@@ -1,6 +1,6 @@
 # 0019: AI provider presets and OpenRouter's zero data retention
 
-Status: proposed (2026-10-21), extends ADR 0005, ADR 0012 and ADR 0015; direction
+Status: accepted (2026-10-23, proposed 2026-10-21), extends ADR 0005, ADR 0012 and ADR 0015; direction
 approved in the phase 2 plan (`docs/phase-2/01-plan.md` §3.8)
 
 ADR 0018 is reserved for the city view (M8b), as named in the phase 2 plan.

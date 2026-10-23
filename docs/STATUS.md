@@ -229,7 +229,7 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
 (always confirmed) → M8b city and themes → M7b agent with discovery → 2e scenarios and
 "what if". The handover prompt for a new session is `docs/phase-2/02-prompt-neuer-chat.md`.
 
-### 2a Modelling (built and reviewed; ADR 0017 and 0019 proposed, awaiting approval)
+### 2a Modelling (built and reviewed; ADR 0017 and 0019 accepted 2026-10-23)
 
 - Relations by hand: `runs_on` (one), `connects_to`, `member_of` next to `depends_on`,
   across sources and to discovered resources; a relation always starts at a resource
@@ -269,7 +269,7 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   starting at a discovered resource; nested zones are shown as a path, not nested in
   3D (M8b).
 
-### 2b Users, roles, zone scope, 2FA, encrypted secrets (built and reviewed; ADR 0020–0022 proposed, awaiting approval)
+### 2b Users, roles, zone scope, 2FA, encrypted secrets (built and reviewed; ADR 0020–0022 accepted 2026-10-23)
 
 - Roles viewer, operator, admin (ADR 0020); existing accounts became admins
   (migration 0010, which also ends all sessions once). Groups scoped to zones (a zone
@@ -313,7 +313,7 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   virtual authenticator).
 - Not in 2b: OIDC; a chat with the AI (that is 2d, proposals from a description).
 
-### 2c Alerts (built and reviewed; ADR 0023 proposed, awaiting approval)
+### 2c Alerts (built and reviewed; ADR 0023 accepted 2026-10-23)
 
 - Rules for incidents (one message per outage), unreadable sources and expiring
   certificates; scoped to everything, zones, resources or tags; delay against
@@ -344,7 +344,7 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   through a local SMTP sink and a Slack-compatible webhook).
 - Not in 2c: ntfy, Gotify, Pushover, Teams, signed generic webhooks (later, plan §6).
 
-### 2d AI proposals from a description (built and reviewed; ADR 0024 proposed, awaiting approval)
+### 2d AI proposals from a description (built and reviewed; ADR 0024 accepted 2026-10-23)
 
 - "+ Add → Describe (AI)" and the palette: a few sentences become a proposal of zones,
   resources and relations. The dialog says where the text goes before anything is
@@ -373,7 +373,7 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
 - Tests: 555 backend, 139 frontend, 31 end-to-end (new `e2e/describe.spec.ts`
   against a scripted OpenAI-compatible model in the local sink).
 
-### M7b Agent for servers in other networks (built and reviewed; ADR 0025 proposed, awaiting approval)
+### M7b Agent for servers in other networks (built and reviewed; ADR 0025 accepted 2026-10-23)
 
 - `agent/`: a read-only agent in Go (one static binary, about 6 MB) that connects out
   to the console over `wss://`, so it works behind NAT and opens no port. Six read
@@ -433,24 +433,15 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
 
 ## Open (maintainer)
 
-- Approve ADR 0017 (modelling by hand) and ADR 0019 (AI provider presets), proposed
-  with stage 2a, and ADR 0020 (roles and zone scope), 0021 (two-factor
-  authentication) and 0022 (encrypted secrets), proposed with stage 2b, ADR 0023
-  (alerts), proposed with stage 2c, and ADR 0024 (AI proposals), proposed with 2d.
-- Review the draft ADR 0018 (city view and themes, M8b) and answer its three open
-  questions; the city is built only after that.
-- ADR 0025 (agent and protocol, M7b) is proposed. Publishing the agent image to
-  ghcr.io (signed, with SBOM) waits for your go and for GitHub Actions.
-- Discovery by the agent (ARP, LLDP, SNMP, plan M7b): it needs decisions. ARP and
-  LLDP need the agent in the host's network (or the `NET_RAW` capability); SNMP needs
-  credentials stored in the console and sent to the agent; and discovered devices
-  could appear on their own or as a proposal to confirm (like 2d). Not built yet.
-- Stage 2e changes ADR 0009 (simulation only for the demo): it waits for your go.
+Decided 2026-10-23: ADR 0017 and 0019–0025 accepted; stage 2e approved (changes ADR
+0009); the city (M8b) and the agent's discovery are built with the defaults Claude
+chooses; publishing the agent image is approved but waits for GitHub Actions;
+`main` follows `dev`.
+
+- Publish the agent image to ghcr.io (signed, with SBOM) once GitHub Actions runs again
+  (end of the month); restore the triggers in `.github/workflows/ci.yml` then.
 - Measure `/?perf=300` on a real GPU (ADR 0008).
 - Live evaluation of the AI assistant with your key (`make eval-llm`, costs money).
-- GitHub Actions is paused (manual trigger only) until the monthly minutes reset;
-  meanwhile all checks run locally before each push. Restore the triggers in
-  `.github/workflows/ci.yml` to resume.
 - Before v0.1: contact address in `CODE_OF_CONDUCT.md`; make the repository public when
   ready (then the tag `v0.1.0`).
 

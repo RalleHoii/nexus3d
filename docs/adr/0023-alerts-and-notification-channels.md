@@ -1,6 +1,6 @@
 # 0023: Alerts and notification channels
 
-Status: proposed (2026-10-22); direction approved in the phase 2 plan
+Status: accepted (2026-10-23, proposed 2026-10-22); direction approved in the phase 2 plan
 (`docs/phase-2/01-plan.md` §6, decision 4: e-mail, Discord, Telegram and Slack first)
 
 ## Context

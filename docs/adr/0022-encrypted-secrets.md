@@ -1,6 +1,6 @@
 # 0022: Secrets encrypted at rest
 
-Status: proposed (2026-10-22), changes ADR 0015 decision 3 ("not encrypted");
+Status: accepted (2026-10-23, proposed 2026-10-22), changes ADR 0015 decision 3 ("not encrypted");
 direction approved in the phase 2 plan (`docs/phase-2/01-plan.md` §9.1)
 
 ## Context

@@ -1,70 +1,77 @@
 # Nexus3d
 
-> **Status: pre-alpha.** Nothing here is usable yet. Interfaces, data model and
-> configuration will change without notice.
+> **Status: early release (0.1 in development).** Usable for home labs and small
+> setups. Expect changes between versions, and keep the automatic database copies
+> (see below).
 
 Nexus3d is a self-hosted operations console for people who run more than one
-server. It shows your infrastructure (hosts, containers, websites, databases,
-proxies) as an interactive 3D topology with a full 2D view, and explains
-incidents with a **strictly read-only**, evidence-based diagnosis workflow.
+server. It shows your infrastructure (hosts, VMs, containers, websites, databases,
+proxies, network devices) as a live map in 3D and as a full list, notices when
+something breaks, tells you, and explains incidents with a **strictly read-only**,
+evidence-based diagnosis.
 
-- **See dependencies, not just dashboards.** Which website depends on which
-  proxy, container and database, and what is affected when one of them fails.
-- **Investigate, with evidence.** Ask "why is my website down?" and get a
-  report in which every factual statement links to the collected evidence
-  (source, timestamp, resource). If the data is not conclusive, the report
-  says so.
-- **Read-only by construction.** Diagnosis tools are an explicit allowlist of
-  typed read operations. Enforcement lives in code, credentials and tests,
-  not in a prompt.
-- **Your choice of AI.** Run without any LLM (deterministic report), with the
-  Anthropic API, or with a local model through an OpenAI-compatible endpoint
-  (Ollama, LM Studio, vLLM).
+- **See dependencies, not just dashboards.** Which website depends on which proxy,
+  container and database, and what is affected when one of them fails.
+- **Bring in what you run.** Websites (HTTP, DNS, TLS checks), Docker hosts, servers
+  in other networks through a small agent that connects out (works behind a router,
+  opens no port), and anything else declared by hand: routers, switches, NAS, VMs,
+  with templates and zones.
+- **Investigate, with evidence.** Every statement in a report links to the collected
+  evidence; when the data is not conclusive, the report says so.
+- **Alerts where you are.** E-mail, Discord, Slack and Telegram, one message per
+  outage, with maintenance windows.
+- **Several people.** Viewers, operators and administrators, groups limited to zones,
+  two-factor sign-in (authenticator app or passkey).
+- **Read-only by construction.** Nexus3d never changes what it watches: diagnosis
+  tools, connectors and the agent only know a fixed list of read operations,
+  enforced in code and tests, not in a prompt.
+- **AI only if you want it.** Everything works without AI. Optionally an assistant
+  (Anthropic, OpenAI, OpenRouter, Gemini, Mistral, or a local model with Ollama, LM
+  Studio or vLLM) writes investigation reports or turns a description of your setup
+  into a proposal you review; the console says what is sent where, first.
 
 ## Quickstart
 
 ```sh
+git clone https://github.com/RalleHoii/nexus3d.git && cd nexus3d
 docker compose up -d --build   # then open http://127.0.0.1:8000
 ```
 
-Create the first account; a setup assistant then asks what to watch (websites,
-Docker hosts), whether to keep the demo and which AI assistant to use, if any. Details
-and other platforms: [docs/quickstart.md](docs/quickstart.md).
+Create the first account within 15 minutes of the start (later: the setup token
+from `docker compose logs nexus3d`). A setup assistant asks what to watch and which
+AI assistant to use, if any; the demo shows a fictional infrastructure until you
+switch it off. For remote access put a TLS reverse proxy in front.
+
+More: [docs/quickstart.md](docs/quickstart.md) (Docker hosts, the agent, alerts,
+accounts, backups, other platforms) and [`.env.example`](.env.example) for every
+setting that can be fixed by the operator.
+
+### Your data
+
+Everything lives in one SQLite database in the `nexus3d-data` volume. Nexus3d copies
+it once a day (the newest seven stay); secrets in it (AI key, channel tokens,
+authenticator secrets) are encrypted with a key kept next to it. Keep a copy of both
+elsewhere. Exports of the configuration (Settings → Backup) never contain secrets.
 
 ## Development
 
-Requirements: Python 3.13 with [uv](https://docs.astral.sh/uv/), Node.js 22
-with pnpm 10.
+Requirements: Python 3.13 with [uv](https://docs.astral.sh/uv/), Node.js 22 with
+pnpm 10, Go 1.24 for the agent.
 
 ```sh
 make setup   # install backend and frontend dependencies
 make dev     # backend on http://127.0.0.1:8000, frontend on http://127.0.0.1:5173
-make check   # all linters, type checks and tests
+make check   # all linters, type checks and tests (backend, frontend, agent)
+make e2e     # end-to-end tests in Chromium
 ```
 
-On first start, open the console within 15 minutes to create the first account;
-later, use the one-time setup token from the backend log. Settings made in the
-console can also be fixed through environment variables (see
-[`.env.example`](.env.example)).
-
-### AI assistant (optional)
-
-Investigations work without any AI: the rule-based report cites every finding and
-nothing leaves your server. To let a model write the report, set
-`NEXUS3D_LLM_PROVIDER` (`anthropic` or `openai-compatible` for local models such as
-Ollama) and its key, URL and model, see [`.env.example`](.env.example). The console
-shows what is sent where before you start an investigation. The model only reads
-through the same allowlisted tools, and its report goes through the same citation
-check ([ADR 0012](docs/adr/0012-ai-assistant.md)). `make eval-llm` measures it on the
-golden scenarios (this calls the provider's API and costs money).
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow, and
-[`docs/adr/`](docs/adr/) for architecture decisions.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow,
+[`docs/adr/`](docs/adr/) for architecture decisions and
+[`docs/security/threat-model.md`](docs/security/threat-model.md) for the threat model.
 
 ## Security
 
-Please do not report vulnerabilities in public issues. See
-[SECURITY.md](SECURITY.md).
+Please do not report vulnerabilities in public issues. See [SECURITY.md](SECURITY.md).
 
 ## License
 

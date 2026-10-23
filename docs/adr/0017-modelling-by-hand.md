@@ -1,6 +1,6 @@
 # 0017: Modelling by hand: typed relations, zones as objects, tags
 
-Status: proposed (2026-10-21), extends ADR 0016; direction approved in the phase 2 plan
+Status: accepted (2026-10-23, proposed 2026-10-21), extends ADR 0016; direction approved in the phase 2 plan
 (`docs/phase-2/01-plan.md` §3, §10)
 
 ## Context

@@ -1,6 +1,6 @@
 # 0024: Inventory proposals from a description
 
-Status: proposed (2026-10-22); direction approved in the phase 2 plan
+Status: accepted (2026-10-23, proposed 2026-10-22); direction approved in the phase 2 plan
 (`docs/phase-2/01-plan.md` §7, decision 2: proposals are always confirmed)
 
 ## Context

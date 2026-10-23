@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import logging
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -263,6 +264,8 @@ class TrustedProxies:
 def run() -> None:
     from nexus3d.cli import main  # export/import need no server
 
+    # Files Nexus3d creates (database, its journal, copies, the key) are its own only.
+    os.umask(0o077)
     raise SystemExit(main(serve=serve))
 
 

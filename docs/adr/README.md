@@ -22,12 +22,12 @@ To change a decision, add a new ADR that supersedes the old one.
 | [0014](0014-docker-proxy-allowlist.md) | Exact allowlist in front of the Docker API | accepted |
 | [0015](0015-console-settings-and-setup.md) | Settings in the console and a setup assistant | accepted |
 | [0016](0016-manual-inventory-and-export.md) | Inventory by hand, export and import | accepted |
-| [0017](0017-modelling-by-hand.md) | Modelling by hand: typed relations, zones as objects, tags | proposed |
+| [0017](0017-modelling-by-hand.md) | Modelling by hand: typed relations, zones as objects, tags | accepted |
 | [0018](0018-city-view-and-themes.md) | City view and themes (draft, not implemented) | proposed |
-| [0019](0019-ai-provider-presets.md) | AI provider presets and OpenRouter's zero data retention | proposed |
-| [0020](0020-roles-groups-and-zone-scope.md) | Roles, groups scoped to zones, and accounts | proposed |
-| [0021](0021-two-factor-authentication.md) | Two-factor authentication: TOTP, recovery codes, passkeys | proposed |
-| [0022](0022-encrypted-secrets.md) | Secrets encrypted at rest | proposed |
-| [0023](0023-alerts-and-notification-channels.md) | Alerts and notification channels | proposed |
-| [0024](0024-inventory-proposals.md) | Inventory proposals from a description | proposed |
-| [0025](0025-agent-and-protocol.md) | Nexus3d agent and its protocol | proposed |
+| [0019](0019-ai-provider-presets.md) | AI provider presets and OpenRouter's zero data retention | accepted |
+| [0020](0020-roles-groups-and-zone-scope.md) | Roles, groups scoped to zones, and accounts | accepted |
+| [0021](0021-two-factor-authentication.md) | Two-factor authentication: TOTP, recovery codes, passkeys | accepted |
+| [0022](0022-encrypted-secrets.md) | Secrets encrypted at rest | accepted |
+| [0023](0023-alerts-and-notification-channels.md) | Alerts and notification channels | accepted |
+| [0024](0024-inventory-proposals.md) | Inventory proposals from a description | accepted |
+| [0025](0025-agent-and-protocol.md) | Nexus3d agent and its protocol | accepted |

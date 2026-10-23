@@ -1,6 +1,6 @@
 # 0025: Nexus3d agent and its protocol
 
-Status: proposed (2026-10-22). Direction approved in
+Status: accepted (2026-10-23, proposed 2026-10-22). Direction approved in
 `docs/phase-1/01-plan-agent-und-stadt.md` §3 and §6 (agent in Go; it connects out to
 the hub; published on ghcr.io). The plan called this ADR "0017"; that number went to
 modelling by hand.

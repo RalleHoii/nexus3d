@@ -148,3 +148,29 @@ def test_the_console_copies_at_start_and_the_command_line_restores(
     # brings back the console without it.
     with TestClient(create_app(make_settings(url), clock)) as client:
         assert client.get("/api/v1/auth/session").json()["setup_required"] is True
+
+
+def test_the_database_is_readable_by_nexus3d_only(tmp_path: Path) -> None:
+    from nexus3d.db import create_db_engine, run_migrations
+
+    database = tmp_path / "nexus3d.db"
+    database.write_bytes(b"")
+    database.chmod(0o644)  # made by an earlier version
+    engine = create_db_engine(f"sqlite:///{database}")
+    run_migrations(engine)
+    engine.dispose()
+    assert os.stat(database).st_mode & 0o777 == 0o600
+
+
+def test_the_command_line_makes_private_files(monkeypatch: pytest.MonkeyPatch) -> None:
+    import nexus3d.cli
+    from nexus3d import main as main_module
+
+    monkeypatch.setattr(nexus3d.cli, "main", lambda **_: 0)
+    previous = os.umask(0o022)
+    try:
+        with pytest.raises(SystemExit):
+            main_module.run()
+        assert os.umask(0o022) == 0o077
+    finally:
+        os.umask(previous)

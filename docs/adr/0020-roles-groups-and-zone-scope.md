@@ -1,6 +1,6 @@
 # 0020: Roles, groups scoped to zones, and accounts
 
-Status: proposed (2026-10-22), supersedes "No roles yet" in ADR 0010; direction
+Status: accepted (2026-10-23, proposed 2026-10-22), supersedes "No roles yet" in ADR 0010; direction
 approved in the phase 2 plan (`docs/phase-2/01-plan.md` §5, decision 3)
 
 ## Context
