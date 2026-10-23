@@ -142,6 +142,8 @@ class AuditAction(StrEnum):
     ALERT_ACKNOWLEDGED = "alert_acknowledged"
     SILENCE_CHANGED = "silence_changed"
     PROPOSAL = "proposal"
+    AGENT_CHANGED = "agent_changed"
+    """A server added, given a join token, enrolled, revoked or removed (ADR 0025)."""
     """An inventory proposal asked for, applied or undone (ADR 0024)."""
     """A zone or resource muted, or the silence ended early."""
 

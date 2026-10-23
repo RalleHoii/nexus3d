@@ -193,6 +193,26 @@ write are refused. Nexus3d never gets the Docker socket itself (access to it equ
 root on the host) and never reads environment variables. A Docker host elsewhere
 needs its own proxy with the same allowlist, reachable only from Nexus3d.
 
+## 3b. Servers in other networks (agent)
+
+For a server the console cannot reach directly (another network, a home lab behind a
+router), run the small Nexus3d agent there. It connects **out** to the console over
+`wss://`, opens no port and can only read: six fixed operations on the Docker API,
+never commands or changes (ADR 0025).
+
+1. **Settings → Servers → Add server**: a name (e.g. `pve-01`) and optionally a zone.
+2. The console shows a `docker run` or Compose snippet with a one-time join token
+   (valid for an hour). Build the image once (`docker build -t nexus3d-agent agent/`;
+   images are not published yet) and run the snippet on the server.
+3. The console waits and shows "Connected: N containers found". From then on the agent
+   signs in with its own key; containers appear like those of a Docker host, and state
+   changes within seconds.
+
+**Revoke** disconnects a server at once and refuses its key; **New join token** lets
+it join again with a new key (start the agent with a fresh volume). The console must be
+reachable over HTTPS; on a private network `NEXUS3D_AGENT_INSECURE=1` allows plain
+HTTP to private addresses. See `agent/README.md` for the variables.
+
 ## 4. Demo and AI assistant
 
 Both are in the setup assistant and under **Settings**. What is sent to an AI

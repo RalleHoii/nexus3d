@@ -115,6 +115,11 @@ REQUIRED: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/proposals"): "operator",
     ("POST", "/api/v1/proposals/{proposal_id}/apply"): "operator",
     ("POST", "/api/v1/proposals/{proposal_id}/undo"): "operator",
+    ("GET", "/api/v1/agents"): "admin",
+    ("POST", "/api/v1/agents"): "admin",
+    ("POST", "/api/v1/agents/{name}/token"): "admin",
+    ("POST", "/api/v1/agents/{name}/revoke"): "admin",
+    ("DELETE", "/api/v1/agents/{name}"): "admin",
 }
 OPEN = {"/api/v1/health", "/api/v1/auth/session", "/api/v1/auth/login", "/api/v1/auth/logout"}
 OPEN_PREFIXES = ("/api/v1/auth/setup", "/api/v1/auth/invitation", "/api/v1/auth/mfa")

@@ -225,6 +225,15 @@ class DockerSourceConfig(_Strict):
         return url
 
 
+class AgentSourceConfig(_Strict):
+    """A server read through a Nexus3d agent (ADR 0025). Only the name and zone: the
+    agent's key and join token live in the database and are never exported."""
+
+    kind: Literal["agent"]
+    name: str = Field(pattern=NAME)
+    zone: DisplayText | None = Field(default=None, max_length=100)
+
+
 def _host(host: str) -> str:
     try:
         ipaddress.ip_address(host)
@@ -441,7 +450,8 @@ def check_zones(zones: list[ZoneConfig]) -> None:
 
 
 SourceConfig = Annotated[
-    ProbeSourceConfig | DockerSourceConfig | ManualSourceConfig, Field(discriminator="kind")
+    ProbeSourceConfig | DockerSourceConfig | AgentSourceConfig | ManualSourceConfig,
+    Field(discriminator="kind"),
 ]
 
 

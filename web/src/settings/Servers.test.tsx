@@ -1,0 +1,115 @@
+import { QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { Server } from "../api/client";
+import { signedIn } from "../test/session";
+import { joinCommands } from "./servers";
+import { ServersPanel } from "./ServersPanel";
+
+const waiting: Server = {
+  name: "pve-01",
+  zone: "lab",
+  state: "waiting",
+  fixed: false,
+  version: null,
+  enrolled_at: null,
+  last_seen_at: null,
+  token_expires_at: "2026-01-15T13:00:00Z",
+  containers: 0,
+};
+
+type Call = { url: string; method: string; body: unknown };
+let calls: Call[];
+let servers: Server[];
+
+beforeEach(() => {
+  calls = [];
+  servers = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      const body: unknown = init?.body ? JSON.parse(init.body as string) : undefined;
+      calls.push({ url, method, body });
+      const json = (value: unknown, status = 200) => Promise.resolve(Response.json(value, { status }));
+      if (url === "/api/v1/agents" && method === "GET") return json(servers);
+      if (url === "/api/v1/agents" && method === "POST") {
+        servers = [waiting];
+        return json({ server: waiting, token: "tok-123" }, 201);
+      }
+      if (url === "/api/v1/agents/pve-01/revoke") return json({ ...waiting, state: "revoked" });
+      return json({}, 404);
+    }),
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function show() {
+  render(
+    <QueryClientProvider client={signedIn("admin")}>
+      <ServersPanel />
+    </QueryClientProvider>,
+  );
+}
+
+describe("servers with an agent (M7b)", () => {
+  it("adds a server and shows how to start its agent, then waits for it", async () => {
+    show();
+    expect(await screen.findByText("No servers yet.")).toBeDefined();
+    fireEvent.change(screen.getByLabelText("Server name"), { target: { value: "pve-01" } });
+    fireEvent.change(screen.getByLabelText("Zone (optional)"), { target: { value: "lab" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add server" }));
+
+    const join = await screen.findByRole("region", { name: "Join pve-01" });
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ name: "pve-01", zone: "lab" });
+    const snippet = within(join).getByText(/docker run -d/).textContent;
+    expect(snippet).toContain("NEXUS3D_JOIN_TOKEN=tok-123");
+    expect(snippet).toContain("--read-only --cap-drop ALL");
+    expect(snippet).toContain("/var/run/docker.sock:/var/run/docker.sock:ro");
+    expect(within(join).getByRole("status").textContent).toBe("Waiting for the agent…");
+
+    servers = [{ ...waiting, state: "connected", containers: 14, token_expires_at: null }];
+    await waitFor(
+      () => {
+        expect(within(join).getByRole("status").textContent).toBe("Connected: 14 containers found");
+      },
+      { timeout: 4000 },
+    );
+  });
+
+  it("refuses a name the server would refuse", async () => {
+    show();
+    fireEvent.change(await screen.findByLabelText("Server name"), { target: { value: "PVE 01" } });
+    expect(screen.getByRole("button", { name: "Add server" })).toHaveProperty("disabled", true);
+    expect(screen.getByText(/Lower-case letters, digits and dashes/)).toBeDefined();
+  });
+
+  it("asks before revoking", async () => {
+    servers = [{ ...waiting, state: "connected", containers: 3, version: "0.1.0", token_expires_at: null }];
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Revoke" }));
+    const confirm = screen.getByRole("alertdialog", { name: "Revoke pve-01" });
+    expect(calls.some((c) => c.url.endsWith("/revoke"))).toBe(false);
+    fireEvent.click(within(confirm).getByRole("button", { name: "Revoke" }));
+    await waitFor(() => {
+      expect(calls.some((c) => c.url === "/api/v1/agents/pve-01/revoke" && c.method === "POST")).toBe(true);
+    });
+  });
+});
+
+describe("the join commands", () => {
+  it("carry the console's address and the token, and only read the socket", () => {
+    const { run, compose } = joinCommands("https://nexus3d.example.org", "tok");
+    for (const text of [run, compose]) {
+      expect(text).toContain("https://nexus3d.example.org");
+      expect(text).toContain("tok");
+      expect(text).toContain("/var/run/docker.sock:/var/run/docker.sock:ro");
+    }
+    expect(run).not.toContain("--privileged");
+  });
+});

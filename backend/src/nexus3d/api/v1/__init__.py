@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends
 from nexus3d.api.security import require_account, require_user
 from nexus3d.api.v1 import (
     account,
+    agents,
     alerts,
     audit,
     auth,
@@ -24,6 +25,8 @@ router = APIRouter(prefix="/api/v1")
 # Open: health checks and signing in.
 router.include_router(health.router)
 router.include_router(auth.router)
+# Agents sign a challenge instead of a session (ADR 0025).
+router.include_router(agents.connect_router)
 # Everything else requires a signed-in user (and a CSRF token for changes).
 protected = APIRouter(dependencies=[Depends(require_user)])
 protected.include_router(inventory.router)
@@ -37,6 +40,7 @@ protected.include_router(zones.router)
 protected.include_router(users.router)
 protected.include_router(alerts.router)
 protected.include_router(proposals.router)
+protected.include_router(agents.router)
 router.include_router(protected)
 # One's own account: also while an administrator still has to set up a second factor.
 own = APIRouter(dependencies=[Depends(require_account)])

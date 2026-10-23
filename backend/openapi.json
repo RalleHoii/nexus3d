@@ -71,6 +71,40 @@
         "title": "AccountView",
         "type": "object"
       },
+      "AgentSourceConfig": {
+        "additionalProperties": false,
+        "description": "A server read through a Nexus3d agent (ADR 0025). Only the name and zone: the\nagent's key and join token live in the database and are never exported.",
+        "properties": {
+          "kind": {
+            "const": "agent",
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "zone": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zone"
+          }
+        },
+        "required": [
+          "kind",
+          "name"
+        ],
+        "title": "AgentSourceConfig",
+        "type": "object"
+      },
       "AlertState": {
         "enum": [
           "pending",
@@ -536,7 +570,8 @@
           "alerts_changed",
           "alert_acknowledged",
           "silence_changed",
-          "proposal"
+          "proposal",
+          "agent_changed"
         ],
         "title": "AuditAction",
         "type": "string"
@@ -2481,6 +2516,23 @@
         "title": "ItemZone",
         "type": "object"
       },
+      "JoinView": {
+        "properties": {
+          "server": {
+            "$ref": "#/components/schemas/ServerView"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "server",
+          "token"
+        ],
+        "title": "JoinView",
+        "type": "object"
+      },
       "LoginRequest": {
         "properties": {
           "password": {
@@ -4288,6 +4340,130 @@
         "title": "SecurityUpdate",
         "type": "object"
       },
+      "ServerInput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "zone": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zone"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "ServerInput",
+        "type": "object"
+      },
+      "ServerView": {
+        "properties": {
+          "containers": {
+            "title": "Containers",
+            "type": "integer"
+          },
+          "enrolled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enrolled At"
+          },
+          "fixed": {
+            "title": "Fixed",
+            "type": "boolean"
+          },
+          "last_seen_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "waiting",
+              "connected",
+              "disconnected",
+              "revoked"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "token_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token Expires At"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "zone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zone"
+          }
+        },
+        "required": [
+          "name",
+          "zone",
+          "state",
+          "fixed",
+          "version",
+          "enrolled_at",
+          "last_seen_at",
+          "token_expires_at",
+          "containers"
+        ],
+        "title": "ServerView",
+        "type": "object"
+      },
       "SessionInfo": {
         "properties": {
           "client": {
@@ -4444,6 +4620,7 @@
             "items": {
               "discriminator": {
                 "mapping": {
+                  "agent": "#/components/schemas/AgentSourceConfig",
                   "docker": "#/components/schemas/DockerSourceConfig",
                   "manual": "#/components/schemas/ManualSourceConfig",
                   "probe": "#/components/schemas/ProbeSourceConfig"
@@ -4456,6 +4633,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/DockerSourceConfig"
+                },
+                {
+                  "$ref": "#/components/schemas/AgentSourceConfig"
                 },
                 {
                   "$ref": "#/components/schemas/ManualSourceConfig"
@@ -4497,6 +4677,7 @@
             "items": {
               "discriminator": {
                 "mapping": {
+                  "agent": "#/components/schemas/AgentSourceConfig",
                   "docker": "#/components/schemas/DockerSourceConfig",
                   "manual": "#/components/schemas/ManualSourceConfig",
                   "probe": "#/components/schemas/ProbeSourceConfig"
@@ -4509,6 +4690,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/DockerSourceConfig"
+                },
+                {
+                  "$ref": "#/components/schemas/AgentSourceConfig"
                 },
                 {
                   "$ref": "#/components/schemas/ManualSourceConfig"
@@ -4857,6 +5041,7 @@
             "items": {
               "discriminator": {
                 "mapping": {
+                  "agent": "#/components/schemas/AgentSourceConfig",
                   "docker": "#/components/schemas/DockerSourceConfig",
                   "manual": "#/components/schemas/ManualSourceConfig",
                   "probe": "#/components/schemas/ProbeSourceConfig"
@@ -4869,6 +5054,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/DockerSourceConfig"
+                },
+                {
+                  "$ref": "#/components/schemas/AgentSourceConfig"
                 },
                 {
                   "$ref": "#/components/schemas/ManualSourceConfig"
@@ -6161,6 +6349,322 @@
         "summary": "Setup Totp",
         "tags": [
           "account"
+        ]
+      }
+    },
+    "/api/v1/agents": {
+      "get": {
+        "description": "Servers with an agent, and whether each is connected.",
+        "operationId": "listServers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ServerView"
+                  },
+                  "title": "Response Listservers",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "List Servers",
+        "tags": [
+          "agents"
+        ]
+      },
+      "post": {
+        "description": "Add a server and get its one-time join token.",
+        "operationId": "addServer",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServerInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Add Server",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/api/v1/agents/{name}": {
+      "delete": {
+        "description": "Remove the server, its credentials and what was read from it.",
+        "operationId": "removeServer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Remove Server",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/api/v1/agents/{name}/revoke": {
+      "post": {
+        "description": "Disconnect the agent at once and refuse its key from now on.",
+        "operationId": "revokeServer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Revoke Server",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/api/v1/agents/{name}/token": {
+      "post": {
+        "description": "A new one-time join token: for a server that was imported or revoked, or to\nmove it to a new key (start the agent with a fresh volume).",
+        "operationId": "newJoinToken",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "New Join Token",
+        "tags": [
+          "agents"
         ]
       }
     },

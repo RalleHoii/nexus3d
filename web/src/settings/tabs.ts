@@ -4,6 +4,7 @@ import type { Role } from "../api/client";
 export const SETTINGS_TABS = [
   "Websites",
   "Docker",
+  "Servers",
   "By hand",
   "Zones",
   "AI",

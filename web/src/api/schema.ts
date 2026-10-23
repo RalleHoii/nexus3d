@@ -229,6 +229,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Servers
+         * @description Servers with an agent, and whether each is connected.
+         */
+        get: operations["listServers"];
+        put?: never;
+        /**
+         * Add Server
+         * @description Add a server and get its one-time join token.
+         */
+        post: operations["addServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Server
+         * @description Remove the server, its credentials and what was read from it.
+         */
+        delete: operations["removeServer"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{name}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke Server
+         * @description Disconnect the agent at once and refuse its key from now on.
+         */
+        post: operations["revokeServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{name}/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * New Join Token
+         * @description A new one-time join token: for a server that was imported or revoked, or to
+         *     move it to a new key (start the agent with a fresh volume).
+         */
+        post: operations["newJoinToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/alerts": {
         parameters: {
             query?: never;
@@ -1611,6 +1696,22 @@ export interface components {
             zones: string[] | null;
         };
         /**
+         * AgentSourceConfig
+         * @description A server read through a Nexus3d agent (ADR 0025). Only the name and zone: the
+         *     agent's key and join token live in the database and are never exported.
+         */
+        AgentSourceConfig: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "agent";
+            /** Name */
+            name: string;
+            /** Zone */
+            zone?: string | null;
+        };
+        /**
          * AlertState
          * @enum {string}
          */
@@ -1756,7 +1857,7 @@ export interface components {
          * AuditAction
          * @enum {string}
          */
-        AuditAction: "setup_completed" | "login" | "logout" | "account_changed" | "group_changed" | "second_factor" | "simulation_changed" | "diagnosis_started" | "diagnosis_finished" | "diagnosis_cancelled" | "tool_call" | "settings_changed" | "settings_exported" | "alerts_changed" | "alert_acknowledged" | "silence_changed" | "proposal";
+        AuditAction: "setup_completed" | "login" | "logout" | "account_changed" | "group_changed" | "second_factor" | "simulation_changed" | "diagnosis_started" | "diagnosis_finished" | "diagnosis_cancelled" | "tool_call" | "settings_changed" | "settings_exported" | "alerts_changed" | "alert_acknowledged" | "silence_changed" | "proposal" | "agent_changed";
         /** AuditEventView */
         AuditEventView: {
             action: components["schemas"]["AuditAction"];
@@ -2427,6 +2528,12 @@ export interface components {
             /** Zone */
             zone?: string | null;
         };
+        /** JoinView */
+        JoinView: {
+            server: components["schemas"]["ServerView"];
+            /** Token */
+            token: string;
+        };
         /** LoginRequest */
         LoginRequest: {
             /** Password */
@@ -3078,6 +3185,37 @@ export interface components {
             /** Require 2Fa Admins */
             require_2fa_admins: boolean;
         };
+        /** ServerInput */
+        ServerInput: {
+            /** Name */
+            name: string;
+            /** Zone */
+            zone?: string | null;
+        };
+        /** ServerView */
+        ServerView: {
+            /** Containers */
+            containers: number;
+            /** Enrolled At */
+            enrolled_at: string | null;
+            /** Fixed */
+            fixed: boolean;
+            /** Last Seen At */
+            last_seen_at: string | null;
+            /** Name */
+            name: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "waiting" | "connected" | "disconnected" | "revoked";
+            /** Token Expires At */
+            token_expires_at: string | null;
+            /** Version */
+            version: string | null;
+            /** Zone */
+            zone: string | null;
+        };
         /** SessionInfo */
         SessionInfo: {
             /** Client */
@@ -3154,7 +3292,7 @@ export interface components {
             assistant: components["schemas"]["AssistantSetting"];
             demo: components["schemas"]["DemoSetting"];
             /** File Sources */
-            file_sources: (components["schemas"]["ProbeSourceConfig"] | components["schemas"]["DockerSourceConfig"] | components["schemas"]["ManualSourceConfig"])[];
+            file_sources: (components["schemas"]["ProbeSourceConfig"] | components["schemas"]["DockerSourceConfig"] | components["schemas"]["AgentSourceConfig"] | components["schemas"]["ManualSourceConfig"])[];
             /** Onboarding Done */
             onboarding_done: boolean;
             proxy: components["schemas"]["ProxySetting"];
@@ -3173,7 +3311,7 @@ export interface components {
             /** Shadowed Sources */
             shadowed_sources: string[];
             /** Sources */
-            sources: (components["schemas"]["ProbeSourceConfig"] | components["schemas"]["DockerSourceConfig"] | components["schemas"]["ManualSourceConfig"])[];
+            sources: (components["schemas"]["ProbeSourceConfig"] | components["schemas"]["DockerSourceConfig"] | components["schemas"]["AgentSourceConfig"] | components["schemas"]["ManualSourceConfig"])[];
         };
         /** SetupRequest */
         SetupRequest: {
@@ -3291,7 +3429,7 @@ export interface components {
             /** Revision */
             revision?: string | null;
             /** Sources */
-            sources: (components["schemas"]["ProbeSourceConfig"] | components["schemas"]["DockerSourceConfig"] | components["schemas"]["ManualSourceConfig"])[];
+            sources: (components["schemas"]["ProbeSourceConfig"] | components["schemas"]["DockerSourceConfig"] | components["schemas"]["AgentSourceConfig"] | components["schemas"]["ManualSourceConfig"])[];
         };
         /** StartRequest */
         StartRequest: {
@@ -4094,6 +4232,264 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TotpSetup"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    listServers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerView"][];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    addServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServerInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JoinView"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    removeServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    revokeServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerView"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    newJoinToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JoinView"];
                 };
             };
             /** @description Not Found */

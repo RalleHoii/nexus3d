@@ -11,9 +11,10 @@ import asyncio
 import logging
 from collections.abc import Coroutine
 
+from nexus3d.agents.hub import AgentHub
 from nexus3d.api.context import LiveState, Pinned
 from nexus3d.assistant import assistant_pinned, build_assistant
-from nexus3d.config import SourceConfig
+from nexus3d.config import AgentSourceConfig, SourceConfig
 from nexus3d.db import SessionFactory
 from nexus3d.diagnosis.service import DiagnosisService
 from nexus3d.domain.clock import Clock
@@ -62,8 +63,10 @@ class Wiring:
         vault: Vault,
         *,
         assistant: LLMProvider | None = None,
+        agents: AgentHub | None = None,
     ) -> None:
         """``assistant`` replaces the configured provider (tests, evaluation)."""
+        self._agents = agents
         self._settings = settings
         self._clock = clock
         self._factory = factory
@@ -114,7 +117,9 @@ class Wiring:
                 elif spec is None:
                     source = demo_source(self._settings, self._clock)
                 else:
-                    source = ConfiguredSource(name, build_connector(spec, self._clock, ttl))
+                    source = ConfiguredSource(
+                        name, build_connector(spec, self._clock, ttl, self._agents)
+                    )
                 sources.append(source)
                 built[name] = (fingerprint, source)
             kept = {id(s) for _, s in built.values()}
@@ -122,6 +127,12 @@ class Wiring:
             self._built = built
 
             self._runtime.replace_sources(sources)
+            if self._agents is not None:
+                agents = frozenset(n for n, _, c in wanted if isinstance(c, AgentSourceConfig))
+                gone = self._agents.configured - agents
+                self._agents.configured = agents
+                for name in gone:
+                    await self._agents.disconnect(name)
             self._runtime.declared = declared_relations(
                 [
                     *self.pinned.file_sources,

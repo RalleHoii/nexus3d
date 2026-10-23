@@ -160,7 +160,9 @@ def guard_area(
 def _names_hidden(session: Session, zones: frozenset[str], message: str) -> bool:
     """Whether ``message`` names an entry or a zone outside ``zones``."""
     p = store.load(session)
-    hidden = {name for (_, _, name), (_, zone) in _entries(p).items() if zone not in zones}
+    hidden = {
+        name or source for (_, source, name), (_, zone) in _entries(p).items() if zone not in zones
+    }
     hidden |= {z for z in zones_in_use(session, p) if z not in zones}
     return any(f"'{name}'" in message or f'"{name}"' in message for name in hidden)
 

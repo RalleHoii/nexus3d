@@ -11,7 +11,14 @@ from datetime import datetime
 import httpx2
 from sqlalchemy import select
 
-from nexus3d.config import ManualSourceConfig, ProbeSourceConfig, SourceConfig, load_config
+from nexus3d.agents.hub import AgentHub
+from nexus3d.config import (
+    AgentSourceConfig,
+    ManualSourceConfig,
+    ProbeSourceConfig,
+    SourceConfig,
+    load_config,
+)
 from nexus3d.connectors.base import CapabilityNotSupportedError, Connector
 from nexus3d.connectors.docker import DockerConnector
 from nexus3d.connectors.manual import ManualCheck, ManualConnector, ManualEntry
@@ -72,16 +79,20 @@ def source_ttl(settings: Settings) -> int:
     return max(60, settings.sync_interval_seconds * 4)
 
 
-def build_sources(settings: Settings, clock: Clock) -> list[ConfiguredSource]:
+def build_sources(
+    settings: Settings, clock: Clock, agents: AgentHub | None = None
+) -> list[ConfiguredSource]:
     """The sources of the environment and ``nexus.yaml`` alone (no console settings)."""
     sources = [demo_source(settings, clock)] if settings.demo else []
     ttl = source_ttl(settings)
     for source in file_sources(settings):
-        sources.append(ConfiguredSource(source.name, build_connector(source, clock, ttl)))
+        sources.append(ConfiguredSource(source.name, build_connector(source, clock, ttl, agents)))
     return sources
 
 
-def build_connector(source: SourceConfig, clock: Clock, ttl: int) -> Connector:
+def build_connector(
+    source: SourceConfig, clock: Clock, ttl: int, agents: AgentHub | None = None
+) -> Connector:
     if isinstance(source, ProbeSourceConfig):
         endpoints = [
             ProbeEndpoint(
@@ -115,6 +126,12 @@ def build_connector(source: SourceConfig, clock: Clock, ttl: int) -> Connector:
             for r in source.resources
         ]
         return ManualConnector(entries, clock, ttl_seconds=ttl)
+    if isinstance(source, AgentSourceConfig):
+        if agents is None:
+            raise ValueError("agent sources need the agent hub")
+        return DockerConnector(
+            None, clock, zone=source.zone, ttl_seconds=ttl, ops=agents.transport(source.name)
+        )
     return DockerConnector(source.url, clock, zone=source.zone, ttl_seconds=ttl)
 
 

@@ -16,6 +16,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from nexus3d import __version__
+from nexus3d.agents.hub import AgentHub
 from nexus3d.alerts.service import AlertService, reseal_channels
 from nexus3d.api import v1
 from nexus3d.api.context import AppContext, LiveState
@@ -93,9 +94,18 @@ def create_app(
             webhook_hosts=settings.alert_webhook_hosts,
         )
         runtime.listeners.append(alerts.kick)
+        agents = AgentHub(factory, clock, on_change=runtime.refresh)
         live = LiveState()
         wiring = Wiring(
-            settings, clock, factory, runtime, diagnosis, live, vault, assistant=assistant
+            settings,
+            clock,
+            factory,
+            runtime,
+            diagnosis,
+            live,
+            vault,
+            assistant=assistant,
+            agents=agents,
         )
         await wiring.apply(refresh=False)
         setup_token = SetupToken(settings.setup_token)
@@ -122,6 +132,7 @@ def create_app(
             vault=vault,
             webauthn_rp_id=settings.webauthn_rp_id,
             alerts=alerts,
+            agents=agents,
         )
         app.state.wiring = wiring
         await runtime.refresh()

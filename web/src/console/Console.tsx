@@ -125,7 +125,7 @@ const NO_ZONES: Zone[] = [];
 
 /** Palette commands a role cannot use (the server refuses them anyway, ADR 0020). */
 function allowedCommand(id: string, can: { change: boolean; admin: boolean }): boolean {
-  if (!can.admin && (id === "add-docker" || id === "import" || id === "export")) return false;
+  if (!can.admin && (id === "add-docker" || id === "add-server" || id === "import" || id === "export")) return false;
   if (can.change) return true;
   return !(
     id.startsWith("add-") ||

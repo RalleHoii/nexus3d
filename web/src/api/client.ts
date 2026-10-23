@@ -30,7 +30,8 @@ export type ProbeSource = Schemas["ProbeSourceConfig"];
 export type DockerSource = Schemas["DockerSourceConfig"];
 export type ManualSource = Schemas["ManualSourceConfig"];
 export type ManualResource = Schemas["ManualResource"];
-export type SourceConfig = ProbeSource | DockerSource | ManualSource;
+export type AgentSource = Schemas["AgentSourceConfig"];
+export type SourceConfig = ProbeSource | DockerSource | AgentSource | ManualSource;
 export type AssistantUpdate = Schemas["AssistantUpdate"];
 export type ImportPreview = Schemas["ImportPreview"];
 export type ImportMode = Schemas["ImportRequest"]["mode"];
@@ -75,6 +76,9 @@ export type Silence = Schemas["SilenceView"];
 export type SilenceInput = Schemas["SilenceInput"];
 export type ChannelTest = Schemas["TestResult"];
 export type Proposal = Schemas["ProposalView"];
+export type Server = Schemas["ServerView"];
+export type ServerJoin = Schemas["JoinView"];
+export type ServerInput = Schemas["ServerInput"];
 export type ProposalOperation = Schemas["OperationView"];
 /** WebAuthn options and answers travel as JSON (base64url for binary fields). */
 export type WebAuthnJson = Record<string, unknown>;
@@ -360,6 +364,12 @@ export const api = {
   updateAlertRule: (ruleId: string, rule: AlertRuleInput) =>
     request<AlertRule>("PUT", `/api/v1/alerts/rules/${id(ruleId)}`, undefined, rule),
   deleteAlertRule: (ruleId: string) => request<undefined>("DELETE", `/api/v1/alerts/rules/${id(ruleId)}`),
+  // --- servers with an agent (ADR 0025) ---
+  servers: (signal?: AbortSignal) => getJson<Server[]>("/api/v1/agents", signal),
+  addServer: (server: ServerInput) => request<ServerJoin>("POST", "/api/v1/agents", undefined, server),
+  newJoinToken: (name: string) => request<ServerJoin>("POST", `/api/v1/agents/${id(name)}/token`),
+  revokeServer: (name: string) => request<Server>("POST", `/api/v1/agents/${id(name)}/revoke`),
+  removeServer: (name: string) => request<undefined>("DELETE", `/api/v1/agents/${id(name)}`),
   // --- proposals from a description (ADR 0024) ---
   propose: (description: string) => request<Proposal>("POST", "/api/v1/proposals", undefined, { description }),
   applyProposal: (proposalId: string) =>

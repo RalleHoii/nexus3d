@@ -17,7 +17,7 @@ export default defineConfig({
     host: "127.0.0.1",
     // Keep the browser's Host header so the backend's same-origin check sees one origin,
     // as it would behind a reverse proxy that preserves Host.
-    proxy: { "/api": { target: backend, changeOrigin: false } },
+    proxy: { "/api": { target: backend, changeOrigin: false, ws: true } },
   },
   test: {
     environment: "jsdom",

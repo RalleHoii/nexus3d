@@ -137,6 +137,15 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "The agent hub knows the protocol, not the connectors or the HTTP API"
+type = "forbidden"
+source_modules = ["nexus3d.agents"]
+forbidden_modules = [
+    "nexus3d.api", "nexus3d.connectors", "nexus3d.diagnosis", "nexus3d.llm", "nexus3d.sources",
+    "nexus3d.tools",
+]
+
+[[tool.importlinter.contracts]]
 name = "Audit, auth and console settings stay independent of infrastructure"
 type = "forbidden"
 source_modules = ["nexus3d.audit", "nexus3d.auth", "nexus3d.preferences"]

@@ -48,3 +48,7 @@ First version for self-hosters.
   step like a click, never changes discovered resources and uses only addresses the
   person wrote; applied as one change with Undo; injection cases in
   `make eval-proposals`.
+- Servers in other networks (ADR 0025): a small read-only agent in Go connects out to
+  the console over `wss://` (works behind NAT, opens no port), enrols once with a join
+  token and its own Ed25519 key, and answers six fixed read operations; Settings →
+  Servers adds, revokes and removes servers and shows the agent's snippet.

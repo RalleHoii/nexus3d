@@ -5,6 +5,7 @@ demo, ``nexus.yaml``) keep the name they declare."""
 from collections.abc import Collection
 
 from nexus3d.config import (
+    AgentSourceConfig,
     DockerSourceConfig,
     ManualSourceConfig,
     ProbeSourceConfig,
@@ -59,7 +60,7 @@ def move_zone(
         elif isinstance(s, ProbeSourceConfig):
             endpoints = [e.model_copy(update={"zone": swap(e.zone)}) for e in s.endpoints]
             out.append(s.model_copy(update={"zone": swap(s.zone), "endpoints": endpoints}))
-        elif isinstance(s, DockerSourceConfig):
+        elif isinstance(s, DockerSourceConfig | AgentSourceConfig):
             out.append(s.model_copy(update={"zone": swap(s.zone)}))
         else:
             out.append(s)

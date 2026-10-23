@@ -438,3 +438,4 @@ def test_a_scoped_validation_message_naming_hidden_things_is_withheld(client: Te
         assert _names_hidden(session, home, "'secret-payroll-vm' refers to unknown resource 'pve'")
         assert _names_hidden(session, home, "zone 'app-vps' is nested in itself")
         assert not _names_hidden(session, home, "'pve' refers to unknown resource 'nas'")
+        assert not _names_hidden(session, home, "the name '' is too short")

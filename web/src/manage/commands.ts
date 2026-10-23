@@ -100,6 +100,7 @@ export function buildCommands({ resources, zones = [], selected, actions, intent
     })),
     { id: "add-describe", group: "Actions", label: "Describe your setup (AI proposal)", keywords: "ai assistant llm describe text proposal beschreiben ki", run: () => { intents.add({ kind: "describe" }); } },
     { id: "add-zone", group: "Actions", label: "New zone", keywords: "add site room rack place", run: () => { intents.add({ kind: "zone" }); } },
+    { id: "add-server", group: "Actions", label: "Add server (agent)", keywords: "new host agent remote docker nat", run: () => { intents.settings("Servers"); } },
     { id: "add-docker", group: "Actions", label: "Add Docker host", keywords: "new containers socket proxy", run: () => { intents.add({ kind: "docker" }); } },
     { id: "import", group: "Actions", label: "Import configuration", keywords: "restore backup yaml", run: () => { intents.add({ kind: "import" }); } },
     { id: "export", group: "Actions", label: "Export configuration", keywords: "download backup yaml", run: intents.exportConfiguration },

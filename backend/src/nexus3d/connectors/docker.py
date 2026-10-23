@@ -1,4 +1,5 @@
-"""Docker connector, through a filtering socket proxy (ADR 0004, ADR 0013).
+"""Docker connector, through a filtering socket proxy (ADR 0004, ADR 0013) or a Nexus3d
+agent on the host (ADR 0025).
 
 Read-only in three independent ways:
 
@@ -9,14 +10,18 @@ Read-only in three independent ways:
    called, so environment variables (``Config.Env``, often secrets) are never read;
    from the list it keeps no command lines and only the Compose project and service
    labels.
+
+Through an agent, the connector names operations instead of paths; the agent resolves
+each to the same GET, and refuses anything else.
 """
 
+import json
 import re
 import struct
 from collections import deque
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Protocol
 
 import httpx2
 
@@ -140,6 +145,35 @@ def parse_log_lines(data: bytes, limit: int) -> list[LogEntry]:
     return stream.entries()
 
 
+OPERATIONS: dict[str, tuple[str, dict[str, str] | None]] = {
+    "ping": ("/_ping", None),
+    "host_info": ("/info", None),
+    "list_containers": ("/containers/json", {"all": "1"}),
+    "list_networks": ("/networks", None),
+}
+"""The operations without parameters, as paths of the socket proxy's allowlist."""
+
+
+class DockerOps(Protocol):
+    """A Docker daemon reached by operation name (ADR 0025): the agent's list."""
+
+    async def call(
+        self, op: str, params: Mapping[str, str | int] | None = None
+    ) -> tuple[int, bytes]:
+        """The status and body of the operation's GET; raises when it cannot be read."""
+        ...
+
+    async def close(self) -> None: ...
+
+
+class DockerReadError(ConnectionError):
+    """Docker answered with an error status (only the status is kept)."""
+
+    def __init__(self, status: int) -> None:
+        super().__init__(f"Docker answered {status}")
+        self.status = status
+
+
 class DockerConnector(Connector):
     kind: ClassVar[str] = "docker"
     capabilities: ClassVar[frozenset[Capability]] = frozenset(
@@ -148,33 +182,56 @@ class DockerConnector(Connector):
 
     def __init__(
         self,
-        url: str,
+        url: str | None,
         clock: Clock,
         *,
         zone: str | None = None,
         ttl_seconds: int = 180,
         http_client: httpx2.AsyncClient | None = None,
+        ops: DockerOps | None = None,
     ) -> None:
-        self._base = f"{url.rstrip('/')}/{API_VERSION}"
+        """``url`` of a socket proxy, or ``ops``: an agent (ADR 0025)."""
+        if (url is None) == (ops is None):
+            raise ValueError("a socket proxy's URL or an agent, not both")
+        self._base = f"{(url or '').rstrip('/')}/{API_VERSION}"
+        self._ops = ops
         self._clock = clock
         self._zone = zone
         self._ttl = ttl_seconds
-        self._client = http_client or httpx2.AsyncClient(timeout=TIMEOUT_SECONDS)
+        self._client = None if ops else (http_client or httpx2.AsyncClient(timeout=TIMEOUT_SECONDS))
         self._ids: dict[str, str] = {}
         """Resource external id -> current container id, from the last list."""
 
     async def _get(self, path: str, params: Mapping[str, str] | None = None) -> httpx2.Response:
-        """How this connector talks to Docker: GET only (logs use the streaming form of
-        the same GET)."""
-        response = await self._client.get(f"{self._base}{path}", params=params)
+        """How this connector talks to a socket proxy: GET only (logs use the streaming
+        form of the same GET)."""
+        response = await self._http().get(f"{self._base}{path}", params=params)
         response.raise_for_status()
         return response
 
-    async def _json(self, path: str, params: Mapping[str, str] | None = None) -> Any:
-        return (await self._get(path, params)).json()
+    def _http(self) -> httpx2.AsyncClient:
+        if self._client is None:
+            raise RuntimeError("this connector reads through an agent")
+        return self._client
+
+    async def _call(self, op: str) -> bytes:
+        """One operation without parameters, through the agent or the proxy."""
+        if self._ops is not None:
+            status, body = await self._ops.call(op)
+            if not 200 <= status < 300:
+                raise DockerReadError(status)
+            return body
+        path, params = OPERATIONS[op]
+        return (await self._get(path, params)).content
+
+    async def _json(self, op: str) -> Any:
+        try:
+            return json.loads(await self._call(op))
+        except ValueError:
+            return None
 
     async def _containers(self) -> list[Mapping[str, Any]]:
-        data = await self._json("/containers/json", {"all": "1"})
+        data = await self._json("list_containers")
         containers: list[Mapping[str, Any]] = (
             [c for c in data if isinstance(c, dict)] if isinstance(data, list) else []
         )
@@ -184,9 +241,9 @@ class DockerConnector(Connector):
     # --- Inventory ---
 
     async def sync_resources(self) -> InventorySnapshot:
-        info = await self._json("/info")
+        info = await self._json("host_info")
         containers = await self._containers()
-        networks = await self._json("/networks")
+        networks = await self._json("list_networks")
         host_name = str(info.get("Name") or "docker host") if isinstance(info, dict) else "host"
         resources = [
             ResourceRecord(
@@ -240,7 +297,7 @@ class DockerConnector(Connector):
 
     async def get_status(self) -> Sequence[StatusObservation]:
         now = self._clock.now()
-        await self._get("/_ping")
+        await self._call("ping")
         observations = [
             StatusObservation(
                 HOST_ID, "daemon", Status.HEALTHY, now, self._ttl, "Docker API reachable"
@@ -275,15 +332,25 @@ class DockerConnector(Connector):
         cid = self._ids.get(external_id)
         if not cid or not re.fullmatch(r"[0-9a-f]{12,64}", cid):
             return []
-        params = {
+        since_s, tail = max(0, int(since.timestamp())), max(1, min(limit, 500))
+        if self._ops is not None:
+            params: dict[str, str | int] = {"id": cid, "since": since_s, "tail": tail}
+            status, body = await self._ops.call("container_logs", params)
+            if status == 404 and not retried:
+                self._ids.pop(external_id, None)
+                return await self._logs(external_id, since, limit, retried=True)
+            if not 200 <= status < 300:
+                raise DockerReadError(status)
+            return parse_log_lines(body, limit)
+        query = {
             "stdout": "1",
             "stderr": "1",
             "timestamps": "1",
-            "since": str(int(since.timestamp())),
-            "tail": str(max(1, min(limit, 500))),
+            "since": str(since_s),
+            "tail": str(tail),
         }
         url = f"{self._base}/containers/{cid}/logs"
-        async with self._client.stream("GET", url, params=params) as response:
+        async with self._http().stream("GET", url, params=query) as response:
             if response.status_code == 404 and not retried:
                 # Recreated under the same name since the last list: look it up again.
                 self._ids.pop(external_id, None)
@@ -295,7 +362,10 @@ class DockerConnector(Connector):
             return stream.entries()
 
     async def close(self) -> None:
-        await self._client.aclose()
+        if self._ops is not None:
+            await self._ops.close()
+        if self._client is not None:
+            await self._client.aclose()
 
 
 def _attributes(c: Mapping[str, Any]) -> dict[str, AttributeValue]:
