@@ -46,6 +46,8 @@ def export_text(preferences: Preferences, *, skip: Collection[str] = ()) -> str:
     settings: dict[str, Any] = {"behind_proxy": preferences.behind_proxy}
     if not preferences.ai_enabled:
         settings["ai_enabled"] = False  # only then: an older server refuses the field
+    if preferences.theme_default is not None:
+        settings["theme_default"] = preferences.theme_default
     if preferences.demo is not None:
         settings["demo"] = preferences.demo
     a = preferences.assistant
@@ -215,6 +217,17 @@ def plan_import(
         else:
             update["ai_enabled"] = ai
             plan.settings.append(f"AI in the console: {_on(current.ai_enabled)} → {_on(ai)}")
+
+    theme = (
+        exported.theme_default
+        if exported.theme_default is not None or replace
+        else (current.theme_default)
+    )
+    if theme != current.theme_default:
+        update["theme_default"] = theme
+        plan.settings.append(
+            f"theme: {current.theme_default or 'automatic'} → {theme or 'automatic'}"
+        )
 
     if exported.assistant is not None or replace:
         e = exported.assistant or ExportedAssistant()

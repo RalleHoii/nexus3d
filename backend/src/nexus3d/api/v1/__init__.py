@@ -7,6 +7,7 @@ from nexus3d.api.v1 import (
     account,
     agents,
     alerts,
+    appearance,
     audit,
     auth,
     backups,
@@ -27,6 +28,8 @@ router = APIRouter(prefix="/api/v1")
 # Open: health checks and signing in.
 router.include_router(health.router)
 router.include_router(auth.router)
+# The installation's theme, also before signing in (ADR 0018).
+router.include_router(appearance.router)
 # Agents sign a challenge instead of a session (ADR 0025).
 router.include_router(agents.connect_router)
 # Everything else requires a signed-in user (and a CSRF token for changes).

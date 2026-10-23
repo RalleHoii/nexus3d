@@ -14,7 +14,7 @@
   --bg-elev: #19191c;
   --fg: #f2f0eb;
   --fg-muted: #a19d96;
-  --fg-faint: #84817b;
+  --fg-faint: #8a8781;
   --line: rgb(242 240 235 / 0.08);
   --line-strong: rgb(242 240 235 / 0.16);
   --ember: #ff6a3d;
@@ -24,7 +24,7 @@
   --status-healthy: #5ccf9a;
   --status-degraded: #e8b24a;
   --status-down: #ff5468;
-  --status-unknown: #84817b;
+  --status-unknown: #8a8781;
 
   --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
 }

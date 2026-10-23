@@ -26,6 +26,7 @@ from nexus3d.config import (
     RESERVED_SOURCE_NAMES,
     ExportedBackup,
     SourceConfig,
+    Theme,
     ZoneConfig,
     check_declared,
     check_zones,
@@ -117,6 +118,9 @@ class Preferences(_Strict):
     backup: BackupPreference = Field(default_factory=BackupPreference)
     ai_enabled: bool = True
     """Off: no AI anywhere in the console; the assistant's settings stay (ADR 0026)."""
+    theme_default: Theme | None = None
+    """The installation's theme for accounts without their own (ADR 0018); None: Neon
+    night, or Miniature for a light system preference."""
     onboarding_done: bool = False
 
     @model_validator(mode="after")

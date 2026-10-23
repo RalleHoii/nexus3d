@@ -18,7 +18,13 @@ from nexus3d.api.problems import PROBLEM_RESPONSES
 from nexus3d.api.security import AdminDep, CurrentUser, UserDep
 from nexus3d.api.v1.changes import Changed, apply_change, first_error, taken_names
 from nexus3d.audit.log import record
-from nexus3d.config import ManualSourceConfig, NexusConfig, ProbeSourceConfig, SourceConfig
+from nexus3d.config import (
+    ManualSourceConfig,
+    NexusConfig,
+    ProbeSourceConfig,
+    SourceConfig,
+    Theme,
+)
 from nexus3d.db import transaction
 from nexus3d.domain import AuditAction, AuditOutcome, Role
 from nexus3d.llm import LLMError, LLMFailure, Usage, parse_json_object
@@ -68,6 +74,12 @@ class AiSetting(BaseModel):
     """Set by the operator (``NEXUS3D_AI_ENABLED``)."""
 
 
+class AppearanceSetting(BaseModel):
+    theme_default: Theme | None
+    """The installation's theme (ADR 0018); None: Neon night, or Miniature for a light
+    system preference. Each account may choose its own."""
+
+
 class ProxySetting(BaseModel):
     behind_proxy: bool
     pinned: bool
@@ -87,6 +99,7 @@ class SettingsView(BaseModel):
     sources again drops them."""
     assistant: AssistantSetting
     ai: AiSetting
+    appearance: AppearanceSetting
     proxy: ProxySetting
     onboarding_done: bool
     revision: str
@@ -138,6 +151,10 @@ class ProxyUpdate(_Update):
 
 class AiUpdate(_Update):
     enabled: bool
+
+
+class AppearanceUpdate(_Update):
+    theme_default: Theme | None
 
 
 class OnboardingUpdate(_Update):
@@ -221,6 +238,7 @@ def _view(context: AppContext, request: Request, user: CurrentUser | None = None
                 active=context.diagnosis.assistant is not None,
             ),
             ai=AiSetting(enabled=context.live.ai_enabled, pinned=True),
+            appearance=AppearanceSetting(theme_default=preferences.theme_default),
             proxy=ProxySetting(behind_proxy=context.live.behind_proxy, pinned=True, detected=False),
             onboarding_done=True,
             revision=store.revision(preferences),
@@ -247,6 +265,7 @@ def _view(context: AppContext, request: Request, user: CurrentUser | None = None
             active=context.diagnosis.assistant is not None,
         ),
         ai=AiSetting(enabled=context.live.ai_enabled, pinned=pinned.ai),
+        appearance=AppearanceSetting(theme_default=preferences.theme_default),
         proxy=ProxySetting(
             behind_proxy=context.live.behind_proxy,
             pinned=pinned.proxy,
@@ -479,6 +498,23 @@ async def set_ai(
             p.model_copy(update={"ai_enabled": body.enabled}),
             f"AI in the console {'switched on' if body.enabled else 'switched off'}",
         ),
+    )
+    return _view(context, request)
+
+
+@router.put("/appearance", operation_id="setAppearance")
+async def set_appearance(
+    body: AppearanceUpdate, context: ContextDep, user: AdminDep, request: Request
+) -> SettingsView:
+    """The installation's theme, for accounts without their own and the sign-in page."""
+    await apply_change(
+        context,
+        user,
+        lambda p, _: Changed(
+            p.model_copy(update={"theme_default": body.theme_default}),
+            f"theme of the installation: {body.theme_default or 'automatic'}",
+        ),
+        reconfigure=False,
     )
     return _view(context, request)
 

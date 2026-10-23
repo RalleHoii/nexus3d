@@ -1,30 +1,29 @@
 import type { Status } from "../api/client";
+import { THEMES, type ThemeId } from "../theme/themes";
 
-/** Reads design tokens from CSS (ADR 0007) so the scene and the DOM use the same colours. */
-function token(name: string, fallback: string): string {
-  if (typeof document === "undefined") return fallback;
-  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  return value || fallback;
-}
-
-export function readPalette() {
+/** The scene's colours from the theme's tokens (ADR 0007/0018): the same as the DOM's. */
+export function paletteOf(id: ThemeId) {
+  const theme = THEMES[id];
+  const t = theme.tokens;
   return {
-    bg: token("--bg", "#0a0a0b"),
-    elev: token("--bg-elev", "#19191c"),
-    raised: token("--bg-raised", "#111113"),
-    fg: token("--fg", "#f2f0eb"),
-    faint: token("--fg-faint", "#84817b"),
-    ember: token("--ember", "#ff6a3d"),
-    steel: token("--steel", "#9fb4d8"),
+    bg: t.bg,
+    elev: t.elev,
+    raised: t.raised,
+    /** The ground of a zone. */
+    plate: theme.light ? theme.scene.district : t.raised,
+    fg: t.fg,
+    faint: t.faint,
+    ember: t.ember,
+    steel: t.steel,
     status: {
       // Healthy glyphs stay neutral so that problems stand out; the label and
-      // list still show the green healthy icon.
-      healthy: "#cfd3cc",
-      degraded: token("--status-degraded", "#e8b24a"),
-      down: token("--status-down", "#ff5468"),
-      unknown: token("--status-unknown", "#84817b"),
+      // list still show the healthy icon.
+      healthy: theme.light ? t.muted : "#cfd3cc",
+      degraded: t.status.degraded,
+      down: t.status.down,
+      unknown: t.status.unknown,
     } satisfies Record<Status, string>,
   };
 }
 
-export type Palette = ReturnType<typeof readPalette>;
+export type Palette = ReturnType<typeof paletteOf>;

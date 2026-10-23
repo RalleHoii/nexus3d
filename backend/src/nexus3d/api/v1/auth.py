@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, cast, get_args
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -27,7 +27,10 @@ from nexus3d.auth.models import (
     SessionRow,
     UserRow,
 )
+from nexus3d.config import Theme
 from nexus3d.domain import AuditAction, AuditOutcome, Role
+
+THEMES = get_args(Theme)
 
 router = APIRouter(prefix="/auth", tags=["auth"], responses=PROBLEM_RESPONSES)
 
@@ -54,6 +57,9 @@ class SessionView(BaseModel):
     )
     setup_open_seconds: int = Field(
         default=0, description="Seconds left to create the first account without a token."
+    )
+    theme: Theme | None = Field(
+        default=None, description="The account's own theme (ADR 0018); none: the installation's."
     )
 
 
@@ -150,6 +156,7 @@ def _signed_in(
         csrf_token=row.csrf_token,
         setup_required=False,
         needs_second_factor=second_factor_required(context, session, user),
+        theme=cast(Theme, user.theme) if user.theme in THEMES else None,
     )
 
 

@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { api } from "../api/client";
 
-export const ACCOUNT_TABS = ["Two-factor", "Password", "Sessions"] as const;
+export const ACCOUNT_TABS = ["Two-factor", "Password", "Sessions", "Appearance"] as const;
 export type AccountTab = (typeof ACCOUNT_TABS)[number];
 
 /** "Firefox on Linux"-like, from the user agent; the full string is shown as title. */

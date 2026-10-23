@@ -18,6 +18,8 @@ def _audit(client: TestClient) -> list[dict[str, object]]:
 
 PUBLIC = {
     "/api/v1/health",
+    # The installation's theme, for the sign-in page (ADR 0018): one of four names.
+    "/api/v1/appearance",
     "/api/v1/auth/session",
     "/api/v1/auth/login",
     "/api/v1/auth/setup",
@@ -59,6 +61,7 @@ def test_fresh_installation_requires_setup(anon_client: TestClient) -> None:
         "setup_required": True,
         "setup_token_required": True,  # preset by the test settings
         "setup_open_seconds": 0,
+        "theme": None,
     }
 
 

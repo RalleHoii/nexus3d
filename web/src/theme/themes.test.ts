@@ -1,0 +1,81 @@
+import { describe, expect, it } from "vitest";
+
+
+import { contrast, deltaE, parse, type Rgb, simulate } from "./color";
+import { effectiveTheme, THEME_IDS, THEMES } from "./themes";
+
+const STATUSES = ["healthy", "degraded", "down"] as const;
+
+describe.each(THEME_IDS)("theme %s (ADR 0018)", (id) => {
+  const t = THEMES[id].tokens;
+  const surfaces: [string, Rgb][] = [
+    ["bg", parse(t.bg)],
+    ["raised", parse(t.raised)],
+    ["elev", parse(t.elev)],
+  ];
+
+  it("keeps every text colour at WCAG AA (4.5:1) on every surface", () => {
+    const texts: [string, string][] = [
+      ["fg", t.fg],
+      ["muted", t.muted],
+      ["faint", t.faint],
+      ["ember", t.ember],
+      ...Object.entries(t.status).map(([s, c]) => [`status ${s}`, c] as [string, string]),
+    ];
+    const low = [];
+    for (const [name, color] of texts) {
+      for (const [surface, rgb] of surfaces) {
+        const ratio = contrast(parse(color), rgb);
+        if (ratio < 4.5) low.push(`${name} on ${surface}: ${ratio.toFixed(2)}`);
+      }
+    }
+    expect(low).toEqual([]);
+  });
+
+  it("keeps button text on the accent readable", () => {
+    expect(contrast(parse(t.bg), parse(t.ember))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("keeps lines visible but quiet", () => {
+    const bg = parse(t.bg);
+    expect(contrast(parse(t.lineStrong, bg), bg)).toBeGreaterThan(1.15);
+  });
+
+  it.skipIf(THEMES[id].scene.monochrome)(
+    "keeps the status colours apart, also with red-green colour blindness",
+    () => {
+      const close = [];
+      for (const vision of ["normal", "protanopia", "deuteranopia"] as const) {
+        const shown = STATUSES.map((s): [string, Rgb] => {
+          const rgb = parse(t.status[s]);
+          return [s, vision === "normal" ? rgb : simulate(rgb, vision)];
+        });
+        for (const [i, [a, ca]] of shown.entries()) {
+          for (const [b, cb] of shown.slice(i + 1)) {
+            const d = deltaE(ca, cb);
+            if (d < 20) close.push(`${vision}: ${a}/${b} ${d.toFixed(1)}`);
+          }
+        }
+      }
+      expect(close).toEqual([]);
+    },
+  );
+});
+
+describe("themes", () => {
+  it("in Black and white tells status by shade too, not by hue", () => {
+    const t = THEMES.mono.tokens;
+    for (const color of Object.values(t.status)) {
+      const [r, g, b] = parse(color);
+      expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeLessThan(0.01);
+    }
+  });
+
+  it("chooses the account's theme, else the installation's, else Neon night", () => {
+    expect(effectiveTheme("holo", "mono")).toBe("holo");
+    expect(effectiveTheme(null, "mono")).toBe("mono");
+    expect(effectiveTheme(null, null)).toBe("neon");
+    expect(effectiveTheme("pink", undefined)).toBe("neon");
+  });
+
+});

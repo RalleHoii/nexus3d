@@ -21,6 +21,7 @@ from nexus3d.audit.log import record
 from nexus3d.auth import mfa, passkeys, service
 from nexus3d.auth.mfa import has_second_factor
 from nexus3d.auth.models import PasskeyRow, RecoveryCodeRow, SessionRow, UserRow
+from nexus3d.config import Theme
 from nexus3d.domain import AuditAction, AuditOutcome, Role
 
 router = APIRouter(prefix="/account", tags=["account"], responses=PROBLEM_RESPONSES)
@@ -36,6 +37,12 @@ class AccountView(BaseModel):
     second_factor: bool
     needs_second_factor: bool
     """An administrator who must set up a second factor before anything else."""
+
+
+class ThemeChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    theme: Theme | None
+    """None: the installation's theme."""
 
 
 class PasswordChange(BaseModel):
@@ -61,6 +68,13 @@ def get_account(session: SessionDep, user: AccountDep) -> AccountView:
         second_factor=has_second_factor(session, row),
         needs_second_factor=user.needs_second_factor,
     )
+
+
+@router.put("/theme", operation_id="setMyTheme", status_code=status.HTTP_204_NO_CONTENT)
+def set_my_theme(body: ThemeChange, session: SessionDep, user: AccountDep) -> None:
+    """One's own theme (ADR 0018): stored with the account, on every device."""
+    _row(session, user.id).theme = body.theme
+    session.commit()
 
 
 @router.put("/password", operation_id="changePassword", status_code=status.HTTP_204_NO_CONTENT)

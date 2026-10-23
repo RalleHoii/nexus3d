@@ -294,6 +294,85 @@
         "title": "AlertView",
         "type": "object"
       },
+      "Appearance": {
+        "properties": {
+          "theme_default": {
+            "anyOf": [
+              {
+                "enum": [
+                  "neon",
+                  "miniature",
+                  "holo",
+                  "mono"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Theme Default"
+          }
+        },
+        "required": [
+          "theme_default"
+        ],
+        "title": "Appearance",
+        "type": "object"
+      },
+      "AppearanceSetting": {
+        "properties": {
+          "theme_default": {
+            "anyOf": [
+              {
+                "enum": [
+                  "neon",
+                  "miniature",
+                  "holo",
+                  "mono"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Theme Default"
+          }
+        },
+        "required": [
+          "theme_default"
+        ],
+        "title": "AppearanceSetting",
+        "type": "object"
+      },
+      "AppearanceUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "theme_default": {
+            "anyOf": [
+              {
+                "enum": [
+                  "neon",
+                  "miniature",
+                  "holo",
+                  "mono"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Theme Default"
+          }
+        },
+        "required": [
+          "theme_default"
+        ],
+        "title": "AppearanceUpdate",
+        "type": "object"
+      },
       "AssistantInfo": {
         "description": "What the AI assistant is and what it receives, shown before it is used.",
         "properties": {
@@ -5127,6 +5206,24 @@
             "title": "Setup Token Required",
             "type": "boolean"
           },
+          "theme": {
+            "anyOf": [
+              {
+                "enum": [
+                  "neon",
+                  "miniature",
+                  "holo",
+                  "mono"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The account's own theme (ADR 0018); none: the installation's.",
+            "title": "Theme"
+          },
           "username": {
             "anyOf": [
               {
@@ -5150,6 +5247,9 @@
         "properties": {
           "ai": {
             "$ref": "#/components/schemas/AiSetting"
+          },
+          "appearance": {
+            "$ref": "#/components/schemas/AppearanceSetting"
           },
           "assistant": {
             "$ref": "#/components/schemas/AssistantSetting"
@@ -5251,6 +5351,7 @@
           "shadowed_sources",
           "assistant",
           "ai",
+          "appearance",
           "proxy",
           "onboarding_done",
           "revision"
@@ -5722,6 +5823,33 @@
           "error"
         ],
         "title": "TestResult",
+        "type": "object"
+      },
+      "ThemeChange": {
+        "additionalProperties": false,
+        "properties": {
+          "theme": {
+            "anyOf": [
+              {
+                "enum": [
+                  "neon",
+                  "miniature",
+                  "holo",
+                  "mono"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Theme"
+          }
+        },
+        "required": [
+          "theme"
+        ],
+        "title": "ThemeChange",
         "type": "object"
       },
       "ToolCallView": {
@@ -6711,6 +6839,64 @@
           }
         },
         "summary": "End My Session",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/v1/account/theme": {
+      "put": {
+        "description": "One's own theme (ADR 0018): stored with the account, on every device.",
+        "operationId": "setMyTheme",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThemeChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Set My Theme",
         "tags": [
           "account"
         ]
@@ -8116,6 +8302,27 @@
         "summary": "Acknowledge Alert",
         "tags": [
           "alerts"
+        ]
+      }
+    },
+    "/api/v1/appearance": {
+      "get": {
+        "operationId": "getAppearance",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Appearance"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Appearance",
+        "tags": [
+          "appearance"
         ]
       }
     },
@@ -12240,6 +12447,82 @@
           }
         },
         "summary": "Set Ai",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/appearance": {
+      "put": {
+        "description": "The installation's theme, for accounts without their own and the sign-in page.",
+        "operationId": "setAppearance",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppearanceUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Set Appearance",
         "tags": [
           "settings"
         ]

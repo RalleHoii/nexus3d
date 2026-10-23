@@ -26,6 +26,8 @@ export type Report = Schemas["Report"];
 export type TargetKind = Schemas["TargetKind"];
 export type AssistantInfo = Schemas["AssistantInfo"];
 export type AssistantTest = Schemas["AssistantTest"];
+export type Appearance = Schemas["Appearance"];
+export type ThemeName = NonNullable<Appearance["theme_default"]>;
 export type ConsoleSettings = Schemas["SettingsView"];
 export type ProbeSource = Schemas["ProbeSourceConfig"];
 export type DockerSource = Schemas["DockerSourceConfig"];
@@ -375,6 +377,11 @@ export const api = {
   setBackups: (update: BackupUpdate) => request<BackupStatus>("PUT", "/api/v1/backups/settings", undefined, update),
   copyDatabase: () => request<BackupStatus>("POST", "/api/v1/backups"),
   testAssistant: () => request<AssistantTest>("POST", "/api/v1/settings/assistant/test"),
+  appearance: (signal?: AbortSignal) => getJson<Appearance>("/api/v1/appearance", signal),
+  setMyTheme: (theme: ThemeName | null) =>
+    request<undefined>("PUT", "/api/v1/account/theme", undefined, { theme }),
+  setAppearance: (themeDefault: ThemeName | null) =>
+    request<ConsoleSettings>("PUT", "/api/v1/settings/appearance", undefined, { theme_default: themeDefault }),
   setAi: (enabled: boolean) => request<ConsoleSettings>("PUT", "/api/v1/settings/ai", undefined, { enabled }),
   chats: (signal?: AbortSignal) => getJson<ChatSummary[]>("/api/v1/chats", signal),
   chat: (chat: string, signal?: AbortSignal) => getJson<Chat>(`/api/v1/chats/${id(chat)}`, signal),

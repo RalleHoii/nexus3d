@@ -464,6 +464,10 @@ class ExportedAssistant(_Strict):
     require_zdr: bool = False
 
 
+Theme = Literal["neon", "miniature", "holo", "mono"]
+"""Looks of the console and the city (ADR 0018): Neon night, Miniature, Holo blueprint,
+Black and white."""
+
 BACKUP_INTERVALS = (0, 6, 12, 24, 48, 168)
 """Hours between automatic database copies the console offers; 0 is off."""
 
@@ -498,6 +502,8 @@ class ExportedSettings(_Strict):
     backup: ExportedBackup | None = None
     ai_enabled: bool | None = None
     """False: AI switched off (ADR 0026). Exported only then."""
+    theme_default: Theme | None = None
+    """The installation's theme (ADR 0018). Exported only when set."""
 
 
 class NexusConfig(_Strict):

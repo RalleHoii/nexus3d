@@ -2,6 +2,7 @@ import { type ComponentType, useId, useState } from "react";
 
 import { Dialog } from "../ui/Dialog";
 
+import { AppearancePanel } from "../theme/AppearancePanels";
 import { AiPanel } from "./AiPanel";
 import { BackupPanel } from "./BackupPanel";
 import { InventoryPanel } from "./InventoryPanel";
@@ -31,6 +32,7 @@ const PANELS: Record<SettingsTab, ComponentType<PanelProps>> = {
   Demo: DemoPanel,
   Proxy: ProxyPanel,
   Backup: BackupPanel,
+  Appearance: AppearancePanel,
   Alerts: AlertsPanel,
   Users: UsersPanel,
   Security: SecurityPanel,

@@ -7,7 +7,9 @@ import type { Relation, Resource, Topology } from "../api/client";
 import { computeLayout, type Layout, type Point } from "../topology/layout";
 import { StatusIcon } from "../ui/StatusIcon";
 import { Glyph, NODE_Y } from "./Glyph";
-import { type Palette, readPalette } from "./palette";
+import { THEMES } from "../theme/themes";
+import { useThemeId } from "../theme/useTheme";
+import { type Palette, paletteOf } from "./palette";
 
 const NO_COLORS: ReadonlyMap<string, string> = new Map();
 const NO_ZONES: readonly string[] = [];
@@ -43,7 +45,7 @@ function Zones({ layout, palette, colors, onMenu }: {
               }}
             >
               <boxGeometry args={[width, 0.1, depth]} />
-              <meshStandardMaterial color={palette.raised} roughness={0.9} />
+              <meshStandardMaterial color={palette.plate} roughness={0.9} />
               <Outline color={colors.get(zone.name) ?? palette.faint} />
             </mesh>
           </group>
@@ -426,7 +428,8 @@ export default function TopologyScene({
   /** Zones declared as objects: drawn also while empty. */
   declaredZones?: readonly string[];
 }) {
-  const palette = useMemo(() => readPalette(), []);
+  const themeId = useThemeId();
+  const palette = useMemo(() => paletteOf(themeId), [themeId]);
   const animate = useMemo(() => !prefersReducedMotion(), []);
   const shownIds = focusIds ?? visibleIds;
   const layout = useMemo(
@@ -551,8 +554,9 @@ export default function TopologyScene({
         style={{ background: palette.bg }}
         aria-label="3D topology"
       >
-        <ambientLight intensity={0.55} />
-        <directionalLight position={[8, 14, 10]} intensity={1.1} />
+        {/* Light themes need more light: the plates are paper, not night. */}
+        <ambientLight intensity={THEMES[themeId].light ? 1.6 : 0.55} />
+        <directionalLight position={[8, 14, 10]} intensity={THEMES[themeId].light ? 1.2 : 1.1} />
         <directionalLight position={[-10, 6, -6]} intensity={0.3} color={palette.steel} />
         <Zones layout={layout} palette={palette} colors={zoneColors} onMenu={zoneMenu} />
         {drag ? <DragLine key={drag.fromId} drag={drag} layout={layout} color={palette.ember} /> : null}

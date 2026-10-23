@@ -28,6 +28,7 @@ const settings: ConsoleSettings = {
   require_2fa_admins: false,
   require_2fa_pinned: false,
   ai: { enabled: true, pinned: false },
+  appearance: { theme_default: null },
 };
 
 let calls: { url: string; body: unknown }[];

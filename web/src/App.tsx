@@ -5,6 +5,7 @@ import { ApiError } from "./api/client";
 import { AuthGate } from "./auth/AuthGate";
 import { Console } from "./console/Console";
 import { Onboarding } from "./settings/Onboarding";
+import { ThemeProvider } from "./theme/ThemeProvider";
 
 // Dev-only; the import is dropped from production builds.
 const PerfHarness = import.meta.env.DEV
@@ -31,6 +32,7 @@ export function App({ client }: { client?: QueryClient }) {
 
   return (
     <QueryClientProvider client={queryClient}>
+      <ThemeProvider>
       {PerfHarness && perfCount > 0 ? (
         <Suspense fallback={null}>
           <PerfHarness count={perfCount} />
@@ -42,6 +44,7 @@ export function App({ client }: { client?: QueryClient }) {
           </Onboarding>
         </AuthGate>
       )}
+      </ThemeProvider>
     </QueryClientProvider>
   );
 }

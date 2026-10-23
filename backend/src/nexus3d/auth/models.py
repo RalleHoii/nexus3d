@@ -27,6 +27,8 @@ class UserRow(Base):
     totp_enabled_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     totp_last_step: Mapped[int | None] = mapped_column()
     """The last time step accepted: a code counts once."""
+    theme: Mapped[str | None] = mapped_column(String(32))
+    """The account's own theme (ADR 0018); None: the installation's."""
 
 
 class SessionRow(Base):

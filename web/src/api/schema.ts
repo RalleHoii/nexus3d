@@ -169,6 +169,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/account/theme": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set My Theme
+         * @description One's own theme (ADR 0018): stored with the account, on every device.
+         */
+        put: operations["setMyTheme"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/account/totp/disable": {
         parameters: {
             query?: never;
@@ -482,6 +502,23 @@ export interface paths {
          * @description No more repeats of this alert; its resolution is still sent.
          */
         post: operations["acknowledgeAlert"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/appearance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Appearance */
+        get: operations["getAppearance"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1439,6 +1476,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings/appearance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Appearance
+         * @description The installation's theme, for accounts without their own and the sign-in page.
+         */
+        put: operations["setAppearance"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings/assistant": {
         parameters: {
             query?: never;
@@ -1945,6 +2002,21 @@ export interface components {
             trigger: components["schemas"]["Trigger"];
             /** Zones */
             zones: string[] | null;
+        };
+        /** Appearance */
+        Appearance: {
+            /** Theme Default */
+            theme_default: ("neon" | "miniature" | "holo" | "mono") | null;
+        };
+        /** AppearanceSetting */
+        AppearanceSetting: {
+            /** Theme Default */
+            theme_default: ("neon" | "miniature" | "holo" | "mono") | null;
+        };
+        /** AppearanceUpdate */
+        AppearanceUpdate: {
+            /** Theme Default */
+            theme_default: ("neon" | "miniature" | "holo" | "mono") | null;
         };
         /**
          * AssistantInfo
@@ -3656,12 +3728,18 @@ export interface components {
              * @default true
              */
             setup_token_required: boolean;
+            /**
+             * Theme
+             * @description The account's own theme (ADR 0018); none: the installation's.
+             */
+            theme?: ("neon" | "miniature" | "holo" | "mono") | null;
             /** Username */
             username?: string | null;
         };
         /** SettingsView */
         SettingsView: {
             ai: components["schemas"]["AiSetting"];
+            appearance: components["schemas"]["AppearanceSetting"];
             assistant: components["schemas"]["AssistantSetting"];
             demo: components["schemas"]["DemoSetting"];
             /** File Sources */
@@ -3856,6 +3934,11 @@ export interface components {
             error: string | null;
             /** Sent */
             sent: boolean;
+        };
+        /** ThemeChange */
+        ThemeChange: {
+            /** Theme */
+            theme: ("neon" | "miniature" | "holo" | "mono") | null;
         };
         /** ToolCallView */
         ToolCallView: {
@@ -4443,6 +4526,58 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    setMyTheme: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ThemeChange"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             204: {
@@ -5624,6 +5759,26 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Problem"];
                     "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    getAppearance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Appearance"];
                 };
             };
         };
@@ -8800,6 +8955,70 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AiUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsView"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    setAppearance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppearanceUpdate"];
             };
         };
         responses: {

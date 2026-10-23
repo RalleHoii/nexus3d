@@ -9,6 +9,7 @@ import { Dialog } from "../ui/Dialog";
 import { localTime, timeAgo } from "../ui/time";
 import { ACCOUNT_TABS, type AccountTab, browserOf } from "./factors";
 import { SecondFactorsPanel } from "./SecondFactors";
+import { MyTheme } from "../theme/AppearancePanels";
 import { BUILD } from "../build";
 
 const TABS = ACCOUNT_TABS;
@@ -160,7 +161,15 @@ export function AccountDialog({ onClose, initialTab = "Two-factor" }: { onClose:
         </div>
       </div>
       <div role="tabpanel" className="max-h-[70svh] overflow-y-auto p-5">
-        {tab === "Two-factor" ? <SecondFactorsPanel /> : tab === "Password" ? <PasswordTab /> : <SessionsTab />}
+        {tab === "Two-factor" ? (
+          <SecondFactorsPanel />
+        ) : tab === "Password" ? (
+          <PasswordTab />
+        ) : tab === "Appearance" ? (
+          <MyTheme />
+        ) : (
+          <SessionsTab />
+        )}
       </div>
       <p className="mono-label border-t border-line px-5 py-2 text-faint" title="When this console was built">
         Build {BUILD.time ? localTime(BUILD.time) : "unknown"}
