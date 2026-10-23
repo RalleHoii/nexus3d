@@ -341,7 +341,8 @@ def test_a_stored_key_never_follows_another_provider_or_address(console: TestCli
 
     assert assistant["api_key_set"] is False and assistant["active"] is True
     provider = console.app.state.context.diagnosis.assistant  # type: ignore[attr-defined]
-    assert provider._headers == {}  # no Authorization header to the new address
+    # No Authorization header to the new address (the provider sits behind the AI gate).
+    assert provider.inner._headers == {}
     assert _audit_details(console)[0] == "assistant: openai-compatible m, key removed"
 
     # Back to Anthropic: the key has to be entered again.

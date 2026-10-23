@@ -144,6 +144,20 @@ function DoneStep({ settings, onFinish, finishing }: {
 function AiStep({ settings, onNext }: { settings: ConsoleSettings; onNext: () => void }) {
   const [use, setUse] = useState(settings.ai.enabled && settings.assistant.provider !== "none");
   const save = useSave(api.setAi);
+  if (settings.ai.pinned && !settings.ai.enabled) {
+    return (
+      <div className="space-y-4">
+        <h2 className="text-xl font-medium tracking-[-0.02em]">AI</h2>
+        <p className="text-sm text-muted">
+          AI is switched off by the server&apos;s configuration (NEXUS3D_AI_ENABLED): nothing of it is shown and
+          nothing is sent anywhere.
+        </p>
+        <button type="button" onClick={onNext} className="rounded-md bg-ember px-3 py-2 text-sm font-medium text-bg">
+          Continue
+        </button>
+      </div>
+    );
+  }
   if (settings.ai.pinned) return <AssistantPanel settings={settings} submitLabel="Save and continue" onSaved={onNext} />;
   return (
     <div className="space-y-6">
@@ -275,7 +289,7 @@ export function Wizard({ settings }: { settings: ConsoleSettings }) {
                 onClick={next}
                 className="mono-label rounded-md border border-line px-3 py-1.5 text-muted hover:border-line-strong hover:text-fg"
               >
-                {index === 2 ? "Skip AI" : "Next"}
+                {index === 2 && !(settings.ai.pinned && !settings.ai.enabled) ? "Skip AI" : "Next"}
               </button>
             ) : null}
           </div>

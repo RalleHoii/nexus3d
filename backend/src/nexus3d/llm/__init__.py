@@ -7,7 +7,7 @@ as data, and the caller decides (ADR 0012).
 
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Protocol
@@ -24,6 +24,8 @@ class LLMFailure(StrEnum):
     REFUSED = "refused"
     TRUNCATED = "truncated"
     INVALID_OUTPUT = "invalid_output"
+    SWITCHED_OFF = "switched_off"
+    """AI was switched off in the console while the request was on its way."""
 
 
 class LLMError(Exception):
@@ -106,6 +108,37 @@ class LLMProvider(Protocol):
     ) -> Conversation:
         """A new conversation. The final answer must be JSON matching ``output_schema``."""
         ...
+
+
+class _GatedConversation:
+    def __init__(self, inner: Conversation, open_: Callable[[], bool]) -> None:
+        self._inner = inner
+        self._open = open_
+
+    async def send(self, *, text: str | None = None, results: Sequence[ToolResult] = ()) -> Turn:
+        if not self._open():
+            raise LLMError(LLMFailure.SWITCHED_OFF)
+        return await self._inner.send(text=text, results=results)
+
+
+class Gated:
+    """A provider that stops sending as soon as ``open_`` says no (ADR 0026): also
+    conversations already running, before their next request."""
+
+    def __init__(self, inner: LLMProvider, open_: Callable[[], bool]) -> None:
+        self.inner = inner
+        self._open = open_
+
+    @property
+    def disclosure(self) -> Disclosure:
+        return self.inner.disclosure
+
+    def start(
+        self, system: str, tools: Sequence[ToolSpec], output_schema: Mapping[str, Any]
+    ) -> Conversation:
+        if not self._open():
+            raise LLMError(LLMFailure.SWITCHED_OFF)
+        return _GatedConversation(self.inner.start(system, tools, output_schema), self._open)
 
 
 _FENCED = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.DOTALL)

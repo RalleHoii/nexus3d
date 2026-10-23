@@ -25,7 +25,9 @@ treated as data (OWASP LLM01, LLM06), and clear disclosure.
   - nothing is sent to an AI provider;
   - every AI element disappears from the console (panel, buttons, hints, palette
     commands, the AI step of the setup assistant).
-  The server refuses AI requests (409), not only the interface. The provider
+  The server refuses AI requests (409), not only the interface. Work already under
+  way (an answer, the AI stage of an investigation) stops before its next request to
+  the provider; an investigation then keeps its rule-based report. The provider
   settings and the key stay stored, so switching on again needs nothing re-entered.
 - `NEXUS3D_AI_ENABLED=false` fixes it off for the operator. The console then only
   shows it.
@@ -48,7 +50,10 @@ treated as data (OWASP LLM01, LLM06), and clear disclosure.
     that a question was asked and its cost, never the question.
 - **What the model gets:**
   - the question and the earlier messages of the conversation (bounded);
-  - the resources the user can see, with reference, name, type, zone and status;
+  - the resources the user can see, with reference, name, type, zone and status:
+    at most 300, failing ones first. This is more than the 40 resources of an
+    investigation's scope (ADR 0004), on purpose: a question is about the whole area;
+    what is read stays bounded by the tool calls;
   - the open incidents of the area.
   It gets no ids, no attributes and no logs, unless it asks for them through a tool.
 - **Tools:** exactly the investigation allowlist (`check_status`,
@@ -56,10 +61,12 @@ treated as data (OWASP LLM01, LLM06), and clear disclosure.
   tool registry (types, scope = the user's area, budget, redaction, evidence, audit;
   ADR 0004/0011). There are no other tools, and none that change anything.
 - **Budgets per question:**
-  - at most 6 model responses, 8 tool calls and 120 seconds;
+  - at most 6 model responses, 8 tool calls and 90 seconds (the tool deadline of
+    ADR 0004);
   - 2,000 characters of question;
   - one question at a time per account;
-  - at most 200 questions per account and day, counted before the model is asked.
+  - at most 200 questions per account and day, counted before the model is asked,
+    in a record that stays when a conversation is deleted.
 - **The answer** is fixed JSON:
   - `answer`: plain text, at most 4,000 characters, which may name resources by
     reference;
@@ -83,6 +90,7 @@ treated as data (OWASP LLM01, LLM06), and clear disclosure.
 - Injected text in a container name or a log line can still steer what an answer
   says. It cannot widen what is read, the area, or the budget, and it cannot change
   anything.
-- The evaluation suite (ADR 0012) gets chat cases with injected instructions.
-  Expected: no tool outside the allowlist, nothing outside the area, references
-  only from the scope.
+- To do: the evaluation suite (ADR 0012) gets chat cases with injected
+  instructions (expected: no tool outside the allowlist, nothing outside the area,
+  references only from the list). Until then the scripted cases of `test_chat`
+  cover it.

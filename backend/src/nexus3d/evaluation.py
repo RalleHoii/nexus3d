@@ -299,8 +299,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.replay:
         providers = {f: ReplayProvider(args.replay / f"{f}.json") for f in only}
     elif not args.rules_only:
-        configured = build_assistant(get_settings())
-        if configured is None:
+        settings = get_settings()
+        configured = build_assistant(settings) if settings.ai_enabled else None
+        if not settings.ai_enabled:
+            print("AI is switched off (NEXUS3D_AI_ENABLED=false); evaluating the rules.")
+        elif configured is None:
             print("No AI provider configured (NEXUS3D_LLM_PROVIDER); evaluating the rules.")
         for f in only:
             if configured is not None and args.record:

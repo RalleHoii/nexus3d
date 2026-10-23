@@ -143,6 +143,19 @@ describe("setup assistant", () => {
     expect(screen.getByRole("radiogroup", { name: "Provider" })).toBeDefined();
   });
 
+  it("does not ask for a provider when the operator switched AI off (review)", async () => {
+    stub({ ...fresh, ai: { enabled: false, pinned: true } });
+    renderOnboarding();
+    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+    await screen.findByRole("heading", { name: "What should Nexus3d watch?" });
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(await screen.findByText(/switched off by the server's configuration/)).toBeDefined();
+    expect(screen.queryByRole("radiogroup", { name: "Provider" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Skip AI" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByRole("heading", { name: "Ready" })).toBeDefined();
+  });
+
   it("asks at the end to trust the proxy the request came through", async () => {
     const calls = stub(fresh);
     renderOnboarding();

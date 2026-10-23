@@ -63,6 +63,18 @@ class ChatMessageRow(Base):
     tool_calls: Mapped[int] = mapped_column(Integer, default=0)
 
 
+class ChatQuestionRow(Base):
+    """When an account asked: the day's limit counts these, and they stay when a
+    conversation is deleted (no question text)."""
+
+    __tablename__ = "chat_questions"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid7)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+
 Index("ix_chats_user_updated", ChatRow.user_id, ChatRow.updated_at)
+Index("ix_chat_questions_user_at", ChatQuestionRow.user_id, ChatQuestionRow.at)
 Index("ix_chat_messages_chat_at", ChatMessageRow.chat_id, ChatMessageRow.at)
 Index("ix_chat_messages_user_at", ChatMessageRow.user_id, ChatMessageRow.at)

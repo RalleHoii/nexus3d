@@ -19,7 +19,7 @@ from nexus3d.config import AgentSourceConfig, SourceConfig
 from nexus3d.db import SessionFactory
 from nexus3d.diagnosis.service import DiagnosisService
 from nexus3d.domain.clock import Clock
-from nexus3d.llm import LLMProvider
+from nexus3d.llm import Gated, LLMProvider
 from nexus3d.preferences import store
 from nexus3d.settings import Settings
 from nexus3d.sources import (
@@ -160,13 +160,13 @@ class Wiring:
             ai = self._settings.ai_enabled if self.pinned.ai else preferences.ai_enabled
             self._live.ai_enabled = ai
             # Off: no provider at all, so nothing can reach one (ADR 0026).
+            provider = self._assistant_override or build_assistant(
+                self._settings, preferences.assistant, api_key
+            )
+            # Off: no provider for new work, and work already running stops before its
+            # next request to the old one.
             self._diagnosis.set_assistant(
-                (
-                    self._assistant_override
-                    or build_assistant(self._settings, preferences.assistant, api_key)
-                )
-                if ai
-                else None
+                Gated(provider, lambda: self._live.ai_enabled) if ai and provider else None
             )
             for source in dropped:
                 # A running investigation may still be reading through it.

@@ -2,6 +2,7 @@
 answers, delete a conversation. Every conversation belongs to one account."""
 
 import asyncio
+import threading
 import uuid
 from datetime import datetime, timedelta
 from typing import Annotated, Any
@@ -16,6 +17,7 @@ from nexus3d.api.assistant import require_assistant
 from nexus3d.api.context import AppContext, ContextDep
 from nexus3d.api.problems import PROBLEM_RESPONSES
 from nexus3d.api.security import CurrentUser, OperatorDep
+from nexus3d.audit.log import record
 from nexus3d.chat.answer import (
     CONTEXT_INCIDENTS,
     CONTEXT_RESOURCES,
@@ -25,10 +27,16 @@ from nexus3d.chat.answer import (
     Known,
     Said,
 )
-from nexus3d.chat.models import ChatMessageRow, ChatRow, MessageRole, MessageState
+from nexus3d.chat.models import (
+    ChatMessageRow,
+    ChatQuestionRow,
+    ChatRow,
+    MessageRole,
+    MessageState,
+)
 from nexus3d.chat.service import BusyError, ChatService, Question
 from nexus3d.diagnosis.views import EvidenceView
-from nexus3d.domain import IncidentState, Status
+from nexus3d.domain import AuditAction, AuditOutcome, IncidentState, Status
 from nexus3d.incidents.queries import list_incidents
 from nexus3d.inventory.models import ResourceRow
 from nexus3d.inventory.queries import current_state
@@ -48,7 +56,7 @@ _ORDER = {Status.DOWN: 0, Status.DEGRADED: 1, Status.UNKNOWN: 2, Status.HEALTHY:
 
 
 class QuestionRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     question: Annotated[str, Field(min_length=1, max_length=MAX_QUESTION)]
 
 
@@ -209,9 +217,10 @@ def _delete(session: Session, chats: list[uuid.UUID]) -> None:
 def _incidents(
     session: Session, visible: set[uuid.UUID] | None, ref_of: dict[uuid.UUID, str]
 ) -> list[dict[str, Any]]:
-    found = list_incidents(
-        session, state=IncidentState.OPEN, limit=CONTEXT_INCIDENTS, visible=visible
-    )
+    # Filtered to the area first, then cut: others' incidents must not crowd out own.
+    found = list_incidents(session, state=IncidentState.OPEN, limit=1000, visible=visible)[
+        :CONTEXT_INCIDENTS
+    ]
     return [
         {
             "title": i.title,
@@ -225,22 +234,36 @@ def _incidents(
     ]
 
 
+_RESERVING = threading.Lock()
+
+
 def _reserve(
     context: AppContext, user: CurrentUser, chat_id: uuid.UUID | None, question: str
 ) -> tuple[ChatView, Question]:
-    """Count, check and claim the question before the model is asked, in one
-    transaction with no await: concurrent requests cannot all pass the checks."""
+    """Count, check and claim the question before the model is asked. One request at
+    a time passes the checks: SQLite reads outside a write lock, so the checks alone
+    would let two concurrent requests through. (The clean-up that opens ``_claim``
+    also takes the write lock; the lock here does not depend on that order.)"""
+    with _RESERVING:
+        return _claim(context, user, chat_id, question)
+
+
+def _claim(
+    context: AppContext, user: CurrentUser, chat_id: uuid.UUID | None, question: str
+) -> tuple[ChatView, Question]:
     now = context.clock.now()
     owner = uuid.UUID(user.id)
     with context.session_factory() as session, session.begin():
+        day = now - timedelta(hours=24)
+        session.execute(
+            delete(ChatQuestionRow).where(
+                ChatQuestionRow.user_id == owner, ChatQuestionRow.at < day - timedelta(days=1)
+            )
+        )
         asked = session.scalar(
             select(func.count())
-            .select_from(ChatMessageRow)
-            .where(
-                ChatMessageRow.user_id == owner,
-                ChatMessageRow.role == MessageRole.USER,
-                ChatMessageRow.at >= now - timedelta(hours=24),
-            )
+            .select_from(ChatQuestionRow)
+            .where(ChatQuestionRow.user_id == owner, ChatQuestionRow.at >= day)
         )
         if (asked or 0) >= DAILY_LIMIT:
             raise HTTPException(429, f"At most {DAILY_LIMIT} questions a day")
@@ -267,6 +290,7 @@ def _reserve(
         earlier = _messages(session, chat.id)
         if len(earlier) + 2 > MAX_MESSAGES:
             raise HTTPException(409, "This conversation is full: start a new one")
+        session.add(ChatQuestionRow(user_id=owner, at=now))
 
         visible = area.visible_ids(session, user)
         states = current_state(session, now)
@@ -349,11 +373,19 @@ def _reserve(
     return view, q
 
 
-def _fail(context: AppContext, message_id: uuid.UUID) -> None:
+def _fail(context: AppContext, user: CurrentUser, message_id: uuid.UUID) -> None:
     with context.session_factory() as session, session.begin():
         row = session.get(ChatMessageRow, message_id)
         if row is not None:
             row.state, row.failure = MessageState.FAILED, "busy"
+            record(
+                session,
+                at=context.clock.now(),
+                actor=user.username,
+                action=AuditAction.CHAT,
+                outcome=AuditOutcome.FAILED,
+                detail=f"question in conversation {row.chat_id} failed (busy): 0 tool calls",
+            )
 
 
 async def _ask(
@@ -367,7 +399,7 @@ async def _ask(
     try:
         service.start(provider, q)
     except BusyError:
-        await asyncio.to_thread(_fail, context, q.message_id)
+        await asyncio.to_thread(_fail, context, user, q.message_id)
         raise HTTPException(429, "The assistant is busy: ask again in a moment") from None
     return view
 

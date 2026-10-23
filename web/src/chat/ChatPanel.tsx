@@ -25,6 +25,7 @@ const FAILURES: Record<string, string> = {
   busy: "the assistant was busy; ask again",
   empty_answer: "the model gave an empty answer",
   internal_error: "something went wrong on the server",
+  switched_off: "AI was switched off meanwhile",
 };
 
 const SENDS =
@@ -328,7 +329,7 @@ export function ChatPanel({
         ) : messages.length === 0 ? (
           <Intro info={assistant} onAsk={send} />
         ) : (
-          <ol aria-label="Messages" className="space-y-4">
+          <ol aria-label="Messages" aria-live="polite" className="space-y-4">
             {messages.map((m) => (
               <li key={m.id}>
                 {m.role === "user" ? (

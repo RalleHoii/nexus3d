@@ -38,7 +38,9 @@ def ref(seen: Seen, name: str) -> str:
 
 
 def earlier(seen: Seen) -> list[dict[str, Any]]:
-    match = re.search(r"Earlier in this conversation \(oldest first\):\n(\[.*?\])\n", seen.opening)
+    match = re.search(
+        r"Earlier in this conversation \(oldest first;.*?\):\n(\[.*?\])\n", seen.opening
+    )
     assert match
     items: list[dict[str, Any]] = json.loads(match.group(1))
     return items

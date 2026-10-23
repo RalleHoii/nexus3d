@@ -141,12 +141,13 @@ class AuditAction(StrEnum):
     """Alert channels and rules created, changed, tested or deleted (ADR 0023)."""
     ALERT_ACKNOWLEDGED = "alert_acknowledged"
     SILENCE_CHANGED = "silence_changed"
-    PROPOSAL = "proposal"
-    AGENT_CHANGED = "agent_changed"
-    CHAT = "chat"
-    """A server added, given a join token, enrolled, revoked or removed (ADR 0025)."""
-    """An inventory proposal asked for, applied or undone (ADR 0024)."""
     """A zone or resource muted, or the silence ended early."""
+    PROPOSAL = "proposal"
+    """An inventory proposal asked for, applied or undone (ADR 0024)."""
+    AGENT_CHANGED = "agent_changed"
+    """A server added, given a join token, enrolled, revoked or removed (ADR 0025)."""
+    CHAT = "chat"
+    """A question to the assistant answered or failed, with its cost (ADR 0026)."""
 
 
 class AuditOutcome(StrEnum):

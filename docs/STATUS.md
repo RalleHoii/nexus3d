@@ -432,12 +432,29 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
 - **The assistant**: a panel on the right (header button, `A`, palette; open state per
   browser; a full-screen sheet on phones). Questions run in the background with the
   investigation tools through the tool registry, scoped to the user's area, at most 6
-  responses, 8 tool calls, 120 s; one question at a time, 200 a day; 20 conversations
+  responses, 8 tool calls, 90 s; one question at a time, 200 a day; 20 conversations
   per account with stable references; answers are fixed JSON shown as text, with
   links only for listed references and evidence of the answer. Viewers cannot ask.
   Tables `chats`, `chat_messages` (migration 0016); package `nexus3d.chat` with its own
   import contract. Tests: `test_chat.py` (13), `Chat.test.tsx`, `Ai.test.tsx`,
   console and setup-assistant tests, `e2e/chat.spec.ts` with a scripted model.
+- Independent review (subagent, every finding demonstrated): 12 findings, all fixed
+  with tests that fail without the fix (`test_chat_review.py`, `Chat.test.tsx`,
+  `Wizard.test.tsx`). High: the 200-a-day limit counted questions that deleting or
+  forgetting a conversation removed, so it never held (now a record of its own,
+  migration 0017); two requests at the same moment both passed "one question at a
+  time" (SQLite reads outside the write lock; now one claim at a time); switching AI
+  off did not stop an answer or the AI stage of an investigation already under way
+  (now every request to the provider passes a gate). Medium: with AI fixed off by
+  the operator the setup assistant still asked for a provider; the chat's 300
+  listed resources and its time limit (the tool deadline is 90 s, not 120) were not
+  stated against ADR 0004 (now in ADR 0026). Low: other zones' incidents could crowd
+  the area's own out of the context; deleting an account left its chat evidence;
+  before the server had said whether AI is on, AI elements showed; the answer was
+  not announced to screen readers; a blank question was accepted; the evaluation
+  command ignored the switch. Also: a failed "busy" answer is audited, earlier
+  answers are marked as data for the model, other browsers notice the switch within
+  a minute. Open: evaluation cases for the chat (ADR 0026, to do).
 - Found while testing: after any save in a settings dialog, Escape no longer closed it
   (the Save button is disabled while saving, which drops the focus to the page); the
   topmost dialog now handles Escape and Tab then too (`Dialog.test.tsx`, fails without

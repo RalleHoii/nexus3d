@@ -7,7 +7,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from nexus3d.api.context import AppContext, ContextDep, SessionDep
@@ -23,8 +23,10 @@ from nexus3d.auth.models import (
     SessionRow,
     UserRow,
 )
+from nexus3d.chat.models import ChatMessageRow
 from nexus3d.config import DisplayText
 from nexus3d.domain import AuditAction, AuditOutcome, Role
+from nexus3d.tools.models import EvidenceRow, ToolCallRow
 
 router = APIRouter(tags=["users"], responses={**PROBLEM_RESPONSES, 409: PROBLEM_RESPONSES[404]})
 
@@ -277,6 +279,10 @@ def _delete_user(
     _audit(
         session, context.clock.now(), user, AuditAction.ACCOUNT_CHANGED, f"{row.username}: deleted"
     )
+    # Tool calls and evidence of the account's chat answers have no foreign key.
+    answers = select(ChatMessageRow.id).where(ChatMessageRow.user_id == row.id)
+    session.execute(delete(EvidenceRow).where(EvidenceRow.run_id.in_(answers)))
+    session.execute(delete(ToolCallRow).where(ToolCallRow.run_id.in_(answers)))
     session.delete(row)
     session.commit()
 

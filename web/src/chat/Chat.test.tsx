@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AssistantInfo, Chat, ChatMessage, Evidence } from "../api/client";
 import type { Role } from "../api/client";
 import { signedIn } from "../test/session";
+import { useAiHidden } from "../api/queries";
 import { ChatPanel } from "./ChatPanel";
 import { segments } from "./segments";
 
@@ -189,5 +190,41 @@ describe("the assistant panel (ADR 0026)", () => {
     expect(await screen.findByText(/asked by operators and administrators/)).toBeDefined();
     expect(screen.queryByLabelText("Question")).toBeNull();
     expect(calls.some((c) => c.url.startsWith("/api/v1/chats"))).toBe(false);
+  });
+
+  it("announces the answer to screen readers when it arrives (review)", async () => {
+    show();
+    const input = await screen.findByLabelText("Question");
+    fireEvent.change(input, { target: { value: "Why is the shop slow?" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    const messages = await screen.findByRole("list", { name: "Messages" }, { timeout: 3000 });
+    await waitFor(() => {
+      expect(within(messages).getByRole("button", { name: "traefik" })).toBeDefined();
+    }, { timeout: 3000 });
+    expect(messages.getAttribute("aria-live")).toBe("polite");
+  });
+});
+
+function Probe() {
+  return <p>{useAiHidden() ? "hidden" : "AI shown"}</p>;
+}
+
+describe("whether AI is shown (review)", () => {
+  it("shows nothing of AI until the server has said whether it is on", async () => {
+    let answer: (r: Response) => void = () => undefined;
+    vi.mocked(fetch).mockImplementation(
+      () =>
+        new Promise<Response>((r) => {
+          answer = r;
+        }),
+    );
+    render(
+      <QueryClientProvider client={signedIn("operator")}>
+        <Probe />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByText("hidden")).toBeDefined();
+    answer(Response.json(assistant));
+    expect(await screen.findByText("AI shown")).toBeDefined();
   });
 });
