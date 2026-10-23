@@ -2,8 +2,9 @@
 
 A copy is made with SQLite's online backup API, so it is consistent while the console
 runs and writes, then checked (``PRAGMA integrity_check``) before it gets its final
-name. Copies go to ``backups/`` next to the database (directory 0700, files 0600, also
-while they are written), the newest ``keep`` stay.
+name. Copies go to ``backups/`` next to the database or a folder set in the console
+(created 0700; files 0600, also while they are written), the newest ``keep`` stay. One
+copy of a database at a time, also between the console and ``nexus3d backup``.
 
 The secret key (ADR 0022) is deliberately not part of a copy: whoever has a copy and the
 key reads every sealed secret. Keep the key apart, or the secrets in a restored copy
@@ -12,11 +13,14 @@ are unreadable (the console then asks for them again).
 
 import asyncio
 import contextlib
+import fcntl
 import logging
 import os
 import re
 import sqlite3
+import tempfile
 import threading
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -92,8 +96,14 @@ def _check_copy(path: Path) -> None:
 
 def backup(database: Path, directory: Path, now: datetime) -> Path:
     """One consistent, checked copy of ``database`` in ``directory``."""
-    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    os.chmod(directory, 0o700)
+    # Nexus3d's own folders are private: the default one next to the database, and one
+    # it creates. A folder chosen in the console that exists already (a share, a mount)
+    # keeps its permissions; the copies in it are 0600 anyway.
+    if not directory.exists():
+        directory.mkdir(mode=0o700, parents=True)
+        os.chmod(directory, 0o700)
+    elif directory == database.parent / "backups":
+        os.chmod(directory, 0o700)
     target = directory / f"{PREFIX}{now.astimezone(UTC).strftime(STAMP)}.db"
     part = target.with_suffix(".part")
     part.unlink(missing_ok=True)
@@ -153,6 +163,28 @@ def prune(directory: Path, keep: int, now: datetime) -> list[Path]:
     return old
 
 
+@contextlib.contextmanager
+def _one_copy_at_a_time(database: Path) -> Iterator[None]:
+    """Held while a copy of ``database`` is made and pruned, across processes: one copy
+    must not prune the other's part. The lock file stays next to the database."""
+    lock = database.with_name(f"{database.name}.copy-lock")
+    handle = os.open(lock, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(handle)  # releases the lock
+
+
+def copy_and_prune(database: Path, directory: Path, keep: int, clock: Clock) -> Path:
+    """One copy now, then all but the newest ``keep`` deleted; used by the console and
+    ``nexus3d backup`` alike."""
+    with _one_copy_at_a_time(database):
+        path = backup(database, directory, clock.now())
+        prune(directory, keep, clock.now())
+    return path
+
+
 def _not_in_use(database: Path) -> None:
     """The console keeps its database in WAL mode while it runs; leaving that mode
     needs the only connection, so this fails while anything else has it open."""
@@ -205,29 +237,34 @@ def restore(copy: Path, database: Path, now: datetime) -> Path:
 
 
 def usable_directory(directory: Path) -> Path:
-    """The folder, created (0700) if missing and checked by writing into it; or
-    BackupError saying why not."""
-    try:
-        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        probe = directory / ".nexus3d-write-test"
-        _new_private(probe)
-        probe.unlink()
-    except FileExistsError:
-        (directory / ".nexus3d-write-test").unlink(missing_ok=True)
-    except OSError as exc:
-        raise BackupError(f"{directory} cannot be written ({exc.strerror or 'error'})") from None
-    if not directory.is_dir():
+    """The folder, created (0700) if missing and checked by writing into it and listing
+    it; or BackupError saying why not."""
+    if directory.exists() and not directory.is_dir():
         raise BackupError(f"{directory} is not a folder")
+    try:
+        if not directory.exists():
+            directory.mkdir(mode=0o700, parents=True)
+        handle, probe = tempfile.mkstemp(prefix=".nexus3d-write-test-", dir=directory)
+        os.close(handle)
+        os.unlink(probe)
+        copies(directory)  # the copies must also be found again, to be pruned
+    except OSError as exc:
+        reason = exc.strerror or type(exc).__name__
+        raise BackupError(f"{directory} cannot be written ({reason})") from None
     return directory
 
 
-def _reason(exc: BaseException) -> str:
+def failure_reason(exc: BaseException) -> str:
     """A failure in a few words, without paths or contents."""
     if isinstance(exc, BackupError):
         return str(exc)
     if isinstance(exc, PermissionError):
         return "permission denied"
     if isinstance(exc, OSError) and exc.errno == 28:
+        return "no space left"
+    if isinstance(exc, sqlite3.Error) and getattr(exc, "sqlite_errorcode", None) == (
+        sqlite3.SQLITE_FULL
+    ):
         return "no space left"
     if isinstance(exc, sqlite3.Error):
         return "the database could not be read"
@@ -276,11 +313,11 @@ class BackupService:
             return self._copy()
 
     def _copy(self) -> Path:
+        directory, keep = self.directory, self.keep  # one folder, also if changed meanwhile
         try:
-            path = backup(self.database, self.directory, self._clock.now())
-            prune(self.directory, self.keep, self._clock.now())
+            path = copy_and_prune(self.database, directory, keep, self._clock)
         except Exception as exc:
-            self.last_error = _reason(exc)
+            self.last_error = failure_reason(exc)
             raise
         self.last_at, self.last_error = self._clock.now(), None
         log.info("database copied to %s", path)
@@ -292,11 +329,12 @@ class BackupService:
 
     async def run_forever(self) -> None:
         while True:
+            # Cleared first: a change made while the copy runs wakes the next look.
+            self._changed.clear()
             try:
                 await asyncio.to_thread(self.run_once)
             except Exception:
                 log.exception("database copy failed")
-            self._changed.clear()
             # Look again within the hour, or at once when the settings change.
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._changed.wait(), 3600)

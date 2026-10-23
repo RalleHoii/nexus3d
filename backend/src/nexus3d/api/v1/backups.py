@@ -18,7 +18,7 @@ from nexus3d.api.security import AdminDep, CurrentUser
 from nexus3d.api.v1.changes import Changed, apply_change, first_error
 from nexus3d.audit.log import record
 from nexus3d.backup import BackupError, BackupService, copies, usable_directory
-from nexus3d.config import BACKUP_INTERVALS
+from nexus3d.config import BACKUP_INTERVALS, every
 from nexus3d.domain import AuditAction, AuditOutcome
 from nexus3d.preferences.store import BackupPreference, Preferences
 
@@ -89,7 +89,10 @@ def _status(context: AppContext) -> BackupStatus:
             last_at=None,
             last_error=None,
         )
-    found = copies(service.directory)
+    try:
+        found = copies(service.directory)
+    except OSError:
+        found = []  # a folder that cannot be listed (yet); the copy says why
     return BackupStatus(
         available=True,
         database=str(service.database),
@@ -105,14 +108,19 @@ def _status(context: AppContext) -> BackupStatus:
     )
 
 
-def _audit(context: AppContext, user: CurrentUser, detail: str) -> None:
+def _audit(
+    context: AppContext,
+    user: CurrentUser,
+    detail: str,
+    outcome: AuditOutcome = AuditOutcome.SUCCESS,
+) -> None:
     with context.session_factory() as session:
         record(
             session,
             at=context.clock.now(),
             actor=user.username,
             action=AuditAction.SETTINGS_CHANGED,
-            outcome=AuditOutcome.SUCCESS,
+            outcome=outcome,
             detail=detail,
         )
         session.commit()
@@ -147,17 +155,14 @@ async def set_backups(
     session.rollback()
 
     def change(p: Preferences, _key: str | None) -> Changed:
-        every = (
-            "off" if preference.interval_hours <= 0 else f"every {preference.interval_hours:g} h"
-        )
         return Changed(
             p.model_copy(update={"backup": preference}),
-            f"database copies: {every}, keep {preference.keep}, "
+            f"database copies: {every(preference.interval_hours)}, keep {preference.keep}, "
             f"folder {preference.directory or 'next to the database'}",
         )
 
     await apply_change(context, user, change)
-    return _status(context)
+    return await asyncio.to_thread(_status, context)
 
 
 @router.post("", operation_id="copyDatabase", status_code=status.HTTP_201_CREATED)
@@ -166,7 +171,11 @@ async def copy_database(context: ContextDep, user: AdminDep) -> BackupStatus:
     service = _service(context)
     try:
         path = await asyncio.to_thread(service.copy_now)
-    except (BackupError, OSError) as exc:
-        raise HTTPException(409, f"The copy failed: {service.last_error or exc}") from None
-    _audit(context, user, f"database copied: {path.name}")
-    return _status(context)
+    except Exception:  # recorded by the service (last_error), said in a few words
+        reason = service.last_error or "unknown error"
+        await asyncio.to_thread(
+            _audit, context, user, f"database copy failed: {reason}", AuditOutcome.FAILED
+        )
+        raise HTTPException(409, f"The copy failed: {reason}") from None
+    await asyncio.to_thread(_audit, context, user, f"database copied: {path.name}")
+    return await asyncio.to_thread(_status, context)

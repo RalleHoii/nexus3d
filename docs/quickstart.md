@@ -289,7 +289,9 @@ allowlist, on a network only Nexus3d shares.
   many stay (default: once a day, the newest seven) and the folder (default:
   `backups/` next to the database in the volume). To keep them on another disk or a
   NAS, mount it into the container and choose that folder; it must be writable by
-  Nexus3d. **Copy now** makes one at once, as does `nexus3d backup`. Copies are not
+  Nexus3d, and on a real disk (a folder in `/tmp` is lost at a restart). An existing
+  folder keeps its permissions; the copies in it are readable by Nexus3d only. **Copy now** makes one at once, as does `nexus3d backup` (same folder and number
+  kept, and it never upgrades the database first: make one before an upgrade). Copies are not
   downloadable in the browser: each holds every account's password hash. An operator
   can fix all of it with `NEXUS3D_BACKUP_INTERVAL_HOURS`, `NEXUS3D_BACKUP_KEEP` and
   `NEXUS3D_BACKUP_DIR`; the console then only shows it. To put one back, stop the console first (restore

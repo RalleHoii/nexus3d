@@ -475,6 +475,19 @@ class ExportedBackup(_Strict):
     interval_hours: float = Field(default=24, ge=0, le=24 * 30)
     keep: int = Field(default=7, ge=1, le=365)
 
+    @field_validator("interval_hours")
+    @classmethod
+    def _hourly_at_most(cls, value: float) -> float:
+        # The copy loop looks once an hour: a shorter interval would not be kept.
+        if 0 < value < 1:
+            raise ValueError("copies are at most hourly: 0 (off) or at least 1 hour")
+        return value
+
+
+def every(hours: float) -> str:
+    """An interval between copies in words."""
+    return "off" if hours <= 0 else f"every {hours:g} h"
+
 
 class ExportedSettings(_Strict):
     """Console settings in an export; never secrets (the API key is entered again)."""

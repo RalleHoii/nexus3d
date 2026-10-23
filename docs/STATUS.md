@@ -439,6 +439,19 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
 - Found while testing: the copy loop and **Copy now** in the same second wrote the same
   file and one failed with a disk I/O error; now one copy at a time (test fails
   without the lock).
+- Independent review (subagent, every finding demonstrated): 8 findings, all fixed with
+  tests that fail without the fix (`test_backups_review.py`). High: `nexus3d backup`
+  ignored the console's folder and number and pruned the copies down to seven. Medium:
+  every copy chmodded the chosen folder to 0700 (breaks a NAS share, changes a
+  system folder; now only Nexus3d's own folders); a SQLite error during **Copy now**
+  gave a 500 and "disk full" read as "could not be read". Low: a folder naming a file
+  gave a 500; a stale probe skipped the write check; a change during a running copy
+  waited an hour, and a copy could prune the new folder; a folder that could not be
+  listed was accepted and broke the panel; intervals under an hour were accepted but
+  not kept; the import said "every 0 h" for off; a failed copy was not audited; the
+  console and the command line could prune each other's part (now a file lock).
+  Found while fixing: the command line would have migrated the database before
+  copying it (it now only reads).
 
 ### Nexus3d watches itself (phase 2 plan §9.3)
 

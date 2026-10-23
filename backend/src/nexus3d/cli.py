@@ -13,16 +13,26 @@ next settings change in the console. In a container, use stdin and stdout:
 """
 
 import argparse
+import sqlite3
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import SQLAlchemyError
 
 from nexus3d.audit.log import record
 from nexus3d.auth import service
 from nexus3d.auth.mfa import reset_second_factors
-from nexus3d.backup import BackupError, backup, backup_service, database_file, prune, restore
+from nexus3d.backup import (
+    BackupError,
+    backup_pinned,
+    copy_and_prune,
+    database_file,
+    effective_backup,
+    failure_reason,
+    restore,
+)
 from nexus3d.db import (
     SessionFactory,
     create_db_engine,
@@ -195,13 +205,28 @@ def reset_2fa(settings: Settings, username: str) -> int:
 
 def backup_now(settings: Settings) -> int:
     """One copy now, whatever the schedule; old copies pruned."""
-    service = backup_service(settings, SystemClock())
     database = database_file(settings.database_url)
     if database is None or not database.exists():
         return _fail("no SQLite database file to copy")
-    directory = service.directory if service else settings.backup_dir or database.parent / "backups"
-    path = backup(database, directory, SystemClock().now())
-    prune(directory, settings.backup_keep, SystemClock().now())
+    # Where and how many as the console has them (or the operator fixed them).
+    # Read only, never migrated: a copy is what one makes before an upgrade.
+    engine = create_db_engine(settings.database_url)
+    try:
+        with create_session_factory(engine)() as session:
+            preference = store.load(session).backup
+    except SQLAlchemyError:
+        print("warning: the console's settings cannot be read; default copies", file=sys.stderr)
+        preference = Preferences().backup
+    finally:
+        engine.dispose()  # no connection stays open: a restore may follow at once
+    plan = effective_backup(settings, preference, preference.directory, backup_pinned(settings))
+    if plan is None:
+        return _fail("no SQLite database file to copy")
+    directory, _, keep = plan
+    try:
+        path = copy_and_prune(database, directory, keep, SystemClock())
+    except (BackupError, OSError, sqlite3.Error) as exc:
+        return _fail(f"the copy failed: {failure_reason(exc)}")
     print(f"copied to {path}")
     return 0
 

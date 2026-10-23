@@ -19,6 +19,7 @@ from nexus3d.config import (
     ExportedBackup,
     ExportedSettings,
     NexusConfig,
+    every,
     parse_document,
 )
 from nexus3d.preferences.store import AssistantPreference, Preferences
@@ -242,8 +243,8 @@ def plan_import(
                     update={"interval_hours": wanted.interval_hours, "keep": wanted.keep}
                 )
                 plan.settings.append(
-                    f"database copies: every {current.backup.interval_hours:g} h, keep "
-                    f"{current.backup.keep} → every {wanted.interval_hours:g} h, keep {wanted.keep}"
+                    f"database copies: {every(current.backup.interval_hours)}, keep "
+                    f"{current.backup.keep} → {every(wanted.interval_hours)}, keep {wanted.keep}"
                 )
 
     try:
