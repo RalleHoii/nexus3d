@@ -84,6 +84,7 @@ const (
 	ErrTooLarge    = "too_large"
 	ErrTimeout     = "timeout"
 	ErrBusy        = "busy"
+	ErrUnavailable = "unavailable" // a local operation could not read the host
 )
 
 // Changed says a container changed state; the hub reads the list again.

@@ -73,8 +73,21 @@
       },
       "AgentSourceConfig": {
         "additionalProperties": false,
-        "description": "A server read through a Nexus3d agent (ADR 0025). Only the name and zone: the\nagent's key and join token live in the database and are never exported.",
+        "description": "A server read through a Nexus3d agent (ADR 0025). The name, zone and discovery\nsettings (ADR 0027): the agent's key and join token live in the database and are\nnever exported.",
         "properties": {
+          "discovery": {
+            "default": true,
+            "title": "Discovery",
+            "type": "boolean"
+          },
+          "excluded": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 4096,
+            "title": "Excluded",
+            "type": "array"
+          },
           "kind": {
             "const": "agent",
             "title": "Kind",
@@ -1784,6 +1797,81 @@
         "title": "DisableTotp",
         "type": "object"
       },
+      "DiscoveryInput": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "excluded": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 4096,
+            "title": "Excluded",
+            "type": "array"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "DiscoveryInput",
+        "type": "object"
+      },
+      "DiscoveryView": {
+        "description": "Devices around the server (ADR 0027).",
+        "properties": {
+          "devices": {
+            "title": "Devices",
+            "type": "integer"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "excluded": {
+            "items": {
+              "$ref": "#/components/schemas/ExcludedDevice"
+            },
+            "title": "Excluded",
+            "type": "array"
+          },
+          "reported_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reported At"
+          },
+          "state": {
+            "enum": [
+              "off",
+              "disconnected",
+              "unsupported",
+              "waiting",
+              "container_only",
+              "active"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "state",
+          "devices",
+          "reported_at",
+          "excluded"
+        ],
+        "title": "DiscoveryView",
+        "type": "object"
+      },
       "DockerSourceConfig": {
         "additionalProperties": false,
         "properties": {
@@ -2135,6 +2223,46 @@
           "redactions"
         ],
         "title": "EvidenceView",
+        "type": "object"
+      },
+      "ExcludeInput": {
+        "additionalProperties": false,
+        "properties": {
+          "resource_id": {
+            "format": "uuid",
+            "title": "Resource Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "resource_id"
+        ],
+        "title": "ExcludeInput",
+        "type": "object"
+      },
+      "ExcludedDevice": {
+        "properties": {
+          "mac": {
+            "title": "Mac",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "mac",
+          "name"
+        ],
+        "title": "ExcludedDevice",
         "type": "object"
       },
       "FaultView": {
@@ -4990,6 +5118,9 @@
             "title": "Containers",
             "type": "integer"
           },
+          "discovery": {
+            "$ref": "#/components/schemas/DiscoveryView"
+          },
           "enrolled_at": {
             "anyOf": [
               {
@@ -5076,7 +5207,8 @@
           "enrolled_at",
           "last_seen_at",
           "token_expires_at",
-          "containers"
+          "containers",
+          "discovery"
         ],
         "title": "ServerView",
         "type": "object"
@@ -7202,6 +7334,64 @@
         ]
       }
     },
+    "/api/v1/agents/exclude": {
+      "post": {
+        "description": "Hide a discovered device for good, under every server that sees it.",
+        "operationId": "excludeDevice",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExcludeInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Exclude Device",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
     "/api/v1/agents/{name}": {
       "delete": {
         "description": "Remove the server, its credentials and what was read from it.",
@@ -7257,6 +7447,83 @@
           }
         },
         "summary": "Remove Server",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/api/v1/agents/{name}/discovery": {
+      "put": {
+        "description": "Turn discovery on or off for the server and set its excluded devices.",
+        "operationId": "setDiscovery",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscoveryInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Set Discovery",
         "tags": [
           "agents"
         ]

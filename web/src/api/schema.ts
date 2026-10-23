@@ -273,6 +273,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agents/exclude": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Exclude Device
+         * @description Hide a discovered device for good, under every server that sees it.
+         */
+        post: operations["excludeDevice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agents/{name}": {
         parameters: {
             query?: never;
@@ -288,6 +308,26 @@ export interface paths {
          * @description Remove the server, its credentials and what was read from it.
          */
         delete: operations["removeServer"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{name}/discovery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Discovery
+         * @description Turn discovery on or off for the server and set its excluded devices.
+         */
+        put: operations["setDiscovery"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1932,10 +1972,18 @@ export interface components {
         };
         /**
          * AgentSourceConfig
-         * @description A server read through a Nexus3d agent (ADR 0025). Only the name and zone: the
-         *     agent's key and join token live in the database and are never exported.
+         * @description A server read through a Nexus3d agent (ADR 0025). The name, zone and discovery
+         *     settings (ADR 0027): the agent's key and join token live in the database and are
+         *     never exported.
          */
         AgentSourceConfig: {
+            /**
+             * Discovery
+             * @default true
+             */
+            discovery: boolean;
+            /** Excluded */
+            excluded?: string[];
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -2478,6 +2526,32 @@ export interface components {
             /** Password */
             password: string;
         };
+        /** DiscoveryInput */
+        DiscoveryInput: {
+            /** Enabled */
+            enabled: boolean;
+            /** Excluded */
+            excluded?: string[];
+        };
+        /**
+         * DiscoveryView
+         * @description Devices around the server (ADR 0027).
+         */
+        DiscoveryView: {
+            /** Devices */
+            devices: number;
+            /** Enabled */
+            enabled: boolean;
+            /** Excluded */
+            excluded: components["schemas"]["ExcludedDevice"][];
+            /** Reported At */
+            reported_at: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "off" | "disconnected" | "unsupported" | "waiting" | "container_only" | "active";
+        };
         /** DockerSourceConfig */
         DockerSourceConfig: {
             /**
@@ -2595,6 +2669,21 @@ export interface components {
             tool: string;
             /** Truncated */
             truncated: boolean;
+        };
+        /** ExcludeInput */
+        ExcludeInput: {
+            /**
+             * Resource Id
+             * Format: uuid
+             */
+            resource_id: string;
+        };
+        /** ExcludedDevice */
+        ExcludedDevice: {
+            /** Mac */
+            mac: string;
+            /** Name */
+            name: string | null;
         };
         /** FaultView */
         FaultView: {
@@ -3640,6 +3729,7 @@ export interface components {
         ServerView: {
             /** Containers */
             containers: number;
+            discovery: components["schemas"]["DiscoveryView"];
             /** Enrolled At */
             enrolled_at: string | null;
             /** Fixed */
@@ -4878,6 +4968,58 @@ export interface operations {
             };
         };
     };
+    excludeDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExcludeInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
     removeServer: {
         parameters: {
             query?: never;
@@ -4895,6 +5037,62 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    setDiscovery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiscoveryInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerView"];
+                };
             };
             /** @description Not Found */
             404: {

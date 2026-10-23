@@ -1,7 +1,8 @@
 import asyncio
 from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass, field
-from typing import Annotated
+from datetime import datetime
+from typing import Annotated, Protocol
 
 from fastapi import Depends, Request
 from pydantic import SecretStr
@@ -20,6 +21,23 @@ from nexus3d.domain.clock import Clock
 from nexus3d.incidents.broadcast import Broadcaster
 from nexus3d.simulation import SimulationController
 from nexus3d.vault import Vault
+
+
+class DiscoverySummary(Protocol):
+    @property
+    def reported_at(self) -> datetime: ...
+    @property
+    def sees_lan(self) -> bool: ...
+    @property
+    def devices(self) -> int: ...
+
+
+class DiscoveryState(Protocol):
+    """The agents' findings as the console shows them (``connectors.discovery``)."""
+
+    def summary(self, source: str, now: datetime) -> DiscoverySummary | None: ...
+
+    def seen_by(self, mac: str, now: datetime) -> list[str]: ...
 
 
 @dataclass(slots=True)
@@ -75,6 +93,8 @@ class AppContext:
     alerts: AlertService | None = None
     agents: AgentHub | None = None
     """Live links of servers with a Nexus3d agent (ADR 0025)."""
+    discovery: DiscoveryState | None = None
+    """What the agents found around their hosts (ADR 0027)."""
     stalled: Callable[[], float | None] = lambda: None
     """Seconds the sync loop has stalled, or None."""
     backups: BackupService | None = None

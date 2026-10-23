@@ -120,6 +120,8 @@ REQUIRED: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/agents/{name}/token"): "admin",
     ("POST", "/api/v1/agents/{name}/revoke"): "admin",
     ("DELETE", "/api/v1/agents/{name}"): "admin",
+    ("PUT", "/api/v1/agents/{name}/discovery"): "admin",
+    ("POST", "/api/v1/agents/exclude"): "admin",
     ("GET", "/api/v1/backups"): "admin",
     ("PUT", "/api/v1/backups/settings"): "admin",
     ("POST", "/api/v1/backups"): "admin",

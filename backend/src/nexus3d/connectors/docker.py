@@ -201,6 +201,8 @@ class DockerConnector(Connector):
         self._client = None if ops else (http_client or httpx2.AsyncClient(timeout=TIMEOUT_SECONDS))
         self._ids: dict[str, str] = {}
         """Resource external id -> current container id, from the last list."""
+        self._subnets: list[str] = []
+        """The subnets of the host's Docker networks, from the last sync."""
 
     async def _get(self, path: str, params: Mapping[str, str] | None = None) -> httpx2.Response:
         """How this connector talks to a socket proxy: GET only (logs use the streaming
@@ -260,6 +262,7 @@ class DockerConnector(Connector):
         ]
         relations: list[RelationRecord] = []
         known_networks: set[str] = set()
+        self._subnets = _subnets(networks)
         for n in networks if isinstance(networks, list) else []:
             name = n.get("Name") if isinstance(n, dict) else None
             if isinstance(name, str) and name not in BUILTIN_NETWORKS:
@@ -366,6 +369,19 @@ class DockerConnector(Connector):
             await self._ops.close()
         if self._client is not None:
             await self._client.aclose()
+
+
+def _subnets(networks: Any) -> list[str]:
+    """Every subnet of the Docker networks, the built-in bridge too."""
+    out: list[str] = []
+    for n in networks if isinstance(networks, list) else []:
+        ipam = n.get("IPAM") if isinstance(n, dict) else None
+        configs = ipam.get("Config") if isinstance(ipam, dict) else None
+        for c in configs if isinstance(configs, list) else []:
+            subnet = c.get("Subnet") if isinstance(c, dict) else None
+            if isinstance(subnet, str) and len(subnet) <= 50:
+                out.append(subnet)
+    return out
 
 
 def _attributes(c: Mapping[str, Any]) -> dict[str, AttributeValue]:

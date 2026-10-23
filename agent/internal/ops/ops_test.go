@@ -109,3 +109,23 @@ func TestTheEventSubscriptionIsContainerStateOnly(t *testing.T) {
 		t.Errorf("filters: %v", filters)
 	}
 }
+
+func TestNeighboursIsLocalAndTakesNoParameters(t *testing.T) {
+	for _, params := range []string{``, `null`, `{}`} {
+		if local, err := Local("neighbours", json.RawMessage(params)); !local || err != nil {
+			t.Errorf("%q: %v %v", params, local, err)
+		}
+	}
+	for _, params := range []string{`{"subnet":"0.0.0.0/0"}`, `[]`, `{} {}`} {
+		if local, err := Local("neighbours", json.RawMessage(params)); !local || !errors.Is(err, ErrRefused) {
+			t.Errorf("%q: %v %v", params, local, err)
+		}
+	}
+	if local, _ := Local("host_info", nil); local {
+		t.Error("host_info is not local")
+	}
+	// Never a Docker path.
+	if _, err := Resolve("neighbours", nil); !errors.Is(err, ErrRefused) {
+		t.Errorf("resolved: %v", err)
+	}
+}

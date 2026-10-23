@@ -37,8 +37,18 @@ VERSION = 1
 MAX_MESSAGE = 4 << 20
 """Bytes of one message, either way."""
 OPERATIONS = frozenset(
-    {"ping", "host_info", "list_containers", "list_networks", "container_logs", "container_stats"}
+    {
+        "ping",
+        "host_info",
+        "list_containers",
+        "list_networks",
+        "container_logs",
+        "container_stats",
+        "neighbours",
+    }
 )
+"""What the hub may ask; ``neighbours`` only of an agent that offers it (ADR 0027)."""
+MAX_OFFERED = 32
 IN_FLIGHT = 4
 TIMEOUT_SECONDS = 10.0
 HANDSHAKE_SECONDS = 10.0
@@ -107,6 +117,8 @@ class Link:
     channel: Channel
     connected_at: datetime
     last_seen_at: datetime
+    offers: frozenset[str] = frozenset()
+    """The operations the agent said it answers (older agents know fewer)."""
     pending: dict[int, asyncio.Future[dict[str, Any]]] = field(default_factory=dict)
     slots: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(IN_FLIGHT))
     next_id: int = 0
@@ -147,6 +159,11 @@ class AgentHub:
         if link is None:
             return None
         return LinkState(link.connected_at, link.last_seen_at, link.version)
+
+    def offers(self, source: str, op: str) -> bool:
+        """Whether the server's agent is connected and answers ``op``."""
+        link = self._links.get(source)
+        return link is not None and op in link.offers
 
     async def disconnect(self, source: str) -> None:
         link = self._links.pop(source, None)
@@ -285,7 +302,13 @@ class AgentHub:
             with contextlib.suppress(Exception):
                 await old.channel.close(REPLACED)
         now = self._clock.now()
-        link = Link(source, server, version, channel, now, now)
+        offered = message.get("ops") if message else None
+        offers = frozenset(
+            op
+            for op in (offered[:MAX_OFFERED] if isinstance(offered, list) else [])
+            if isinstance(op, str) and op in OPERATIONS
+        )
+        link = Link(source, server, version, channel, now, now, offers)
         self._links[source] = link
         log.info("agent %s connected", source)
         try:

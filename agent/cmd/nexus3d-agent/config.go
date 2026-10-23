@@ -22,6 +22,9 @@ type Settings struct {
 	Pin      string
 	Socket   string
 	Data     string
+	// Discovery reads the host's neighbour table (ADR 0027); NEXUS3D_DISCOVERY=off
+	// turns it off.
+	Discovery bool
 }
 
 type resolver func(ctx context.Context, host string) ([]netip.Addr, error)

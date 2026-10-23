@@ -16,6 +16,7 @@ from nexus3d.api.context import LiveState, Pinned
 from nexus3d.assistant import assistant_pinned, build_assistant
 from nexus3d.backup import BackupService, backup_pinned, effective_backup
 from nexus3d.config import AgentSourceConfig, SourceConfig
+from nexus3d.connectors.discovery import Neighbourhood
 from nexus3d.db import SessionFactory
 from nexus3d.diagnosis.service import DiagnosisService
 from nexus3d.domain.clock import Clock
@@ -71,6 +72,8 @@ class Wiring:
     ) -> None:
         """``assistant`` replaces the configured provider (tests, evaluation)."""
         self._agents = agents
+        self.neighbourhood = Neighbourhood()
+        """What the agents found around their hosts (ADR 0027), kept across rebuilds."""
         self._backups = backups
         self._settings = settings
         self._clock = clock
@@ -123,7 +126,8 @@ class Wiring:
                     source = demo_source(self._settings, self._clock)
                 else:
                     source = ConfiguredSource(
-                        name, build_connector(spec, self._clock, ttl, self._agents)
+                        name,
+                        build_connector(spec, self._clock, ttl, self._agents, self.neighbourhood),
                     )
                 sources.append(source)
                 built[name] = (fingerprint, source)
@@ -136,6 +140,7 @@ class Wiring:
                 agents = frozenset(n for n, _, c in wanted if isinstance(c, AgentSourceConfig))
                 gone = self._agents.configured - agents
                 self._agents.configured = agents
+                self.neighbourhood.keep(agents)
                 for name in gone:
                     await self._agents.disconnect(name)
             self._runtime.declared = declared_relations(

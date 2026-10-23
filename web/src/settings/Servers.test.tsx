@@ -17,6 +17,7 @@ const waiting: Server = {
   last_seen_at: null,
   token_expires_at: "2026-01-15T13:00:00Z",
   containers: 0,
+  discovery: { enabled: true, state: "disconnected", devices: 0, reported_at: null, excluded: [] },
 };
 
 type Call = { url: string; method: string; body: unknown };

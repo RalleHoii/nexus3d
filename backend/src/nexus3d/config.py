@@ -225,13 +225,38 @@ class DockerSourceConfig(_Strict):
         return url
 
 
+MAC = re.compile(r"^[0-9a-f]{2}(?::[0-9a-f]{2}){5}$")
+MAX_EXCLUDED = 4096
+
+
+def mac_address(value: str) -> str:
+    """A hardware address in the agent's form: lower case, colons."""
+    mac = value.strip().lower().replace("-", ":")
+    if not MAC.match(mac):
+        raise ValueError("must be a hardware address like 02:00:00:00:00:01")
+    return mac
+
+
+MacAddress = Annotated[str, AfterValidator(mac_address)]
+
+
 class AgentSourceConfig(_Strict):
-    """A server read through a Nexus3d agent (ADR 0025). Only the name and zone: the
-    agent's key and join token live in the database and are never exported."""
+    """A server read through a Nexus3d agent (ADR 0025). The name, zone and discovery
+    settings (ADR 0027): the agent's key and join token live in the database and are
+    never exported."""
 
     kind: Literal["agent"]
     name: str = Field(pattern=NAME)
     zone: DisplayText | None = Field(default=None, max_length=100)
+    discovery: bool = True
+    """Show the devices the host's kernel knows as neighbours (ADR 0027)."""
+    excluded: list[MacAddress] = Field(default_factory=list, max_length=MAX_EXCLUDED)
+    """Hardware addresses never shown as discovered devices."""
+
+    @field_validator("excluded")
+    @classmethod
+    def _unique(cls, excluded: list[str]) -> list[str]:
+        return sorted(set(excluded))
 
 
 def _host(host: str) -> str:

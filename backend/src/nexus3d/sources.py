@@ -19,7 +19,9 @@ from nexus3d.config import (
     SourceConfig,
     load_config,
 )
+from nexus3d.connectors.agent import AgentConnector
 from nexus3d.connectors.base import CapabilityNotSupportedError, Connector
+from nexus3d.connectors.discovery import Neighbourhood
 from nexus3d.connectors.docker import DockerConnector
 from nexus3d.connectors.manual import ManualCheck, ManualConnector, ManualEntry
 from nexus3d.connectors.mock import MockConnector, load_scenario
@@ -91,7 +93,11 @@ def build_sources(
 
 
 def build_connector(
-    source: SourceConfig, clock: Clock, ttl: int, agents: AgentHub | None = None
+    source: SourceConfig,
+    clock: Clock,
+    ttl: int,
+    agents: AgentHub | None = None,
+    neighbourhood: Neighbourhood | None = None,
 ) -> Connector:
     if isinstance(source, ProbeSourceConfig):
         endpoints = [
@@ -129,8 +135,17 @@ def build_connector(
     if isinstance(source, AgentSourceConfig):
         if agents is None:
             raise ValueError("agent sources need the agent hub")
-        return DockerConnector(
-            None, clock, zone=source.zone, ttl_seconds=ttl, ops=agents.transport(source.name)
+        hub, name = agents, source.name
+        return AgentConnector(
+            name,
+            clock,
+            hub.transport(name),
+            neighbourhood=neighbourhood or Neighbourhood(),
+            offers=lambda op: hub.offers(name, op),
+            discovery=source.discovery,
+            excluded=source.excluded,
+            zone=source.zone,
+            ttl_seconds=ttl,
         )
     return DockerConnector(source.url, clock, zone=source.zone, ttl_seconds=ttl)
 

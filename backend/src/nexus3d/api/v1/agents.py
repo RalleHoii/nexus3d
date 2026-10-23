@@ -6,6 +6,7 @@ credentials in the database (never exported)."""
 
 import contextlib
 import secrets
+import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
@@ -22,11 +23,15 @@ from nexus3d.api.problems import PROBLEM_RESPONSES
 from nexus3d.api.security import AdminDep, CurrentUser
 from nexus3d.api.v1.changes import Changed, apply_change
 from nexus3d.audit.log import record
-from nexus3d.config import NAME, AgentSourceConfig
+from nexus3d.config import MAX_EXCLUDED, NAME, AgentSourceConfig, MacAddress
 from nexus3d.domain import AuditAction, AuditOutcome, ResourceType
 from nexus3d.inventory.models import ResourceRow, SourceRow
 from nexus3d.preferences import store
 from nexus3d.preferences.store import Preferences
+
+DEVICE_PREFIX = "device:"
+"""External ids of discovered devices (``connectors.agent``)."""
+NEIGHBOURS = "neighbours"
 
 router = APIRouter(prefix="/agents", tags=["agents"], responses=PROBLEM_RESPONSES)
 connect_router = APIRouter(prefix="/agents", tags=["agents"])
@@ -38,6 +43,35 @@ class ServerInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(pattern=NAME)
     zone: str | None = Field(default=None, max_length=100)
+
+
+class ExcludedDevice(BaseModel):
+    mac: str
+    name: str | None
+    """The name it had when it was last shown, if it was."""
+
+
+class DiscoveryView(BaseModel):
+    """Devices around the server (ADR 0027)."""
+
+    enabled: bool
+    state: Literal["off", "disconnected", "unsupported", "waiting", "container_only", "active"]
+    """Off in the console; agent not connected; agent too old or discovery off on the
+    host; no report yet; sees only its container network; or reading the host's."""
+    devices: int
+    reported_at: datetime | None
+    excluded: list[ExcludedDevice]
+
+
+class DiscoveryInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool
+    excluded: list[MacAddress] = Field(default_factory=list, max_length=MAX_EXCLUDED)
+
+
+class ExcludeInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    resource_id: uuid.UUID
 
 
 class ServerView(BaseModel):
@@ -53,6 +87,7 @@ class ServerView(BaseModel):
     token_expires_at: datetime | None
     """While a join token is open."""
     containers: int
+    discovery: DiscoveryView
 
 
 class JoinView(BaseModel):
@@ -104,6 +139,7 @@ def _view(
         )
     )
     return ServerView(
+        discovery=_discovery(session, context, config, live is not None),
         name=config.name,
         zone=config.zone,
         state=state,
@@ -113,6 +149,50 @@ def _view(
         last_seen_at=live.last_seen_at if live else row.last_seen_at if row else None,
         token_expires_at=row.token_expires_at if row and open_token else None,
         containers=containers or 0,
+    )
+
+
+def _device_rows(session: Session, source: str) -> list[ResourceRow]:
+    return list(
+        session.scalars(
+            select(ResourceRow)
+            .join(SourceRow, SourceRow.id == ResourceRow.source_id)
+            .where(
+                SourceRow.name == source,
+                ResourceRow.type == ResourceType.DEVICE,
+                ResourceRow.external_id.startswith(DEVICE_PREFIX),
+            )
+        )
+    )
+
+
+def _discovery(
+    session: Session, context: AppContext, config: AgentSourceConfig, connected: bool
+) -> DiscoveryView:
+    rows = _device_rows(session, config.name)
+    names = {r.external_id.removeprefix(DEVICE_PREFIX): r.name for r in rows}
+    excluded = [ExcludedDevice(mac=m, name=names.get(m)) for m in config.excluded]
+    shown = sum(1 for r in rows if r.removed_at is None)
+    summary = (
+        context.discovery.summary(config.name, context.clock.now()) if context.discovery else None
+    )
+    state: Literal["off", "disconnected", "unsupported", "waiting", "container_only", "active"]
+    if not config.discovery:
+        state = "off"
+    elif not connected:
+        state = "disconnected"
+    elif not _hub(context).offers(config.name, NEIGHBOURS):
+        state = "unsupported"
+    elif summary is None:
+        state = "waiting"
+    else:
+        state = "active" if summary.sees_lan else "container_only"
+    return DiscoveryView(
+        enabled=config.discovery,
+        state=state,
+        devices=shown,
+        reported_at=summary.reported_at if summary else None,
+        excluded=excluded,
     )
 
 
@@ -269,3 +349,84 @@ async def connect(websocket: WebSocket) -> None:
     await websocket.accept()
     with contextlib.suppress(WebSocketDisconnect):
         await context.agents.serve(_Socket(websocket))
+
+
+def _replace(p: Preferences, config: AgentSourceConfig) -> Preferences:
+    return p.model_copy(
+        update={"sources": [config if s.name == config.name else s for s in p.sources]}
+    )
+
+
+@router.put("/{name}/discovery", operation_id="setDiscovery")
+async def set_discovery(
+    name: ServerName,
+    body: DiscoveryInput,
+    session: SessionDep,
+    context: ContextDep,
+    user: AdminDep,
+) -> ServerView:
+    """Turn discovery on or off for the server and set its excluded devices."""
+    _, fixed = _server(session, context, name)
+    if fixed:
+        raise HTTPException(409, "This server is declared in nexus.yaml: change it there")
+    session.rollback()
+
+    def change(p: Preferences, _key: str | None) -> Changed:
+        current = next(
+            (s for s in p.sources if isinstance(s, AgentSourceConfig) and s.name == name), None
+        )
+        if current is None:
+            raise HTTPException(404, "No such server")
+        updated = current.model_copy(
+            update={"discovery": body.enabled, "excluded": sorted(set(body.excluded))}
+        )
+        state = "on" if body.enabled else "off"
+        detail = f"server {name}: discovery {state}, {len(updated.excluded)} excluded"
+        return Changed(_replace(p, updated), detail)
+
+    await apply_change(context, user, change)
+    session.expire_all()
+    config, fixed = _server(session, context, name)
+    return _view(session, context, config, fixed)
+
+
+@router.post("/exclude", operation_id="excludeDevice", status_code=status.HTTP_204_NO_CONTENT)
+async def exclude_device(
+    body: ExcludeInput, session: SessionDep, context: ContextDep, user: AdminDep
+) -> None:
+    """Hide a discovered device for good, under every server that sees it."""
+    row = session.get(ResourceRow, body.resource_id)
+    source = session.get(SourceRow, row.source_id) if row is not None else None
+    if (
+        row is None
+        or source is None
+        or row.type != ResourceType.DEVICE
+        or not row.external_id.startswith(DEVICE_PREFIX)
+        or (row.attributes or {}).get("discovered") is None
+    ):
+        raise HTTPException(404, "No such discovered device")
+    mac = row.external_id.removeprefix(DEVICE_PREFIX)
+    servers = _servers(context, store.load(session))
+    if source.name not in servers:
+        raise HTTPException(404, "No such discovered device")
+    seen = {source.name}
+    if context.discovery is not None:
+        seen |= set(context.discovery.seen_by(mac, context.clock.now()))
+    targets = sorted(n for n in seen if n in servers)
+    if fixed := [n for n in targets if servers[n][1]]:
+        raise HTTPException(
+            409, f"Seen by a server declared in nexus.yaml ({', '.join(fixed)}): exclude it there"
+        )
+    session.rollback()
+
+    def change(p: Preferences, _key: str | None) -> Changed:
+        sources = [
+            s.model_copy(update={"excluded": sorted({*s.excluded, mac})})
+            if isinstance(s, AgentSourceConfig) and s.name in targets
+            else s
+            for s in p.sources
+        ]
+        detail = f"device {mac} excluded from discovery on {', '.join(targets)}"
+        return Changed(p.model_copy(update={"sources": sources}), detail)
+
+    await apply_change(context, user, change)

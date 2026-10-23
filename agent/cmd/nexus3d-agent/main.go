@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"github.com/rallehoii/nexus3d/agent/internal/agent"
+	"github.com/rallehoii/nexus3d/agent/internal/discovery"
 	"github.com/rallehoii/nexus3d/agent/internal/docker"
 	"github.com/rallehoii/nexus3d/agent/internal/identity"
 	"github.com/rallehoii/nexus3d/agent/internal/protocol"
@@ -36,12 +37,13 @@ func main() {
 
 func run(log *slog.Logger) error {
 	s := Settings{
-		URL:      os.Getenv("NEXUS3D_URL"),
-		Token:    os.Getenv("NEXUS3D_JOIN_TOKEN"),
-		Insecure: os.Getenv("NEXUS3D_AGENT_INSECURE") == "1",
-		Pin:      os.Getenv("NEXUS3D_PIN"),
-		Socket:   env("DOCKER_SOCKET", "/var/run/docker.sock"),
-		Data:     env("NEXUS3D_AGENT_DATA", "/data"),
+		URL:       os.Getenv("NEXUS3D_URL"),
+		Token:     os.Getenv("NEXUS3D_JOIN_TOKEN"),
+		Insecure:  os.Getenv("NEXUS3D_AGENT_INSECURE") == "1",
+		Pin:       os.Getenv("NEXUS3D_PIN"),
+		Socket:    env("DOCKER_SOCKET", "/var/run/docker.sock"),
+		Data:      env("NEXUS3D_AGENT_DATA", "/data"),
+		Discovery: !strings.EqualFold(os.Getenv("NEXUS3D_DISCOVERY"), "off"),
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -57,12 +59,16 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	log.Info("starting", "version", version, "hub", url, "enrolled", id.Server != "")
+	log.Info("starting", "version", version, "hub", url, "enrolled", id.Server != "", "discovery", s.Discovery)
+	config := agent.Config{
+		URL: url, Token: s.Token, Pin: pin, Version: version,
+		PrivateOnly: strings.HasPrefix(url, "ws://"),
+	}
+	if s.Discovery {
+		config.Discovery = discovery.NewCollector()
+	}
 	a := agent.New(
-		agent.Config{
-			URL: url, Token: s.Token, Pin: pin, Version: version,
-			PrivateOnly: strings.HasPrefix(url, "ws://"),
-		},
+		config,
 		id, docker.New(s.Socket, protocol.MaxBody), log,
 	)
 	return a.Run(ctx)

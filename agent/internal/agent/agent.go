@@ -17,6 +17,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"syscall"
 	"time"
 
@@ -52,10 +53,17 @@ type Config struct {
 	Token   string // one-time join token, used only while not enrolled
 	Pin     []byte // SHA-256 of the server certificate's public key, optional
 	Version string
+	// Discovery answers the neighbours operation; nil when it is off (ADR 0027).
+	Discovery Collector
 	// PrivateOnly: plain ws:// was allowed for a private network; every connection
 	// must then reach a loopback or private address, checked when it is dialed (a
 	// name could resolve elsewhere later).
 	PrivateOnly bool
+}
+
+// Collector reads the devices around the host (discovery.Collector).
+type Collector interface {
+	Collect(ctx context.Context) ([]byte, error)
 }
 
 // Agent connects one Docker host to one hub.
@@ -208,15 +216,19 @@ func (a *Agent) handshake(ctx context.Context, l *link) error {
 		return errors.New("bad challenge")
 	}
 	enrolling := a.id.Server == ""
+	offered := ops.Names
+	if a.cfg.Discovery != nil {
+		offered = append(slices.Clone(ops.Names), ops.Neighbours)
+	}
 	signature := a.id.Sign(protocol.Signed(a.id.Server, challenge.Nonce))
 	var hello any = protocol.Hello{
 		V: protocol.Version, Type: "hello", Server: a.id.Server, Signature: signature,
-		Agent: a.cfg.Version, Ops: ops.Names,
+		Agent: a.cfg.Version, Ops: offered,
 	}
 	if enrolling {
 		hello = protocol.Enroll{
 			V: protocol.Version, Type: "enroll", Token: a.cfg.Token, PublicKey: a.id.PublicKey(),
-			Signature: signature, Agent: a.cfg.Version, Ops: ops.Names,
+			Signature: signature, Agent: a.cfg.Version, Ops: offered,
 		}
 	}
 	if err := l.send(ctx, hello); err != nil {
@@ -265,6 +277,24 @@ func (a *Agent) serve(ctx context.Context, l *link) error {
 // answer runs one request: only what ops.Resolve allows reaches Docker.
 func (a *Agent) answer(ctx context.Context, request protocol.Request) protocol.Response {
 	response := protocol.Response{V: protocol.Version, Type: "response", ID: request.ID}
+	if local, err := ops.Local(request.Op, request.Params); local {
+		if err != nil || a.cfg.Discovery == nil {
+			response.Error = protocol.ErrRefused
+			return response
+		}
+		ctx, cancel := context.WithTimeout(ctx, OpTimeout)
+		defer cancel()
+		body, err := a.cfg.Discovery.Collect(ctx)
+		switch {
+		case err != nil:
+			response.Error = protocol.ErrUnavailable
+		case len(body) > protocol.MaxBody:
+			response.Error = protocol.ErrTooLarge
+		default:
+			response.Status, response.Body = 200, body
+		}
+		return response
+	}
 	path, err := ops.Resolve(request.Op, request.Params)
 	if err != nil {
 		response.Error = protocol.ErrRefused

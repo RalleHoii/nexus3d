@@ -150,6 +150,7 @@ def create_app(
             webauthn_rp_id=settings.webauthn_rp_id,
             alerts=alerts,
             agents=agents,
+            discovery=wiring.neighbourhood,
             backups=backups,
             stalled=stalled,
             metrics_token=settings.metrics_token,

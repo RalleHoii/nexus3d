@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -387,5 +388,82 @@ func TestPlainWebSocketsReachOnlyPrivateAddresses(t *testing.T) {
 	defer cancel()
 	if err := a.session(ctx); err != nil && strings.Contains(err.Error(), "private") {
 		t.Fatalf("loopback refused: %v", err)
+	}
+}
+
+type fakeCollector struct {
+	calls int
+	err   error
+}
+
+func (f *fakeCollector) Collect(context.Context) ([]byte, error) {
+	f.calls++
+	return []byte(`{"interfaces":[],"devices":[]}`), f.err
+}
+
+// neighbours runs a session that sends the given requests and returns the hello and
+// the answers.
+func neighbours(t *testing.T, collector Collector, requests ...protocol.Request) (protocol.Hello, []protocol.Response, *fakeDocker) {
+	t.Helper()
+	d, socket := startDocker(t)
+	var hello protocol.Hello
+	var answers []protocol.Response
+	s := hub(t, false, func(ctx context.Context, c *websocket.Conn) {
+		challenge(ctx, t, c)
+		_ = next(ctx, c, "hello", &hello)
+		send(ctx, t, c, protocol.Welcome{V: 1, Type: "welcome", Server: server})
+		for _, request := range requests {
+			send(ctx, t, c, request)
+			var r protocol.Response
+			if next(ctx, c, "response", &r) != nil {
+				return
+			}
+			answers = append(answers, r)
+		}
+		_ = c.Close(websocket.StatusNormalClosure, "")
+	})
+	a, id := newAgent(t, wsURL(s), "", socket)
+	a.cfg.Discovery = collector
+	_ = id.Enrolled(server)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = a.session(ctx)
+	return hello, answers, d
+}
+
+func TestNeighboursAreAnsweredByTheAgentNeverByDocker(t *testing.T) {
+	collector := &fakeCollector{}
+	hello, answers, d := neighbours(t, collector,
+		protocol.Request{V: 1, Type: "request", ID: 1, Op: "neighbours"},
+		protocol.Request{V: 1, Type: "request", ID: 2, Op: "neighbours", Params: json.RawMessage(`{"subnet":"0.0.0.0/0"}`)},
+	)
+	if !slices.Contains(hello.Ops, "neighbours") {
+		t.Errorf("not offered: %v", hello.Ops)
+	}
+	if len(answers) != 2 || answers[0].Status != 200 || !strings.Contains(string(answers[0].Body), "devices") {
+		t.Fatalf("answers: %+v", answers)
+	}
+	if answers[1].Error != protocol.ErrRefused || collector.calls != 1 {
+		t.Errorf("parameters must be refused: %+v, %d calls", answers[1], collector.calls)
+	}
+	if len(d.requests()) != 0 {
+		t.Errorf("reached Docker: %v", d.requests())
+	}
+}
+
+func TestWithDiscoveryOffNeighboursAreNeitherOfferedNorAnswered(t *testing.T) {
+	hello, answers, _ := neighbours(t, nil, protocol.Request{V: 1, Type: "request", ID: 1, Op: "neighbours"})
+	if slices.Contains(hello.Ops, "neighbours") {
+		t.Errorf("offered although off: %v", hello.Ops)
+	}
+	if len(answers) != 1 || answers[0].Error != protocol.ErrRefused {
+		t.Fatalf("answers: %+v", answers)
+	}
+}
+
+func TestAFailedReadOfTheHostIsAnError(t *testing.T) {
+	_, answers, _ := neighbours(t, &fakeCollector{err: errors.New("netlink")}, protocol.Request{V: 1, Type: "request", ID: 1, Op: "neighbours"})
+	if len(answers) != 1 || answers[0].Error != protocol.ErrUnavailable || answers[0].Body != nil {
+		t.Fatalf("answers: %+v", answers)
 	}
 }

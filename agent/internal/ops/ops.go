@@ -1,6 +1,7 @@
 // Package ops is the agent's whole policy towards Docker (ADR 0025): a fixed list of
 // read operations, each with bounded, typed parameters, resolved to exactly one GET of
-// the Docker API. Anything else is refused, whatever the hub sends.
+// the Docker API. Anything else is refused, whatever the hub sends. One more operation
+// is answered by the agent itself and never reaches Docker (Neighbours, ADR 0027).
 package ops
 
 import (
@@ -38,6 +39,18 @@ type statsParams struct {
 // Names lists the operations, for the hello message and the docs.
 var Names = []string{
 	"ping", "host_info", "list_containers", "list_networks", "container_logs", "container_stats",
+}
+
+// Neighbours reads the host's neighbour table (ADR 0027); the agent offers it unless
+// discovery is off on the host.
+const Neighbours = "neighbours"
+
+// Local tells whether op is answered by the agent itself; its params must be empty.
+func Local(op string, params json.RawMessage) (bool, error) {
+	if op != Neighbours {
+		return false, nil
+	}
+	return true, decode(params, &none{})
 }
 
 // decode reads params strictly: no unknown fields, no trailing data. Absent params
