@@ -1,16 +1,20 @@
 import { useEffect, useMemo, useState } from "react";
 
+import CityScene from "../city/CityScene";
 import { syntheticTopology } from "../topology/synthetic";
 import TopologyScene from "./TopologyScene";
 
 /**
  * Dev-only performance harness: `/?perf=300` renders a synthetic topology and
- * reports the average frame rate over 5 s (see ADR 0008).
+ * reports the average frame rate over 5 s (see ADR 0008); `&view=city` the city
+ * (ADR 0018).
  */
 export function PerfHarness({ count }: { count: number }) {
   const topology = useMemo(() => syntheticTopology(count), [count]);
   const visibleIds = useMemo(() => new Set(topology.resources.map((r) => r.id)), [topology]);
   const [fps, setFps] = useState<number | null>(null);
+  const city = new URLSearchParams(window.location.search).get("view") === "city";
+  const Scene = city ? CityScene : TopologyScene;
 
   useEffect(() => {
     let frames = 0;
@@ -35,7 +39,7 @@ export function PerfHarness({ count }: { count: number }) {
 
   return (
     <div className="relative h-svh">
-      <TopologyScene
+      <Scene
         topology={topology}
         visibleIds={visibleIds}
         selectedId={null}
@@ -43,7 +47,7 @@ export function PerfHarness({ count }: { count: number }) {
         frameloop="always"
       />
       <p className="mono-label absolute left-4 top-4 rounded bg-bg/80 px-2 py-1 text-fg">
-        {count} resources · {fps === null ? "measuring…" : `${String(fps)} fps`}
+        {count} resources{city ? " · city" : ""} · {fps === null ? "measuring…" : `${String(fps)} fps`}
       </p>
     </div>
   );

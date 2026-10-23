@@ -213,6 +213,17 @@ it join again with a new key (start the agent with a fresh volume). The console 
 reachable over HTTPS; on a private network `NEXUS3D_AGENT_INSECURE=1` allows plain
 HTTP to private addresses. See `agent/README.md` for the variables.
 
+## Views and themes
+
+**City** (the default 3D view), **Topology**, **List** and **Audit** are in the header;
+the choice is kept in this browser. In the city, a zone is a district and a resource a
+building: its shape tells the type (the legend lists them), its light the status.
+Without WebGL the console opens the list.
+
+Each account chooses its theme in its account dialog (**Appearance**): Neon night,
+Miniature, Holo blueprint or Black and white (status without colour, also for printing).
+An administrator sets the installation's theme under **Settings → Appearance**.
+
 ## 4. Demo and AI assistant
 
 Both are in the setup assistant and under **Settings**. What is sent to an AI

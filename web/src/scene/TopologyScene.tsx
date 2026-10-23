@@ -1,7 +1,7 @@
 import { Edges as Outline, OrbitControls } from "@react-three/drei";
-import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
-import { type PerspectiveCamera, Plane, Raycaster, Vector2, Vector3 } from "three";
+import { Canvas } from "@react-three/fiber";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Vector3 } from "three";
 
 import type { Relation, Resource, Topology } from "../api/client";
 import { computeLayout, type Layout, type Point } from "../topology/layout";
@@ -9,6 +9,8 @@ import { StatusIcon } from "../ui/StatusIcon";
 import { Glyph, NODE_Y } from "./Glyph";
 import { THEMES } from "../theme/themes";
 import { useThemeId } from "../theme/useTheme";
+import { type Anchor, Animator, CameraRig, DragLine, LabelLayer, LabelProjector, TestProbe } from "./common";
+import { CLICK_SLOP, type Drag, type Point2, useRightClick } from "./gestures";
 import { type Palette, paletteOf } from "./palette";
 
 const NO_COLORS: ReadonlyMap<string, string> = new Map();
@@ -134,265 +136,6 @@ function LabelChip({ resource }: { resource: Resource }) {
   );
 }
 
-/** A DOM label pinned to a point in the scene. */
-interface Anchor {
-  key: string;
-  x: number;
-  y: number;
-  z: number;
-  centered: boolean;
-  dimmed: boolean;
-  content: ReactNode;
-}
-
-type AnchorElements = RefObject<Map<string, HTMLElement>>;
-
-/**
- * Labels live in a plain DOM layer above the canvas (one React tree, no extra
- * roots). The projector inside the canvas moves them on every rendered frame.
- */
-function LabelLayer({ anchors, elements }: { anchors: readonly Anchor[]; elements: AnchorElements }) {
-  return (
-    <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
-      {anchors.map((a) => (
-        <div
-          key={a.key}
-          ref={(el) => {
-            if (!el) return;
-            elements.current.set(a.key, el);
-            return () => {
-              elements.current.delete(a.key);
-            };
-          }}
-          className="absolute left-0 top-0"
-          style={{ visibility: "hidden", opacity: a.dimmed ? 0.15 : 1 }}
-        >
-          {a.content}
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function LabelProjector({ anchors, elements }: { anchors: readonly Anchor[]; elements: AnchorElements }) {
-  const v = useMemo(() => new Vector3(), []);
-  const invalidate = useThree((s) => s.invalidate);
-  // New or changed labels need a frame to be positioned.
-  useEffect(() => {
-    invalidate();
-  }, [anchors, invalidate]);
-  useFrame(({ camera, size }) => {
-    for (const a of anchors) {
-      const el = elements.current.get(a.key);
-      if (!el) continue;
-      v.set(a.x, a.y, a.z).project(camera);
-      const onScreen = v.z < 1 && Math.abs(v.x) <= 1.1 && Math.abs(v.y) <= 1.1;
-      el.style.visibility = onScreen ? "visible" : "hidden";
-      const px = ((v.x + 1) / 2) * size.width;
-      const py = ((1 - v.y) / 2) * size.height;
-      el.style.transform = `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px)${a.centered ? " translate(-50%, -50%)" : ""}`;
-    }
-  });
-  return null;
-}
-
-const ELEVATION = (58 * Math.PI) / 180;
-const VIEW_DIRECTION = new Vector3(0, Math.sin(ELEVATION), Math.cos(ELEVATION));
-const MARGIN = 0.9; // fraction of the viewport the scene may fill
-
-/** Smallest camera distance at which every corner of the layout is on screen. */
-function fitDistance(camera: PerspectiveCamera, layout: Layout, aspect: number): number {
-  const hw = layout.width / 2;
-  const hd = layout.depth / 2;
-  const corners = [-1, 1].flatMap((sx) =>
-    [-1, 1].flatMap((sz) => [0, 2].map((y) => new Vector3(sx * hw, y, sz * hd))),
-  );
-  const probe = camera.clone();
-  probe.aspect = aspect;
-  probe.updateProjectionMatrix();
-  const fits = (distance: number) => {
-    probe.position.copy(VIEW_DIRECTION).multiplyScalar(distance);
-    probe.lookAt(0, 0, 0);
-    probe.updateMatrixWorld();
-    return corners.every((c) => {
-      const v = c.clone().project(probe);
-      return Math.abs(v.x) <= MARGIN && Math.abs(v.y) <= MARGIN && v.z < 1;
-    });
-  };
-  let lo = 4;
-  let hi = 4000;
-  for (let i = 0; i < 40; i++) {
-    const mid = (lo + hi) / 2;
-    if (fits(mid)) hi = mid;
-    else lo = mid;
-  }
-  return hi;
-}
-
-/**
- * Fits the whole layout into view on first render, when the layout size changes
- * and when the user asks for it (fitToken). Resizing alone keeps the user's camera.
- */
-function CameraRig({ layout, fitToken }: { layout: Layout; fitToken: number }) {
-  const camera = useThree((s) => s.camera) as PerspectiveCamera;
-  const size = useThree((s) => s.size);
-  const get = useThree((s) => s.get);
-  const invalidate = useThree((s) => s.invalidate);
-  const fitted = useRef("");
-  const empty = layout.positions.size === 0;
-
-  useEffect(() => {
-    const { width, height } = size;
-    // Background refreshes must not move the camera: refit only on first render,
-    // when the first resources arrive, and on "Fit view".
-    const key = `${String(empty)}:${String(fitToken)}`;
-    if (width === 0 || height === 0 || fitted.current === key) return;
-    fitted.current = key;
-    const distance = fitDistance(camera, layout, width / height);
-    camera.position.copy(VIEW_DIRECTION).multiplyScalar(distance);
-    camera.lookAt(0, 0, 0);
-    const controls = get().controls as {
-      target: Vector3;
-      maxDistance: number;
-      update: () => void;
-    } | null;
-    if (controls) {
-      // Never let the zoom limit undo the fit (narrow viewports need more distance).
-      controls.maxDistance = Math.max(distance * 2.5, 60);
-      controls.target.set(0, 0, 0);
-      controls.update();
-    }
-    invalidate();
-  }, [camera, get, size, layout, empty, fitToken, invalidate]);
-
-  return null;
-}
-
-/**
- * The canvas renders on demand. Only while something is animated (a pulsing
- * "down" resource) does this keep requesting frames.
- */
-function Animator({ active }: { active: boolean }) {
-  useFrame(({ invalidate }) => {
-    if (active) invalidate();
-  });
-  const invalidate = useThree((s) => s.invalidate);
-  useEffect(() => {
-    if (active) invalidate();
-  }, [active, invalidate]);
-  return null;
-}
-
-/** A connection being dragged from a resource: a line to the point under the pointer. */
-interface Drag {
-  fromId: string;
-  start: Point2;
-  moved: boolean;
-}
-
-/** Follows the pointer on the floor while a connection is dragged. */
-function DragLine({ drag, layout, color }: { drag: Drag; layout: Layout; color: string }) {
-  const camera = useThree((s) => s.camera);
-  const canvas = useThree((s) => s.gl.domElement);
-  const invalidate = useThree((s) => s.invalidate);
-  const [end, setEnd] = useState<Point | null>(null);
-  useEffect(() => {
-    const ray = new Raycaster();
-    const floor = new Plane(new Vector3(0, 1, 0), -NODE_Y);
-    const hit = new Vector3();
-    const onMove = (event: PointerEvent) => {
-      const rect = canvas.getBoundingClientRect();
-      const ndc = new Vector2(
-        ((event.clientX - rect.left) / rect.width) * 2 - 1,
-        -((event.clientY - rect.top) / rect.height) * 2 + 1,
-      );
-      ray.setFromCamera(ndc, camera);
-      if (ray.ray.intersectPlane(floor, hit)) {
-        setEnd({ x: hit.x, z: hit.z, slot: 0 });
-        invalidate();
-      }
-    };
-    window.addEventListener("pointermove", onMove);
-    return () => {
-      window.removeEventListener("pointermove", onMove);
-    };
-  }, [camera, canvas, invalidate]);
-  const start = layout.positions.get(drag.fromId);
-  if (!drag.moved || !start || !end) return null;
-  return <Lines segments={[[start, end]]} color={color} opacity={0.9} />;
-}
-
-/** Dev-only hook for end-to-end tests: screen coordinates of a resource. */
-function TestProbe({ layout }: { layout: Layout }) {
-  const camera = useThree((s) => s.camera);
-  const canvas = useThree((s) => s.gl.domElement);
-  useEffect(() => {
-    if (!import.meta.env.DEV) return;
-    const probe = {
-      project(id: string): { x: number; y: number } | null {
-        const p = layout.positions.get(id);
-        if (!p) return null;
-        camera.updateMatrixWorld();
-        const v = new Vector3(p.x, NODE_Y, p.z).project(camera);
-        const rect = canvas.getBoundingClientRect();
-        return {
-          x: rect.left + ((v.x + 1) / 2) * rect.width,
-          y: rect.top + ((1 - v.y) / 2) * rect.height,
-        };
-      },
-    };
-    Object.assign(window, { __nexus3d: probe });
-    return () => {
-      Reflect.deleteProperty(window, "__nexus3d");
-    };
-  }, [layout, camera, canvas]);
-  return null;
-}
-
-type Point2 = { x: number; y: number };
-
-/** Pixels a right-button drag may move and still count as a click (it pans the view). */
-const CLICK_SLOP = 5;
-
-/**
- * Right click opens a menu, a right-button drag pans the view. Browsers send the
- * `contextmenu` event on pointer down (Linux, macOS) or up (Windows), so the menu
- * waits for the button to come up and is dropped if the pointer moved in between.
- */
-function useRightClick() {
-  const gesture = useRef<{ at: Point2; moved: boolean; up: boolean } | null>(null);
-  const pending = useRef<(() => void) | null>(null);
-  return {
-    open: (show: () => void) => {
-      const g = gesture.current;
-      if (!g) show(); // keyboard or a long press: no right button involved
-      else if (g.moved) return;
-      else if (g.up) show();
-      else pending.current = show;
-    },
-    handlers: {
-      onPointerDownCapture: (e: React.PointerEvent) => {
-        pending.current = null;
-        gesture.current = e.button === 2 ? { at: { x: e.clientX, y: e.clientY }, moved: false, up: false } : null;
-      },
-      onPointerMoveCapture: (e: React.PointerEvent) => {
-        const g = gesture.current;
-        if (g && !g.up && Math.hypot(e.clientX - g.at.x, e.clientY - g.at.y) > CLICK_SLOP) g.moved = true;
-      },
-      onPointerUpCapture: (e: React.PointerEvent) => {
-        const g = gesture.current;
-        if (e.button !== 2 || !g) return;
-        g.up = true;
-        if (!g.moved) pending.current?.();
-        pending.current = null;
-      },
-      onContextMenu: (e: React.MouseEvent) => {
-        e.preventDefault(); // never the browser's menu over the scene
-      },
-    },
-  };
-}
-
 export default function TopologyScene({
   topology,
   visibleIds,
@@ -435,6 +178,17 @@ export default function TopologyScene({
   const layout = useMemo(
     () => computeLayout(topology.resources, declaredZones),
     [topology.resources, declaredZones],
+  );
+  const bounds = useMemo(
+    () => ({ width: layout.width, depth: layout.depth, height: 2, empty: layout.positions.size === 0 }),
+    [layout],
+  );
+  const locate = useCallback(
+    (id: string) => {
+      const p = layout.positions.get(id);
+      return p ? new Vector3(p.x, NODE_Y, p.z) : null;
+    },
+    [layout],
   );
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const rightClick = useRightClick();
@@ -559,7 +313,9 @@ export default function TopologyScene({
         <directionalLight position={[8, 14, 10]} intensity={THEMES[themeId].light ? 1.2 : 1.1} />
         <directionalLight position={[-10, 6, -6]} intensity={0.3} color={palette.steel} />
         <Zones layout={layout} palette={palette} colors={zoneColors} onMenu={zoneMenu} />
-        {drag ? <DragLine key={drag.fromId} drag={drag} layout={layout} color={palette.ember} /> : null}
+        {drag ? (
+          <DragLine key={drag.fromId} start={locate(drag.fromId)} floor={NODE_Y} moved={drag.moved} color={palette.ember} />
+        ) : null}
         <Edges
           relations={topology.relations}
           layout={layout}
@@ -601,9 +357,9 @@ export default function TopologyScene({
           maxPolarAngle={Math.PI / 2.3}
           minDistance={6}
         />
-        <CameraRig layout={layout} fitToken={fitToken} />
+        <CameraRig bounds={bounds} fitToken={fitToken} />
         <Animator active={animate && topology.resources.some((r) => r.status === "down")} />
-        <TestProbe layout={layout} />
+        <TestProbe locate={locate} />
         <LabelProjector anchors={anchors} elements={elements} />
       </Canvas>
       <LabelLayer anchors={anchors} elements={elements} />

@@ -15,7 +15,7 @@ const THEMES = [
 test("each theme colours the whole console and stays chosen", async ({ page }, testInfo) => {
   try {
     await page.goto("/");
-    await expect(page.getByRole("table", { name: "Resources" }).or(page.getByLabel("3D topology"))).toBeVisible();
+    await expect(page.getByRole("table", { name: "Resources" }).or(page.getByLabel(/^3D (city|topology)$/))).toBeVisible();
     for (const [label, id] of THEMES) {
       await page.getByRole("button", { name: /^Account of/ }).click();
       const dialog = page.getByRole("dialog", { name: /Account/ });

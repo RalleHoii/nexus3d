@@ -111,6 +111,7 @@ export function buildCommands({ resources, zones = [], selected, actions, intent
     { id: "account-password", group: "Account", label: "Change your password", keywords: "account password", run: () => { intents.account("Password"); } },
     { id: "account-sessions", group: "Account", label: "Your sessions (where you are signed in)", keywords: "account sessions devices sign out", run: () => { intents.account("Sessions"); } },
     { id: "account-theme", group: "Account", label: "Theme: Neon night, Miniature, Holo blueprint, Black and white", keywords: "appearance look colours colors dark light design farbe aussehen", run: () => { intents.account("Appearance"); } },
+    { id: "view-city", group: "Views", label: "Show city (3D)", keywords: "stadt buildings districts", run: () => { intents.view("city"); } },
     { id: "view-3d", group: "Views", label: "Show topology (3D)", run: () => { intents.view("3d"); } },
     { id: "view-list", group: "Views", label: "Show list", run: () => { intents.view("list"); } },
     { id: "view-audit", group: "Views", label: "Show audit log", keywords: "history who", run: () => { intents.view("audit"); } },

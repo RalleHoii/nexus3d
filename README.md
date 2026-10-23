@@ -10,6 +10,10 @@ proxies, network devices) as a live map in 3D and as a full list, notices when
 something breaks, tells you, and explains incidents with a **strictly read-only**,
 evidence-based diagnosis.
 
+- **A city of your infrastructure.** Every zone a district, every resource a building
+  whose shape says what it is and whose light says how it is; failures go dark with
+  a red ring, arcs show what depends on what. Also as a technical topology and as a
+  full list. Four themes: Neon night, Miniature, Holo blueprint, Black and white.
 - **See dependencies, not just dashboards.** Which website depends on which proxy,
   container and database, and what is affected when one of them fails.
 - **Bring in what you run.** Websites (HTTP, DNS, TLS checks), Docker hosts, servers

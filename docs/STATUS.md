@@ -422,6 +422,31 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   testing the fixes: every copy left `-wal`/`-shm` files beside it (copies are now
   single files).
 
+### M8b City view and themes (ADR 0018 accepted 2026-10-23)
+
+- Themes: four token sets for the console and the scene; per account (account dialog,
+  palette), installation default (Settings → Appearance, open `GET /api/v1/appearance`
+  for the sign-in page), exported when set; migration 0018. Checks as tests
+  (`themes.test.ts`): WCAG AA for every text colour on every surface, status colours
+  apart (ΔE ≥ 20) normally and with protanopia and deuteranopia; Black and white by
+  shade and shape. The checks moved Miniature's "down" to a raspberry red and Holo's
+  statuses to Neon's.
+- City: pure layout (`city/layout.ts`, invariants tested on 300 resources: every
+  resource once, inside its district, no overlaps, deterministic), buildings by type,
+  status looks per theme, dependency arcs with flowing lights on the selection, focus
+  and broken arcs, ground lines for runs on / member of, labels, legend. Shared scene
+  plumbing (`scene/common.tsx`, `scene/gestures.ts`) for both 3D views.
+- Found while testing: a change of transparency did not reach three.js, so filtering
+  did not dim buildings (now a new material); a click on empty ground did not clear
+  the selection; outlines stayed bright when dimmed; the audit view was remembered as
+  the start view; headless browsers reporting a light system preference switched the
+  theme (now Neon night unless chosen, as decided in M8a).
+- E2E: `city.spec.ts` (a simulated outage, selecting a building, legend, the kept
+  view), `themes.spec.ts` (one screenshot per theme), and every 3D test of the
+  console now runs against the city.
+- Open: frame rate on a real integrated GPU (software rendering here: topology 10,
+  city 4 fps at 300 resources); instancing if the city misses the budget there.
+
 ### AI providers that did not answer (maintainer's report 2026-10-23)
 
 - Reported: OpenAI and OpenRouter connected, but nothing worked. Not reproducible

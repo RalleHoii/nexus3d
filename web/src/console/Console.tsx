@@ -46,6 +46,16 @@ import { SimulationBanner } from "./Simulation";
 import { Timeline } from "./Timeline";
 
 const TopologyScene = lazy(() => import("../scene/TopologyScene"));
+const CityScene = lazy(() => import("../city/CityScene"));
+
+const VIEWS: readonly View[] = ["city", "3d", "list"];
+
+/** The view this browser used last; the city for a first visit (ADR 0018). */
+function initialView(canRender3d: boolean): View {
+  const kept = recall("view");
+  const view = VIEWS.find((v) => v === kept) ?? "city";
+  return !canRender3d && (view === "city" || view === "3d") ? "list" : view;
+}
 
 const SEVERITY: Record<Status, number> = { down: 0, degraded: 1, unknown: 2, healthy: 3 };
 
@@ -161,7 +171,12 @@ function ConsoleView() {
   const can = useCan();
   const settingsTabs = tabsFor(can.role);
   const canRender3d = useMemo(() => supportsWebGL(), []);
-  const [view, setView] = useState<View>(canRender3d ? "3d" : "list");
+  const [view, setViewState] = useState<View>(() => initialView(canRender3d));
+  const setView = useCallback((next: View) => {
+    setViewState(next);
+    // The audit log is a visit, not a place to start from.
+    if (next !== "audit") remember("view", next);
+  }, []);
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [selection, setSelection] = useState<Selection>(null);
   const [fitToken, setFitToken] = useState(0);
@@ -359,8 +374,9 @@ function ConsoleView() {
   };
   const removeAction = { ...actions, remove };
 
-  const show3d = view === "3d" && canRender3d;
-  const shownView: View = view === "audit" ? "audit" : show3d ? "3d" : "list";
+  const show3d = (view === "3d" || view === "city") && canRender3d;
+  const Scene = view === "city" ? CityScene : TopologyScene;
+  const shownView: View = view === "audit" ? "audit" : show3d ? view : "list";
   const fit = () => {
     setFitToken((n) => n + 1);
   };
@@ -566,10 +582,10 @@ function ConsoleView() {
           </section>
           <div className={`flex flex-col ${show3d ? "min-w-0 flex-1" : "w-[360px] shrink-0"}`}>
             {show3d && (
-              <section className="relative min-h-0 flex-1" aria-label="Topology">
+              <section className="relative min-h-0 flex-1" aria-label={view === "city" ? "City" : "Topology"}>
                 {topology && (
                   <Suspense fallback={<p className="p-4 text-sm text-muted">Loading 3D view…</p>}>
-                    <TopologyScene
+                    <Scene
                       topology={topology}
                       visibleIds={visibleIds}
                       selectedId={selectedResource}
@@ -715,7 +731,7 @@ function ConsoleView() {
             openChat(false);
           }}
           onSelectResource={(id) => {
-            if (view === "audit") setView(canRender3d ? "3d" : "list");
+            if (view === "audit") setView(canRender3d ? "city" : "list");
             selectResource(id);
             // On a phone the panel covers the console: step aside to show the resource.
             if (window.matchMedia("(max-width: 767px)").matches) openChat(false);

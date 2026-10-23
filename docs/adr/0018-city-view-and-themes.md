@@ -1,7 +1,8 @@
 # 0018: City view and themes
 
-Status: proposed (2026-10-22), **draft for the maintainer: not implemented yet**.
-Direction approved in `docs/phase-1/01-plan-agent-und-stadt.md` §6 (decision 3: city
+Status: accepted (2026-10-23, proposed 2026-10-22). The maintainer left the open
+questions to Claude (2026-10-23: "choose a default that suits every user"); the
+answers and what the build changed are at the end. Direction approved in `docs/phase-1/01-plan-agent-und-stadt.md` §6 (decision 3: city
 metaphor and a new colour system, master prompt §3.3 and ADR 0007/0008 to be amended
 by this ADR) and `docs/phase-1/02-stadt-entwurf.md` (2026-10-21: four themes, Neon
 night as the default). Amends the master prompt §3.3 and §8 and extends ADR 0007 and
@@ -71,9 +72,35 @@ at ≥ 50 fps on an integrated GPU, ADR 0008).
 - Two 3D views to maintain; both share layout helpers, selection and menus.
 - The screenshots in the docs need a set per theme.
 
-## Open for the maintainer
+## Decisions of 2026-10-23 and what the build changed
 
-1. Is the City the default 3D view, or does Topology stay the default with the City
-   one click away?
-2. Districts per **zone** (proposed; zones are what users model in 2a) or per host?
-3. Theme per user plus an installation default (proposed), or only per installation?
+1. **The City is the default 3D view**; the last choice (City, Topology, List) is kept
+   per browser, the audit log is not a place to start from. Without WebGL: the list.
+2. **Districts per zone** (what users model since 2a); resources without one in the
+   "cross-zone" district.
+3. **Theme per account plus an installation default** (Settings → Appearance, also for
+   the sign-in page). Without either: Neon night, the maintainer's choice of
+   2026-10-21; a light system preference is only suggested in the theme choice, not
+   applied.
+
+Changed from the draft while building, for the reasons given:
+
+- **Floors and annexes** are not built: stacked floors cannot be selected one by one
+  and become unreadable in dense districts. `runs_on` and `member_of` are lines on the
+  ground; buildings stand in rows by layer as in the topology.
+- **No post-processing dependency** (`@react-three/postprocessing` is not added): the
+  night themes get lit windows from one shared texture and emissive edges, which
+  reads as "lit" without a second render pass on integrated graphics.
+- **Smoke** over a failed building is left out; it is dark, red-edged and has a red
+  ring that pulses (still with reduced motion: no pulse).
+- **Rendering:** one mesh per building part (no instancing yet), rendered on demand;
+  frames run only while something moves (a failure's ring, the lights on the arcs of
+  the selection or the focus). Lights flow only on those arcs, not on every one.
+- **Labels:** up to 40 resources all; above, hosts and what needs attention from
+  afar, the rest when the camera is near.
+- Light themes render without tone mapping, so paper stays white.
+
+Measured in the development container with software rendering (no GPU), 300
+resources: topology 10 fps, city 4 fps. A measurement on a real integrated GPU is
+still open (as for ADR 0008); if the city misses the budget there, instancing the
+buildings per type and status is the next step.

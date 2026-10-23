@@ -52,6 +52,13 @@ First version for self-hosters.
   the console over `wss://` (works behind NAT, opens no port), enrols once with a join
   token and its own Ed25519 key, and answers six fixed read operations; Settings →
   Servers adds, revokes and removes servers and shows the agent's snippet.
+- The city (ADR 0018), the default 3D view: districts per zone, buildings by type,
+  light by status (dark with a red ring when down, amber and hatched when degraded),
+  arcs for dependencies with lights flowing where it matters; selection, menus,
+  connecting and filters as in the topology; a legend that says what height is not.
+- Themes for the whole console: Neon night (default), Miniature, Holo blueprint,
+  Black and white; per account, with an installation default; every theme passes
+  WCAG AA contrast and keeps status colours apart with red-green colour blindness.
 - The assistant (ADR 0026): a panel on the right (header button or `A`) to ask about
   the infrastructure; it reads only with the investigation checks, only in the
   user's area, under budgets, and answers with resource links and cited evidence.

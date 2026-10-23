@@ -85,12 +85,29 @@ test("clicking empty space in the 3D view clears the selection", async ({ page }
   await clickIn3d(page, "traefik");
   await expect(details(page)).toBeVisible();
 
-  const canvas = page.getByRole("region", { name: "Topology" });
+  const canvas = page.getByRole("region", { name: /^(City|Topology)$/ });
   const box = await canvas.boundingBox();
   if (!box) throw new Error("no canvas");
   await page.mouse.click(box.x + 20, box.y + 20);
 
   await expect(details(page)).toBeHidden();
+});
+
+test("filtering dims buildings in the city", async ({ page }) => {
+  // backup is degraded: an amber building, bright in every theme but Black and white.
+  const id = await resourceId(page, "backup");
+  await page.waitForFunction(() => "__nexus3d" in window);
+  const point = await page.evaluate(
+    (resource) => (window as unknown as { __nexus3d: Probe }).__nexus3d.project(resource),
+    id,
+  );
+  if (!point) throw new Error("backup is not in the city");
+  const before = await brightness(page, point);
+
+  await page.getByRole("group", { name: "Filter by status" }).getByRole("button", { name: /Healthy/ }).click();
+  await expect(page.getByText("22 of 25 resources")).toBeVisible();
+
+  await expect.poll(() => brightness(page, point)).toBeLessThan(before * 0.6);
 });
 
 test("status and type filters narrow the list", async ({ page }) => {
@@ -120,6 +137,7 @@ test("the list view works without the 3D canvas", async ({ page }) => {
 });
 
 test("filtering dims resources in the 3D view", async ({ page }) => {
+  await page.getByRole("group", { name: "View" }).getByRole("button", { name: "Topology" }).click();
   const id = await resourceId(page, "app-vps");
   await page.waitForFunction(() => "__nexus3d" in window);
   const point = await page.evaluate(

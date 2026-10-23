@@ -1,0 +1,250 @@
+/**
+ * What the 3D views share: labels pinned to the scene, the camera that fits the
+ * whole picture, rendering on demand, right click versus right drag, dragging a
+ * connection, and the probe the end-to-end tests use.
+ */
+import { useFrame, useThree } from "@react-three/fiber";
+import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { type PerspectiveCamera, Plane, Raycaster, Vector2, Vector3 } from "three";
+
+/** A DOM label pinned to a point in the scene. */
+export interface Anchor {
+  key: string;
+  x: number;
+  y: number;
+  z: number;
+  centered: boolean;
+  dimmed: boolean;
+  content: ReactNode;
+  /** Shown only while the camera is closer than this (city labels nearby). */
+  near?: number;
+}
+
+export type AnchorElements = RefObject<Map<string, HTMLElement>>;
+
+/**
+ * Labels live in a plain DOM layer above the canvas (one React tree, no extra
+ * roots). The projector inside the canvas moves them on every rendered frame.
+ */
+export function LabelLayer({ anchors, elements }: { anchors: readonly Anchor[]; elements: AnchorElements }) {
+  return (
+    <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+      {anchors.map((a) => (
+        <div
+          key={a.key}
+          ref={(el) => {
+            if (!el) return;
+            elements.current.set(a.key, el);
+            return () => {
+              elements.current.delete(a.key);
+            };
+          }}
+          className="absolute left-0 top-0"
+          style={{ visibility: "hidden", opacity: a.dimmed ? 0.15 : 1 }}
+        >
+          {a.content}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function LabelProjector({ anchors, elements }: { anchors: readonly Anchor[]; elements: AnchorElements }) {
+  const v = useMemo(() => new Vector3(), []);
+  const invalidate = useThree((s) => s.invalidate);
+  // New or changed labels need a frame to be positioned.
+  useEffect(() => {
+    invalidate();
+  }, [anchors, invalidate]);
+  useFrame(({ camera, size }) => {
+    for (const a of anchors) {
+      const el = elements.current.get(a.key);
+      if (!el) continue;
+      v.set(a.x, a.y, a.z);
+      const close = a.near === undefined || camera.position.distanceTo(v) < a.near;
+      v.project(camera);
+      const onScreen = close && v.z < 1 && Math.abs(v.x) <= 1.1 && Math.abs(v.y) <= 1.1;
+      el.style.visibility = onScreen ? "visible" : "hidden";
+      const px = ((v.x + 1) / 2) * size.width;
+      const py = ((1 - v.y) / 2) * size.height;
+      el.style.transform = `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px)${a.centered ? " translate(-50%, -50%)" : ""}`;
+    }
+  });
+  return null;
+}
+
+/** The view direction from above, at `degrees` over the ground. */
+function viewFrom(degrees: number): Vector3 {
+  const a = (degrees * Math.PI) / 180;
+  return new Vector3(0, Math.sin(a), Math.cos(a));
+}
+const MARGIN = 0.9; // fraction of the viewport the scene may fill
+
+/** Smallest camera distance at which every corner of the layout is on screen. */
+function fitDistance(camera: PerspectiveCamera, bounds: Bounds, aspect: number): number {
+  const hw = bounds.width / 2;
+  const hd = bounds.depth / 2;
+  const corners = [-1, 1].flatMap((sx) =>
+    [-1, 1].flatMap((sz) => [0, bounds.height].map((y) => new Vector3(sx * hw, y, sz * hd))),
+  );
+  const probe = camera.clone();
+  probe.aspect = aspect;
+  probe.updateProjectionMatrix();
+  const fits = (distance: number) => {
+    probe.position.copy(viewFrom(bounds.elevation ?? 58)).multiplyScalar(distance);
+    probe.lookAt(0, 0, 0);
+    probe.updateMatrixWorld();
+    return corners.every((c) => {
+      const v = c.clone().project(probe);
+      return Math.abs(v.x) <= MARGIN && Math.abs(v.y) <= MARGIN && v.z < 1;
+    });
+  };
+  let lo = 4;
+  let hi = 4000;
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2;
+    if (fits(mid)) hi = mid;
+    else lo = mid;
+  }
+  return hi;
+}
+
+/**
+ * Fits the whole layout into view on first render, when the layout size changes
+ * and when the user asks for it (fitToken). Resizing alone keeps the user's camera.
+ */
+export interface Bounds {
+  width: number;
+  depth: number;
+  /** The tallest thing to keep in view. */
+  height: number;
+  empty: boolean;
+  /** Degrees over the ground the camera looks from (default 58, the topology's). */
+  elevation?: number;
+}
+
+export function CameraRig({ bounds, fitToken }: { bounds: Bounds; fitToken: number }) {
+  const camera = useThree((s) => s.camera) as PerspectiveCamera;
+  const size = useThree((s) => s.size);
+  const get = useThree((s) => s.get);
+  const invalidate = useThree((s) => s.invalidate);
+  const fitted = useRef("");
+  const empty = bounds.empty;
+
+  useEffect(() => {
+    const { width, height } = size;
+    // Background refreshes must not move the camera: refit only on first render,
+    // when the first resources arrive, and on "Fit view".
+    const key = `${String(empty)}:${String(fitToken)}`;
+    if (width === 0 || height === 0 || fitted.current === key) return;
+    fitted.current = key;
+    const distance = fitDistance(camera, bounds, width / height);
+    camera.position.copy(viewFrom(bounds.elevation ?? 58)).multiplyScalar(distance);
+    camera.lookAt(0, 0, 0);
+    const controls = get().controls as {
+      target: Vector3;
+      maxDistance: number;
+      update: () => void;
+    } | null;
+    if (controls) {
+      // Never let the zoom limit undo the fit (narrow viewports need more distance).
+      controls.maxDistance = Math.max(distance * 2.5, 60);
+      controls.target.set(0, 0, 0);
+      controls.update();
+    }
+    invalidate();
+  }, [camera, get, size, bounds, empty, fitToken, invalidate]);
+
+  return null;
+}
+
+/**
+ * The canvas renders on demand. Only while something is animated (a pulsing
+ * "down" resource) does this keep requesting frames.
+ */
+export function Animator({ active }: { active: boolean }) {
+  useFrame(({ invalidate }) => {
+    if (active) invalidate();
+  });
+  const invalidate = useThree((s) => s.invalidate);
+  useEffect(() => {
+    if (active) invalidate();
+  }, [active, invalidate]);
+  return null;
+}
+
+
+/** Follows the pointer on the floor while a connection is dragged. */
+export function DragLine({ start, floor, color, moved }: {
+  start: Vector3 | null;
+  /** Height of the plane the pointer is followed on. */
+  floor: number;
+  color: string;
+  moved: boolean;
+}) {
+  const camera = useThree((s) => s.camera);
+  const canvas = useThree((s) => s.gl.domElement);
+  const invalidate = useThree((s) => s.invalidate);
+  const [end, setEnd] = useState<Vector3 | null>(null);
+  useEffect(() => {
+    const ray = new Raycaster();
+    const plane = new Plane(new Vector3(0, 1, 0), -floor);
+    const hit = new Vector3();
+    const onMove = (event: PointerEvent) => {
+      const rect = canvas.getBoundingClientRect();
+      const ndc = new Vector2(
+        ((event.clientX - rect.left) / rect.width) * 2 - 1,
+        -((event.clientY - rect.top) / rect.height) * 2 + 1,
+      );
+      ray.setFromCamera(ndc, camera);
+      if (ray.ray.intersectPlane(plane, hit)) {
+        setEnd(hit.clone());
+        invalidate();
+      }
+    };
+    window.addEventListener("pointermove", onMove);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+    };
+  }, [camera, canvas, invalidate, floor]);
+  const positions = useMemo(
+    () => (start && end ? new Float32Array([start.x, start.y, start.z, end.x, end.y, end.z]) : null),
+    [start, end],
+  );
+  if (!moved || !positions) return null;
+  return (
+    <lineSegments frustumCulled={false}>
+      <bufferGeometry>
+        <bufferAttribute attach="attributes-position" args={[positions, 3]} />
+      </bufferGeometry>
+      <lineBasicMaterial color={color} transparent opacity={0.9} />
+    </lineSegments>
+  );
+}
+
+/** Dev-only hook for end-to-end tests: screen coordinates of a resource. */
+export function TestProbe({ locate }: { locate: (id: string) => Vector3 | null }) {
+  const camera = useThree((s) => s.camera);
+  const canvas = useThree((s) => s.gl.domElement);
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    const probe = {
+      project(id: string): { x: number; y: number } | null {
+        const p = locate(id);
+        if (!p) return null;
+        camera.updateMatrixWorld();
+        const v = p.clone().project(camera);
+        const rect = canvas.getBoundingClientRect();
+        return {
+          x: rect.left + ((v.x + 1) / 2) * rect.width,
+          y: rect.top + ((1 - v.y) / 2) * rect.height,
+        };
+      },
+    };
+    Object.assign(window, { __nexus3d: probe });
+    return () => {
+      Reflect.deleteProperty(window, "__nexus3d");
+    };
+  }, [locate, camera, canvas]);
+  return null;
+}

@@ -115,9 +115,9 @@ function UserMenu({ onSettings, onAccount }: { onSettings: (() => void) | null; 
   );
 }
 
-export type View = "3d" | "list" | "audit";
+export type View = "city" | "3d" | "list" | "audit";
 
-const VIEW_LABEL: Record<View, string> = { "3d": "Topology", list: "List", audit: "Audit" };
+const VIEW_LABEL: Record<View, string> = { city: "City", "3d": "Topology", list: "List", audit: "Audit" };
 
 export function Header({ view, onView, canRender3d, onAdd, onPalette, onSettings, onAccount, onAlertSettings, assistant = null }: {
   view: View;
@@ -138,12 +138,12 @@ export function Header({ view, onView, canRender3d, onAdd, onPalette, onSettings
     <header className="flex h-12 shrink-0 items-center gap-6 border-b border-line px-4">
       <Wordmark />
       <div role="group" aria-label="View" className="flex rounded-md border border-line p-0.5">
-        {(["3d", "list", "audit"] as const).map((v) => (
+        {(["city", "3d", "list", "audit"] as const).map((v) => (
           <button
             key={v}
             type="button"
             aria-pressed={view === v}
-            disabled={v === "3d" && !canRender3d}
+            disabled={(v === "3d" || v === "city") && !canRender3d}
             onClick={() => {
               onView(v);
             }}
