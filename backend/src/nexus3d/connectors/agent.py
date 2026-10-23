@@ -19,6 +19,9 @@ from nexus3d.domain.clock import Clock
 log = logging.getLogger(__name__)
 
 NEIGHBOURS = "neighbours"
+TRANSIENT = ("device:", "lan:")
+"""Found on the LAN: deleted once they are no longer shown (anyone there can invent
+them, so they are not kept as history)."""
 DISCOVERED = "neighbour table"
 """The ``discovered`` attribute of every device found this way."""
 
@@ -58,19 +61,22 @@ class AgentConnector(DockerConnector):
 
     async def sync_resources(self) -> InventorySnapshot:
         snapshot = await super().sync_resources()
-        if not self._discovery:
-            return snapshot
+        active = self._discovery and self._offers(NEIGHBOURS)
+        # Every sync, whatever the agent answers: exclusions and "off" apply at once.
+        self._hood.configure(self._source, active=active, excluded=self._excluded)
+        if not active:
+            return InventorySnapshot(snapshot.resources, snapshot.relations, TRANSIENT)
         now = self._clock.now()
-        if self._offers(NEIGHBOURS):
-            try:
-                status, body = await self._agent.call(NEIGHBOURS)
-                if not 200 <= status < 300:
-                    raise ValueError(f"status {status}")
-                report = parse_report(body)
-            except (ConnectionError, TimeoutError, ValueError) as exc:
-                log.warning("discovery on %s failed (%s)", self._source, type(exc).__name__)
-            else:
-                self._hood.record(self._source, report, self._subnets, self._excluded, now)
+        try:
+            status, body = await self._agent.call(NEIGHBOURS)
+            if not 200 <= status < 300:
+                raise ValueError(f"status {status}")
+            report = parse_report(body)
+        except (ConnectionError, TimeoutError, ValueError, RecursionError) as exc:
+            log.warning("discovery on %s failed (%s)", self._source, type(exc).__name__)
+            self._hood.failed(self._source)
+        else:
+            self._hood.record(self._source, report, self._subnets, now)
         resources = list(snapshot.resources)
         relations = list(snapshot.relations)
         lans = {subnet for subnet, _ in self._hood.lans(self._source)}
@@ -92,7 +98,7 @@ class AgentConnector(DockerConnector):
                 for s in known.sighting.subnets
                 if s in lans
             )
-        return InventorySnapshot(resources=resources, relations=relations)
+        return InventorySnapshot(resources=resources, relations=relations, transient=TRANSIENT)
 
     def _device(self, known: Known) -> ResourceRecord:
         s = known.sighting

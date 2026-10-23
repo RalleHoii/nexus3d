@@ -371,10 +371,17 @@ class DockerConnector(Connector):
             await self._client.aclose()
 
 
+LAN_DRIVERS = frozenset({"macvlan", "ipvlan"})
+"""Docker networks that are the LAN itself, not a network of Docker's own."""
+
+
 def _subnets(networks: Any) -> list[str]:
-    """Every subnet of the Docker networks, the built-in bridge too."""
+    """The subnets of Docker's own networks (the built-in bridge too), not of networks
+    that put containers on the LAN."""
     out: list[str] = []
     for n in networks if isinstance(networks, list) else []:
+        if isinstance(n, dict) and n.get("Driver") in LAN_DRIVERS:
+            continue
         ipam = n.get("IPAM") if isinstance(n, dict) else None
         configs = ipam.get("Config") if isinstance(ipam, dict) else None
         for c in configs if isinstance(configs, list) else []:

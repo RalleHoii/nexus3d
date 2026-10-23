@@ -85,7 +85,7 @@ export function useResourceActions(
 
   const settle = useCallback(() => {
     const refresh = () => {
-      for (const key of ["settings", "sources", "topology", "resource", "zones"]) {
+      for (const key of ["settings", "sources", "topology", "resource", "zones", "servers"]) {
         void client.invalidateQueries({ queryKey: [key] });
       }
     };

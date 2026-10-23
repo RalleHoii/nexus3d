@@ -15,7 +15,7 @@ discovery for IPv6), with their hardware address and whether they answered recen
 
 Ways to find devices, and why only the first was chosen:
 
-| Method | Packets sent | Privileges | Attack surface | Chosen |
+| Method | Packets to the devices | Privileges | Attack surface | Chosen |
 |---|---|---|---|---|
 | Read the kernel's neighbour table (netlink dump) | none | none | the kernel's own table | **yes** |
 | Ping or ARP sweep of each subnet | one per address, regularly | `CAP_NET_RAW` (or traffic that looks like a scan) | raw sockets | no |
@@ -32,7 +32,8 @@ useful part for a map of dependencies, and it costs one netlink request per sync
 
 - A new operation **`neighbours`** (no parameters) in the fixed list. It reads the
   interface list and one netlink dump of the neighbour table (`RTM_GETNEIGH`, IPv4 and
-  IPv6). It sends no packet to the network, starts no process and needs no capability.
+  IPv6). It sends no packet to the devices, starts no process and needs no capability.
+  The only packets are reverse-DNS questions to the host's own resolver (below).
 - What it reports is filtered in the agent:
   - interfaces: up, with broadcast, not loopback or point-to-point, and not a virtual
     interface by name (`docker*`, `br-*`, `veth*`, `virbr*`, `cni*`, `flannel*`, `cali*`,
@@ -41,11 +42,15 @@ useful part for a map of dependencies, and it costs one netlink request per sync
   - neighbours: on such an interface, with a unicast hardware address, in state
     reachable, delay, probe, stale or permanent (not incomplete or failed), and not one
     of the host's own addresses. IPv4 addresses must lie in a subnet of their
-    interface; IPv6 link-local addresses count for presence but are not shown. Grouped
-    by hardware address, at most 1024 devices with 8 addresses each.
+    interface. A device known only by an IPv6 link-local address is not shown (there
+    is no address worth showing); with another address, link-local entries count as
+    "reachable" too. Grouped by hardware address, each subnet once, at most 1024
+    devices with 8 addresses each.
 - **Names** come from reverse DNS (PTR) through the host's resolver, looked up in the
-  background (8 at a time, 2 s each), cached for an hour, and only accepted when they
-  are valid host names of at most 253 characters. The answer never waits for DNS.
+  background (a queue of at most 2048, 8 at a time, 2 s each), cached for an hour, and
+  only accepted when they are valid host names of at most 253 characters. The answer
+  never waits for DNS. These questions can reach the resolver's upstream (for example
+  for global IPv6 addresses); `NEXUS3D_DISCOVERY_NAMES=off` asks none.
 - `NEXUS3D_DISCOVERY=off` turns it off on the host: the agent then does not offer the
   operation, whatever the console wants.
 - It needs the host's network namespace (`--network host` / `network_mode: host`);
@@ -74,26 +79,35 @@ useful part for a map of dependencies, and it costs one netlink request per sync
   with a check by hand (ADR 0016).
 - **Retention:** a device stays 24 hours after it was last in the table, so it does
   not flicker as the kernel forgets entries. This is kept in memory; after a restart
-  devices return as they are seen again.
+  devices return as they are seen again. A device no longer shown (excluded, gone for
+  a day, discovery off) is **deleted** with its relations, not kept as removed: anyone
+  on the LAN can invent hardware addresses, so they are no history. At most 256 new
+  devices are taken from one report, 2048 per server in all.
 - **One device, one resource:** when several agents see the same hardware address,
-  the device is shown under the first of them by name; the hardware addresses of the
-  agent hosts themselves are never devices (they are hosts already). Each agent shows
-  its own subnets.
-- Addresses inside a Docker network of the same host are ignored, so an agent without
-  host networking finds nothing rather than Docker's gateway. The Servers list then
-  says that the agent sees only its container network.
+  the device is shown under the first of them by name that has discovery on and an
+  agent offering it; the hardware addresses of the agent hosts themselves are never
+  devices (they are hosts already). Each agent shows its own subnets.
+- Addresses inside a Docker network of the same host are ignored (not those of
+  macvlan or ipvlan networks, which are the LAN itself), so an agent without host
+  networking finds nothing rather than Docker's gateway. The Servers list then says
+  that the agent sees only its container network; it also says when the last read
+  failed.
 - **Excluding:** "Exclude from discovery" in a discovered device's menu
   (administrators), and the excluded list per server in **Settings → Servers** with
   "Include again" and the switch to turn discovery off for that server. An excluded
-  device disappears with the next sync and stays away until it is included again. Each
-  change is a settings change and audited.
+  device disappears at once and stays away until it is included again. Changes are
+  sent as changes (exclude this, include that, on or off) and applied to the stored
+  settings, so two administrators do not undo each other. Each is audited.
 
 ### Limits and trust
 
 - Hardware addresses, addresses and names are **untrusted data**: anyone on the LAN can
-  answer ARP or set a PTR name. They are validated (formats, lengths), shown as plain
-  text, never used as tool arguments, and bounded (1024 devices per server). Faked
-  devices can be excluded.
+  answer ARP or set a PTR name. They are validated (whole-string formats, lengths, no
+  scoped IPv6 addresses, no subnet shorter than /8 or /32), shown as plain text, never
+  used as tool arguments, and bounded. Faked devices can be excluded.
+- An agent is trusted with what it reports: a taken-over agent with an earlier name
+  can claim devices, or hide them by reporting their hardware addresses as its own.
+  Revoking it ends that.
 - No new tool: tools still take resource ids only (ADR 0004).
 
 ## Consequences

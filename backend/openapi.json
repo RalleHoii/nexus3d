@@ -1799,23 +1799,28 @@
       },
       "DiscoveryInput": {
         "additionalProperties": false,
+        "description": "A change, applied to the stored state: nothing another admin did in the\nmeantime is overwritten.",
         "properties": {
           "enabled": {
-            "title": "Enabled",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
           },
-          "excluded": {
+          "include": {
             "items": {
               "type": "string"
             },
             "maxItems": 4096,
-            "title": "Excluded",
+            "title": "Include",
             "type": "array"
           }
         },
-        "required": [
-          "enabled"
-        ],
         "title": "DiscoveryInput",
         "type": "object"
       },
@@ -1855,6 +1860,7 @@
               "disconnected",
               "unsupported",
               "waiting",
+              "failing",
               "container_only",
               "active"
             ],
@@ -7454,7 +7460,7 @@
     },
     "/api/v1/agents/{name}/discovery": {
       "put": {
-        "description": "Turn discovery on or off for the server and set its excluded devices.",
+        "description": "Turn discovery on or off for the server, or show excluded devices again.",
         "operationId": "setDiscovery",
         "parameters": [
           {

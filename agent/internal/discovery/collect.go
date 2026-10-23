@@ -9,12 +9,23 @@ import (
 
 // Collector answers the "neighbours" operation from this host.
 type Collector struct {
-	names *Names
+	names *Names // nil: no names, so no DNS questions either
 }
 
-// NewCollector uses the host's resolver for names.
-func NewCollector() *Collector {
+// NewCollector asks the host's resolver for names unless names is false; those
+// questions are the only packets discovery sends (ADR 0027).
+func NewCollector(names bool) *Collector {
+	if !names {
+		return &Collector{}
+	}
 	return &Collector{names: NewNames(net.DefaultResolver.LookupAddr)}
+}
+
+func (c *Collector) name(addr netip.Addr) string {
+	if c.names == nil {
+		return ""
+	}
+	return c.names.Get(addr)
 }
 
 // Collect is the report as JSON.
@@ -27,7 +38,7 @@ func (c *Collector) Collect(_ context.Context) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return json.Marshal(Build(interfaces, ParseNeighbours(dump), c.names.Get))
+	return json.Marshal(Build(interfaces, ParseNeighbours(dump), c.name))
 }
 
 func hostInterfaces() ([]Interface, error) {

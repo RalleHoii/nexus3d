@@ -23,6 +23,12 @@ MAX_KEPT = 2048
 """Devices kept per server over the retention time (a LAN that keeps inventing new
 hardware addresses cannot grow this without bound)."""
 RETAIN = timedelta(hours=24)
+NEW_PER_REPORT = 256
+"""New devices taken from one report; more wait for the next (a LAN inventing hardware
+addresses fills the inventory slowly, and never beyond ``MAX_KEPT``)."""
+MAX_ADDRESS_TEXT = 45
+SHORTEST_PREFIX = {4: 8, 6: 32}
+"""Shorter subnets are no LAN (``0.0.0.0/0`` would let every address in)."""
 
 _MAC = re.compile(r"^[0-9a-f]{2}(?::[0-9a-f]{2}){5}$")
 _INTERFACE = re.compile(r"^[A-Za-z0-9_.@-]{1,15}$")
@@ -54,7 +60,7 @@ class Report:
 
 
 def _mac(value: Any) -> str | None:
-    return value if isinstance(value, str) and _MAC.match(value) else None
+    return value if isinstance(value, str) and _MAC.fullmatch(value) else None
 
 
 def _network(value: Any) -> Network | None:
@@ -64,6 +70,27 @@ def _network(value: Any) -> Network | None:
         return ipaddress.ip_network(value, strict=True)
     except ValueError:
         return None
+
+
+def _lan(value: Any) -> Network | None:
+    net = _network(value)
+    if net is None or net.is_loopback or net.prefixlen < SHORTEST_PREFIX[net.version]:
+        return None
+    if isinstance(net, ipaddress.IPv6Network) and net.network_address.scope_id:
+        return None
+    return net
+
+
+def _address(value: Any) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    if not isinstance(value, str) or len(value) > MAX_ADDRESS_TEXT:
+        return None
+    try:
+        address = ipaddress.ip_address(value)
+    except ValueError:
+        return None
+    if isinstance(address, ipaddress.IPv6Address) and address.scope_id is not None:
+        return None  # "fe80::1%eth0": the scope is free text
+    return address
 
 
 def _items(value: Any, limit: int) -> list[Any]:
@@ -84,10 +111,10 @@ def parse_report(body: bytes) -> Report:
         name, mac = item.get("name"), _mac(item.get("mac"))
         if mac:
             macs.add(mac)
-        if not isinstance(name, str) or not _INTERFACE.match(name):
+        if not isinstance(name, str) or not _INTERFACE.fullmatch(name):
             continue
         for raw in _items(item.get("subnets"), MAX_SUBNETS):
-            if (net := _network(raw)) is not None and not net.is_loopback:
+            if (net := _lan(raw)) is not None:
                 subnets.setdefault(str(net), name)
     networks = [ipaddress.ip_network(s) for s in subnets]
     devices: dict[str, Sighting] = {}
@@ -98,11 +125,7 @@ def parse_report(body: bytes) -> Report:
         addresses: list[str] = []
         inside: set[str] = set()
         for raw in _items(item.get("addresses"), MAX_ADDRESSES):
-            try:
-                address = ipaddress.ip_address(raw) if isinstance(raw, str) else None
-            except ValueError:
-                address = None
-            if address is None:
+            if (address := _address(raw)) is None:
                 continue
             net = next((n for n in networks if address in n), None)
             if net is not None and str(address) not in addresses:
@@ -116,7 +139,7 @@ def parse_report(body: bytes) -> Report:
             addresses=tuple(addresses),
             subnets=tuple(sorted(inside)),
             reachable=item.get("reachable") is True,
-            name=name if isinstance(name, str) and _HOSTNAME.match(name) else None,
+            name=name if isinstance(name, str) and _HOSTNAME.fullmatch(name) else None,
         )
     return Report(
         macs=frozenset(macs),
@@ -150,10 +173,13 @@ class Known:
 
 @dataclass(frozen=True, slots=True)
 class Summary:
-    reported_at: datetime
+    reported_at: datetime | None
+    """None: no report yet (only failures)."""
     sees_lan: bool
     """False: the agent saw only Docker's networks (no host networking)."""
     devices: int
+    failing: bool
+    """The last attempt to read the server's neighbours failed."""
 
 
 class Neighbourhood:
@@ -165,16 +191,22 @@ class Neighbourhood:
         self._excluded: dict[str, frozenset[str]] = {}
         self._lans: dict[str, tuple[tuple[str, str], ...]] = {}
         self._reported: dict[str, datetime] = {}
+        self._active: dict[str, bool] = {}
+        self._failing: set[str] = set()
 
-    def record(
-        self,
-        source: str,
-        report: Report,
-        docker: Iterable[str],
-        excluded: Collection[str],
-        now: datetime,
-    ) -> None:
-        """Take a server's report; ``docker`` are the subnets of its Docker networks."""
+    def configure(self, source: str, *, active: bool, excluded: Collection[str]) -> None:
+        """What the console wants of a server, on every sync and whatever its agent
+        answers: an inactive server (discovery off, or an agent that does not offer
+        it) shows nothing and claims nothing."""
+        self._active[source] = active
+        self._excluded[source] = frozenset(excluded)
+
+    def failed(self, source: str) -> None:
+        self._failing.add(source)
+
+    def record(self, source: str, report: Report, docker: Iterable[str], now: datetime) -> None:
+        """Take a server's report; ``docker`` are the subnets of its Docker networks
+        that are not the LAN itself."""
         nets = [n for n in (_network(d) for d in docker) if n is not None]
         lans = tuple(
             (s, i)
@@ -183,10 +215,15 @@ class Neighbourhood:
         )
         lan_names = {s for s, _ in lans}
         seen = self._seen.setdefault(source, {})
+        new = 0
         for sighting in report.devices:
             kept = _outside(sighting, nets)
             if kept is None or not lan_names.intersection(kept.subnets):
                 continue
+            if kept.mac not in seen:
+                if new >= NEW_PER_REPORT:
+                    continue
+                new += 1
             subnets = tuple(s for s in kept.subnets if s in lan_names)
             seen[kept.mac] = Known(
                 Sighting(kept.mac, kept.addresses, subnets, kept.reachable, kept.name), now
@@ -199,9 +236,9 @@ class Neighbourhood:
             ]:
                 del seen[mac]
         self._own[source] = report.macs
-        self._excluded[source] = frozenset(excluded)
         self._lans[source] = lans
         self._reported[source] = now
+        self._failing.discard(source)
 
     def lans(self, source: str) -> tuple[tuple[str, str], ...]:
         """(subnet, interface) of the server's own networks, from its last report."""
@@ -210,6 +247,8 @@ class Neighbourhood:
     def devices(self, source: str, now: datetime) -> list[Known]:
         """The devices to show under this server: seen within ``RETAIN``, not excluded,
         not an agent host, and not shown under a server whose name comes first."""
+        if not self._active.get(source, False):
+            return []
         own = frozenset().union(*self._own.values())
         excluded = self._excluded.get(source, frozenset())
         out = []
@@ -218,6 +257,7 @@ class Neighbourhood:
                 continue
             if any(
                 other < source
+                and self._active.get(other, False)
                 and mac not in self._excluded.get(other, frozenset())
                 and (k := seen.get(mac)) is not None
                 and now - k.last_seen <= RETAIN
@@ -228,11 +268,23 @@ class Neighbourhood:
         return out
 
     def summary(self, source: str, now: datetime) -> Summary | None:
-        """The last report of a server, or None before the first."""
+        """The last report of a server, or None before the first attempt."""
         at = self._reported.get(source)
-        if at is None:
+        if at is None and source not in self._failing:
             return None
-        return Summary(at, bool(self._lans.get(source)), len(self.devices(source, now)))
+        return Summary(
+            at,
+            bool(self._lans.get(source)),
+            len(self.devices(source, now)),
+            source in self._failing,
+        )
+
+    def label(self, mac: str) -> str | None:
+        """How a device was last shown: its name, or its first address."""
+        for seen in self._seen.values():
+            if (k := seen.get(mac)) is not None:
+                return k.sighting.name or k.sighting.addresses[0]
+        return None
 
     def seen_by(self, mac: str, now: datetime) -> list[str]:
         """The servers that saw this device within ``RETAIN``."""
@@ -244,6 +296,14 @@ class Neighbourhood:
 
     def keep(self, sources: Collection[str]) -> None:
         """Forget servers that are no longer configured."""
-        for table in (self._seen, self._own, self._excluded, self._lans, self._reported):
+        for table in (
+            self._seen,
+            self._own,
+            self._excluded,
+            self._lans,
+            self._reported,
+            self._active,
+        ):
             for source in [s for s in table if s not in sources]:
                 del table[source]
+        self._failing &= set(sources)

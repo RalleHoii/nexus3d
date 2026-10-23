@@ -134,12 +134,14 @@ describe("devices around a server (ADR 0027)", () => {
     servers = [
       { ...connected, discovery: { ...connected.discovery, state: "active", devices: 7 } },
       { ...connected, name: "nas-01", discovery: { ...connected.discovery, state: "container_only" } },
-      { ...connected, name: "old-01", discovery: { ...connected.discovery, state: "unsupported" } },
+      { ...connected, name: "old-01", discovery: { ...connected.discovery, state: "unsupported", devices: 2 } },
+      { ...connected, name: "nas-02", discovery: { ...connected.discovery, state: "failing", devices: 3 } },
     ];
     show();
     expect(await screen.findByText("7 devices found on its network.")).toBeDefined();
     expect(screen.getByText(/sees only its container network\. Start it with --network host/)).toBeDefined();
-    expect(screen.getByText(/does not offer device discovery/)).toBeDefined();
+    expect(screen.getByText(/does not offer device discovery.* 2 devices found before stay for a day\./)).toBeDefined();
+    expect(screen.getByText(/The last look for devices failed/)).toBeDefined();
   });
 
   it("turns discovery off and includes an excluded device again", async () => {
@@ -151,19 +153,13 @@ describe("devices around a server (ADR 0027)", () => {
     show();
     fireEvent.click(await screen.findByRole("button", { name: "Turn discovery off" }));
     await waitFor(() => {
-      expect(calls.find((c) => c.method === "PUT")?.body).toEqual({
-        enabled: false,
-        excluded: ["02:00:00:00:00:01", "02:00:00:00:00:20"],
-      });
+      expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ enabled: false });
     });
     const list = screen.getByRole("list", { name: "Excluded on pve-01" });
     expect(within(list).getByText("router.example.org")).toBeDefined();
     fireEvent.click(within(list).getAllByRole("button", { name: "Include again" })[0] as HTMLElement);
     await waitFor(() => {
-      expect(calls.filter((c) => c.method === "PUT").at(-1)?.body).toEqual({
-        enabled: true,
-        excluded: ["02:00:00:00:00:20"],
-      });
+      expect(calls.filter((c) => c.method === "PUT").at(-1)?.body).toEqual({ include: ["02:00:00:00:00:01"] });
     });
   });
 

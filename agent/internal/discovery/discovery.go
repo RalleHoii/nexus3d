@@ -179,8 +179,9 @@ func Build(interfaces []Interface, table []Neighbour, names func(netip.Addr) str
 		kept[i.Index] = i
 		subnets := []string{}
 		for _, p := range i.Prefixes {
-			if !p.Addr().IsLinkLocalUnicast() {
-				subnets = append(subnets, p.Masked().String())
+			// IPv6 privacy addresses share their /64: each subnet once.
+			if s := p.Masked().String(); !p.Addr().IsLinkLocalUnicast() && !slices.Contains(subnets, s) {
+				subnets = append(subnets, s)
 			}
 		}
 		report.Interfaces = append(report.Interfaces, Network{Name: i.Name, MAC: i.MAC.String(), Subnets: subnets})

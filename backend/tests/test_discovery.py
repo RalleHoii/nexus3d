@@ -19,6 +19,7 @@ from nexus3d.connectors.agent import AgentConnector, device_id, lan_id
 from nexus3d.connectors.discovery import (
     MAX_DEVICES,
     MAX_KEPT,
+    NEW_PER_REPORT,
     Neighbourhood,
     Report,
     Sighting,
@@ -29,6 +30,7 @@ from nexus3d.domain import RelationType, ResourceType
 from nexus3d.domain.clock import FixedClock
 from nexus3d.inventory.models import ResourceRow, SourceRow
 from nexus3d.main import create_app
+from nexus3d.sources import ConfiguredSource, sync_source
 from tests.support import make_settings, sign_in
 from tests.test_agents import Agent, Pipe, _connected, _hub, _server, run
 
@@ -138,41 +140,85 @@ def lan_report(*sightings: Sighting, macs: frozenset[str] = frozenset({HOST})) -
     return Report(macs, (("192.0.2.0/24", "eth0"),), sightings)
 
 
+def see(
+    hood: Neighbourhood,
+    source: str,
+    report: Report,
+    now: Any,
+    *,
+    docker: tuple[str, ...] = (),
+    excluded: tuple[str, ...] = (),
+) -> None:
+    """One sync of a server with discovery on."""
+    hood.configure(source, active=True, excluded=excluded)
+    hood.record(source, report, docker, now)
+
+
+def macs(hood: Neighbourhood, source: str, now: Any) -> list[str]:
+    return [k.sighting.mac for k in hood.devices(source, now)]
+
+
 def test_a_device_stays_a_day_after_it_was_last_seen(clock: FixedClock) -> None:
     hood = Neighbourhood()
-    hood.record("pve-01", lan_report(sighting(ROUTER)), [], [], clock.now())
+    see(hood, "pve-01", lan_report(sighting(ROUTER)), clock.now())
     clock.set(clock.now() + timedelta(hours=23))
-    hood.record("pve-01", lan_report(), [], [], clock.now())  # the kernel forgot it
-    assert [k.sighting.mac for k in hood.devices("pve-01", clock.now())] == [ROUTER]
+    see(hood, "pve-01", lan_report(), clock.now())  # the kernel forgot it
+    assert macs(hood, "pve-01", clock.now()) == [ROUTER]
     clock.set(clock.now() + timedelta(hours=2))
-    hood.record("pve-01", lan_report(), [], [], clock.now())
-    assert hood.devices("pve-01", clock.now()) == []
+    see(hood, "pve-01", lan_report(), clock.now())
+    assert macs(hood, "pve-01", clock.now()) == []
 
 
 def test_a_device_seen_by_two_servers_appears_once(clock: FixedClock) -> None:
     hood = Neighbourhood()
     now = clock.now()
-    hood.record(
-        "pve-02", lan_report(sighting(ROUTER), macs=frozenset({"02:00:00:00:00:b2"})), [], [], now
-    )
-    hood.record("pve-01", lan_report(sighting(ROUTER)), [], [], now)
-    assert [k.sighting.mac for k in hood.devices("pve-01", now)] == [ROUTER]
-    assert hood.devices("pve-02", now) == []
+    see(hood, "pve-02", lan_report(sighting(ROUTER), macs=frozenset({"02:00:00:00:00:b2"})), now)
+    see(hood, "pve-01", lan_report(sighting(ROUTER)), now)
+    assert macs(hood, "pve-01", now) == [ROUTER]
+    assert macs(hood, "pve-02", now) == []
     assert hood.seen_by(ROUTER, now) == ["pve-01", "pve-02"]
-    # Excluded where it would be shown: then it is not shown under the next either
-    # only if that one excludes it too (the console excludes it on both).
-    hood.record("pve-01", lan_report(sighting(ROUTER)), [], [ROUTER], now)
-    assert hood.devices("pve-01", now) == []
-    assert [k.sighting.mac for k in hood.devices("pve-02", now)] == [ROUTER]
+    # Where one server excludes it, the next shows it (the console excludes it on all).
+    see(hood, "pve-01", lan_report(sighting(ROUTER)), now, excluded=(ROUTER,))
+    assert macs(hood, "pve-01", now) == []
+    assert macs(hood, "pve-02", now) == [ROUTER]
+
+
+def test_a_server_with_discovery_off_claims_nothing(clock: FixedClock) -> None:
+    """Review M1: the first server switched off kept its devices from the next."""
+    hood = Neighbourhood()
+    now = clock.now()
+    see(hood, "a", lan_report(sighting(ROUTER)), now)
+    see(hood, "b", lan_report(sighting(ROUTER), macs=frozenset({"02:00:00:00:00:b2"})), now)
+    assert (macs(hood, "a", now), macs(hood, "b", now)) == ([ROUTER], [])
+    hood.configure("a", active=False, excluded=())
+    assert (macs(hood, "a", now), macs(hood, "b", now)) == ([], [ROUTER])
+
+
+def test_exclusions_apply_without_a_new_report(clock: FixedClock) -> None:
+    """Review M2: exclude and include waited for a successful report."""
+    hood = Neighbourhood()
+    now = clock.now()
+    see(hood, "a", lan_report(sighting(ROUTER)), now)
+    hood.configure("a", active=True, excluded=(ROUTER,))  # the next read fails
+    hood.failed("a")
+    assert macs(hood, "a", now) == []
+    hood.configure("a", active=True, excluded=())
+    assert macs(hood, "a", now) == [ROUTER]
+    summary = hood.summary("a", now)
+    assert summary is not None and summary.failing
+    see(hood, "a", lan_report(sighting(ROUTER)), now)
+    summary = hood.summary("a", now)
+    assert summary is not None and not summary.failing
+    assert hood.label(ROUTER) == "192.0.2.1"
 
 
 def test_an_agent_host_is_never_a_device(clock: FixedClock) -> None:
     hood = Neighbourhood()
     now = clock.now()
     other = "02:00:00:00:00:b2"
-    hood.record("pve-02", lan_report(macs=frozenset({other})), [], [], now)
-    hood.record("pve-01", lan_report(sighting(other), sighting(NAS, "192.0.2.20")), [], [], now)
-    assert [k.sighting.mac for k in hood.devices("pve-01", now)] == [NAS]
+    see(hood, "pve-02", lan_report(macs=frozenset({other})), now)
+    see(hood, "pve-01", lan_report(sighting(other), sighting(NAS, "192.0.2.20")), now)
+    assert macs(hood, "pve-01", now) == [NAS]
 
 
 def test_addresses_inside_docker_networks_are_ignored(clock: FixedClock) -> None:
@@ -184,7 +230,7 @@ def test_addresses_inside_docker_networks_are_ignored(clock: FixedClock) -> None
         (("172.17.0.0/16", "eth0"),),
         (sighting(ROUTER, "172.17.0.1", "172.17.0.0/16"),),
     )
-    hood.record("pve-01", bridge, ["172.17.0.0/16", "not a subnet"], [], now)
+    see(hood, "pve-01", bridge, now, docker=("172.17.0.0/16", "not a subnet"))
     summary = hood.summary("pve-01", now)
     assert summary is not None and not summary.sees_lan and summary.devices == 0
     assert hood.lans("pve-01") == ()
@@ -193,25 +239,30 @@ def test_addresses_inside_docker_networks_are_ignored(clock: FixedClock) -> None
 
 def test_a_lan_that_keeps_inventing_devices_is_bounded(clock: FixedClock) -> None:
     hood = Neighbourhood()
-    for batch in range(3):
+    for batch in range(12):
         devices = [
             sighting(f"02:00:{batch:02x}:00:{i // 256:02x}:{i % 256:02x}") for i in range(1000)
         ]
-        hood.record("pve-01", lan_report(*devices), [], [], clock.now())
+        see(hood, "pve-01", lan_report(*devices), clock.now())
+        # Few new ones a report: the inventory fills slowly.
+        assert len(hood.devices("pve-01", clock.now())) <= min(
+            MAX_KEPT, (batch + 1) * NEW_PER_REPORT
+        )
         clock.set(clock.now() + timedelta(minutes=1))
-    kept = hood.devices("pve-01", clock.now())
-    assert len(kept) == MAX_KEPT
-    # The oldest went: of the first batch only what still fits.
-    first = sum(1 for k in kept if k.sighting.mac.startswith("02:00:00:"))
-    assert first == MAX_KEPT - 2000
+    assert len(hood.devices("pve-01", clock.now())) == MAX_KEPT
+    # A device seen again is no new one.
+    known = macs(hood, "pve-01", clock.now())[0]
+    see(hood, "pve-01", lan_report(sighting(known)), clock.now())
+    assert known in macs(hood, "pve-01", clock.now())
 
 
 def test_forgotten_servers_leave_nothing(clock: FixedClock) -> None:
     hood = Neighbourhood()
-    hood.record("pve-01", lan_report(sighting(ROUTER)), [], [], clock.now())
+    see(hood, "pve-01", lan_report(sighting(ROUTER)), clock.now())
     hood.keep(["nas-01"])
     assert hood.summary("pve-01", clock.now()) is None
     assert hood.seen_by(ROUTER, clock.now()) == []
+    assert macs(hood, "pve-01", clock.now()) == []
 
 
 # --- the connector ---
@@ -394,6 +445,13 @@ def _server_view(client: TestClient, name: str) -> dict[str, Any]:
     return found
 
 
+def _exclude(client: TestClient, server: str, mac: str, name: str = "router") -> int:
+    status: int = client.post(
+        "/api/v1/agents/exclude", json={"resource_id": _device(client, server, mac, name)}
+    ).status_code
+    return status
+
+
 def test_discovery_is_on_by_default_and_can_be_switched_off(client: TestClient) -> None:
     assert client.post("/api/v1/agents", json={"name": "pve-01"}).status_code == 201
     view = _server_view(client, "pve-01")["discovery"]
@@ -404,20 +462,36 @@ def test_discovery_is_on_by_default_and_can_be_switched_off(client: TestClient) 
         "reported_at": None,
         "excluded": [],
     }
-    changed = client.put(
-        "/api/v1/agents/pve-01/discovery",
-        json={"enabled": False, "excluded": ["02-00-00-00-00-AA", NAS]},
-    )
+    assert _exclude(client, "pve-01", NAS) == 204
+    assert _exclude(client, "pve-01", ROUTER) == 204
+    changed = client.put("/api/v1/agents/pve-01/discovery", json={"enabled": False})
     assert changed.status_code == 200, changed.text
     assert changed.json()["discovery"]["state"] == "off"
-    assert [e["mac"] for e in changed.json()["discovery"]["excluded"]] == [NAS, HOST]
+    # Turning it off keeps what is excluded.
+    assert [e["mac"] for e in changed.json()["discovery"]["excluded"]] == [ROUTER, NAS]
     exported = client.get("/api/v1/settings/export").text
     assert "discovery: false" in exported and NAS in exported
-    bad = client.put("/api/v1/agents/pve-01/discovery", json={"enabled": True, "excluded": ["x"]})
+    included = client.put(
+        "/api/v1/agents/pve-01/discovery", json={"include": ["02-00-00-00-00-01"]}
+    )
+    assert [e["mac"] for e in included.json()["discovery"]["excluded"]] == [NAS]
+    assert included.json()["discovery"]["enabled"] is False
+    bad = client.put("/api/v1/agents/pve-01/discovery", json={"include": ["x"]})
     assert bad.status_code == 422
     assert client.put("/api/v1/agents/nope/discovery", json={"enabled": True}).status_code == 404
     audit = client.get("/api/v1/audit").json()
-    assert any("discovery off, 2 excluded" in (e.get("detail") or "") for e in audit["items"])
+    details = [e.get("detail") or "" for e in audit["items"]]
+    assert "server pve-01: discovery off" in details
+    assert f"server pve-01: included again: {ROUTER}" in details
+
+
+def test_a_change_never_drops_an_exclusion_made_meanwhile(client: TestClient) -> None:
+    """Review M4: the switch sent the whole list from an old page."""
+    assert client.post("/api/v1/agents", json={"name": "pve-01"}).status_code == 201
+    assert _exclude(client, "pve-01", ROUTER) == 204  # in another tab
+    client.put("/api/v1/agents/pve-01/discovery", json={"enabled": False})
+    client.put("/api/v1/agents/pve-01/discovery", json={"include": [NAS]})
+    assert [e["mac"] for e in _server_view(client, "pve-01")["discovery"]["excluded"]] == [ROUTER]
 
 
 def test_excluding_a_device_hides_it_under_every_server_that_sees_it(client: TestClient) -> None:
@@ -425,18 +499,19 @@ def test_excluding_a_device_hides_it_under_every_server_that_sees_it(client: Tes
         assert client.post("/api/v1/agents", json={"name": name}).status_code == 201
     context = client.app.state.context  # type: ignore[attr-defined]
     now = context.clock.now()
+    named = Sighting(ROUTER, ("192.0.2.1",), ("192.0.2.0/24",), False, "router.example.org")
     for name in ("nas-01", "pve-01"):
-        context.discovery.record(name, lan_report(sighting(ROUTER)), [], [], now)
-    router = _device(client, "nas-01", ROUTER, "router.example.org")
-    assert client.post("/api/v1/agents/exclude", json={"resource_id": router}).status_code == 204
+        see(context.discovery, name, lan_report(named), now)
+    assert _exclude(client, "nas-01", ROUTER, "router.example.org") == 204
     for name in ("nas-01", "pve-01"):
         excluded = _server_view(client, name)["discovery"]["excluded"]
-        assert [e["mac"] for e in excluded] == [ROUTER]
-    assert (
-        _server_view(client, "nas-01")["discovery"]["excluded"][0]["name"] == "router.example.org"
-    )
-    # Shown under neither now.
-    assert context.discovery.summary("pve-01", now).devices == 0
+        assert excluded == [{"mac": ROUTER, "name": "router.example.org"}]
+    # Gone at once, also while the servers' syncs fail (their agents are offline).
+    with context.session_factory() as session:
+        assert (
+            session.scalar(select(ResourceRow).where(ResourceRow.external_id == device_id(ROUTER)))
+            is None
+        )
 
 
 def test_only_discovered_devices_can_be_excluded(client: TestClient) -> None:
@@ -466,3 +541,115 @@ def test_a_server_from_nexus_yaml_is_changed_there(tmp_path: Path, clock: FixedC
         assert (
             client.post("/api/v1/agents/exclude", json={"resource_id": router}).status_code == 409
         )
+
+
+def test_a_device_a_yaml_server_already_excludes_can_be_excluded_elsewhere(
+    tmp_path: Path, clock: FixedClock
+) -> None:
+    """Review M3: the server in nexus.yaml that already excluded it blocked the rest."""
+    config = tmp_path / "nexus.yaml"
+    source = {"kind": "agent", "name": "a-yaml", "excluded": [ROUTER]}
+    config.write_text(yaml.safe_dump({"sources": [source]}))
+    url = f"sqlite:///{tmp_path / 'nexus3d.db'}"
+    with TestClient(create_app(make_settings(url, config=config), clock)) as client:
+        sign_in(client)
+        assert client.post("/api/v1/agents", json={"name": "b-ui"}).status_code == 201
+        context = client.app.state.context  # type: ignore[attr-defined]
+        for name in ("a-yaml", "b-ui"):
+            hood_excluded = (ROUTER,) if name == "a-yaml" else ()
+            see(
+                context.discovery,
+                name,
+                lan_report(sighting(ROUTER)),
+                clock.now(),
+                excluded=hood_excluded,
+            )
+        assert _exclude(client, "b-ui", ROUTER) == 204
+        assert [e["mac"] for e in _server_view(client, "b-ui")["discovery"]["excluded"]] == [ROUTER]
+
+
+# --- review: hostile reports ---
+
+
+def test_text_after_a_newline_is_no_hardware_address_name_or_interface() -> None:
+    parsed = parse_report(
+        report(
+            {**device(ROUTER + "\n", "192.0.2.1"), "name": "router"},
+            device(NAS, "192.0.2.20", name="nas\n"),
+            interfaces=[
+                {"name": "eth0", "mac": HOST, "subnets": ["192.0.2.0/24"]},
+                {"name": "eth1\n", "mac": "02:00:00:00:00:cc", "subnets": ["198.51.100.0/24"]},
+            ],
+        )
+    )
+    assert [d.mac for d in parsed.devices] == [NAS]
+    assert parsed.devices[0].name is None
+    assert parsed.subnets == (("192.0.2.0/24", "eth0"),)
+
+
+def test_scoped_or_overlong_addresses_and_catch_all_subnets_are_refused() -> None:
+    parsed = parse_report(
+        report(
+            device(ROUTER, "2001:db8::5%<img src=x>" + "A" * 300),
+            device(NAS, "2001:db8::6%eth0"),
+            device("02:00:00:00:00:30", "203.0.113.9"),
+            interfaces=[
+                {
+                    "name": "eth0",
+                    "mac": HOST,
+                    "subnets": ["2001:db8::/64", "0.0.0.0/0", "::/0", "10.0.0.0/7"],
+                },
+            ],
+        )
+    )
+    assert parsed.devices == ()
+    assert parsed.subnets == (("2001:db8::/64", "eth0"),)
+
+
+def test_a_deeply_nested_report_does_not_fail_the_server(clock: FixedClock) -> None:
+    hood = Neighbourhood()
+    ops = Ops(b"[" * 100_000 + b"]" * 100_000)
+    snapshot = asyncio.run(connector(clock, ops, hood).sync_resources())
+    assert "host" in {r.external_id for r in snapshot.resources}
+    summary = hood.summary("pve-01", clock.now())
+    assert summary is not None and summary.failing
+
+
+def test_a_macvlan_network_on_the_lan_does_not_hide_the_lan(clock: FixedClock) -> None:
+    """Review M6: Pi-hole on macvlan 192.0.2.0/24 made the whole LAN disappear."""
+    saved = DOCKER["list_networks"]
+    DOCKER["list_networks"] = [
+        *saved,
+        {"Name": "lan", "Driver": "macvlan", "IPAM": {"Config": [{"Subnet": "192.0.2.0/24"}]}},
+    ]
+    try:
+        ops = Ops(report(device(ROUTER, "192.0.2.1")))
+        snapshot = asyncio.run(connector(clock, ops, Neighbourhood()).sync_resources())
+    finally:
+        DOCKER["list_networks"] = saved
+    assert device_id(ROUTER) in {r.external_id for r in snapshot.resources}
+
+
+# --- review: what anyone on the LAN can make the console store ---
+
+
+def test_devices_that_are_gone_leave_no_rows(
+    session_factory: SessionFactory, clock: FixedClock
+) -> None:
+    """Review H1: every invented hardware address stayed as a removed row for good."""
+    hood = Neighbourhood()
+    for batch in range(12):
+        devices = [
+            device(f"02:00:{batch:02x}:00:{i // 256:02x}:{i % 256:02x}", f"192.0.2.{i % 250 + 1}")
+            for i in range(250)
+        ]
+        clock.set(clock.now() + timedelta(hours=3))  # each batch outlives the last
+        source = ConfiguredSource("pve-01", connector(clock, Ops(report(*devices)), hood))
+        asyncio.run(sync_source(source, session_factory, clock))
+    with session_factory() as session:
+        rows = session.scalars(
+            select(ResourceRow).where(ResourceRow.external_id.startswith("device:"))
+        ).all()
+        assert len(rows) <= MAX_KEPT
+        assert all(r.removed_at is None for r in rows)
+        assert len(rows) == len(hood.devices("pve-01", clock.now())) > NEW_PER_REPORT

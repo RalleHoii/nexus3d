@@ -44,6 +44,10 @@ class RelationRecord:
 class InventorySnapshot:
     resources: Sequence[ResourceRecord]
     relations: Sequence[RelationRecord]
+    transient: tuple[str, ...] = ()
+    """External-id prefixes of resources that are deleted, not kept as removed, once
+    they are no longer reported: devices found on a LAN, which anyone there can
+    invent (ADR 0027)."""
 
 
 @dataclass(frozen=True, slots=True)

@@ -572,8 +572,9 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
 ### Devices around agent hosts (ADR 0027, maintainer's request; method Claude's choice)
 
 - Agent: operation `neighbours`, answered by the agent itself from one netlink dump of
-  the kernel's neighbour table (IPv4 and IPv6) and the interface list: no packet sent,
-  no process, no capability. Only the host's real networks (virtual interfaces by
+  the kernel's neighbour table (IPv4 and IPv6) and the interface list: nothing sent to
+  the devices (reverse-DNS questions only, `NEXUS3D_DISCOVERY_NAMES=off`), no process,
+  no capability. Only the host's real networks (virtual interfaces by
   name, Docker's own networks), only devices that answered or are known, bounded (32
   interfaces, 1024 devices, 8 addresses); reverse-DNS names in the background (8 at a
   time, 2 s, cached for an hour, validated). `NEXUS3D_DISCOVERY=off` withdraws it. Tests:
@@ -591,6 +592,16 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   `--network host` unless unticked.
 - E2E: `servers.spec.ts` runs the real agent; here it found this machine's gateway and
   the device was excluded through its menu.
+- Independent review: 1 high, 6 medium, 6 low findings, all addressed with tests that
+  fail without the fix: rows of devices invented on the LAN were kept for good (now
+  deleted once no longer shown; 256 new a report); a server with discovery off kept
+  claiming devices; exclusions waited for a successful report; a device a nexus.yaml
+  server already excluded could not be excluded elsewhere; the switch could undo an
+  exclusion made meanwhile (now changes, not lists); a newline, a scoped IPv6 address,
+  a catch-all subnet or deeply nested JSON got past the checks or failed the whole
+  sync; a macvlan network on the LAN hid the LAN; repeated IPv6 subnets crowded out
+  others; only 8 names a sync were looked up (now a queue); "no packet sent" was not
+  true of reverse DNS (wording, and a switch); no state for a failing read.
 - Chosen against: ping or ARP sweeps (raw sockets or scan-like traffic), mDNS/SSDP
   listening (parsing untrusted multicast), nmap (a subprocess). A device the host
   never talks to does not appear; an opt-in sweep can follow if needed.

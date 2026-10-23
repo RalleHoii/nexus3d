@@ -12,8 +12,9 @@ over `wss://`, so it works behind NAT and opens no port.
   `archive` or `export`.
 - One more operation, `neighbours`, never reaches Docker (ADR 0027): the agent reads
   which devices its host's kernel knows as neighbours (one netlink dump, IPv4 and
-  IPv6) and the host's interfaces, and the console shows them. It sends no packet to
-  the network and needs no capability; it takes no parameters. It needs the host's
+  IPv6) and the host's interfaces, and the console shows them. It sends nothing to the
+  devices and needs no capability; it takes no parameters. Names come from reverse DNS
+  through the host's resolver. It needs the host's
   network (`--network host`) to see more than Docker's bridge. `NEXUS3D_DISCOVERY=off`
   turns it off.
 - On the first start it creates an Ed25519 key pair in `/data`; the private key never
@@ -46,6 +47,7 @@ The token is needed once; afterwards the agent signs in with its key.
 | `NEXUS3D_AGENT_INSECURE=1` | Allow `http://`, only to loopback or private addresses |
 | `DOCKER_SOCKET` | Default `/var/run/docker.sock` |
 | `NEXUS3D_DISCOVERY=off` | Do not offer the devices around the host (ADR 0027) |
+| `NEXUS3D_DISCOVERY_NAMES=off` | Find devices, but ask no reverse-DNS questions |
 
 ## Develop
 

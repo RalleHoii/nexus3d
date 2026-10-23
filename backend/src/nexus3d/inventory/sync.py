@@ -6,7 +6,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from nexus3d.connectors.base import InventorySnapshot, StatusObservation
@@ -74,6 +74,19 @@ def _apply_resources(
         row.external_id: row
         for row in session.scalars(select(ResourceRow).where(ResourceRow.source_id == source.id))
     }
+    if snapshot.transient:
+        # Gone for good, with their relations and samples (the database cascades).
+        reported = {r.external_id for r in snapshot.resources}
+        gone = [
+            stale
+            for ext, stale in existing.items()
+            if ext.startswith(snapshot.transient) and ext not in reported
+        ]
+        if gone:
+            for stale in gone:
+                session.expunge(stale)
+                del existing[stale.external_id]
+            session.execute(delete(ResourceRow).where(ResourceRow.id.in_([g.id for g in gone])))
     by_external: dict[str, ResourceRow] = {}
     for record in snapshot.resources:
         row = existing.get(record.external_id)

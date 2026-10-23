@@ -53,7 +53,7 @@ First version for self-hosters.
   token and its own Ed25519 key, and answers six fixed read operations; Settings →
   Servers adds, revokes and removes servers and shows the agent's snippet.
 - Devices around agent hosts (ADR 0027): the agent reads its host's neighbour table
-  (no scan, no packet sent) and the devices appear by themselves, with their subnet;
+  (no scan, nothing sent to the devices) and the devices appear by themselves, with their subnet;
   "Exclude from discovery" hides one for good, Settings → Servers includes it again or
   turns discovery off per server; `NEXUS3D_DISCOVERY=off` on the host.
 - The city (ADR 0018), the default 3D view: districts per zone, buildings by type,

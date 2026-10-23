@@ -323,7 +323,7 @@ export interface paths {
         get?: never;
         /**
          * Set Discovery
-         * @description Turn discovery on or off for the server and set its excluded devices.
+         * @description Turn discovery on or off for the server, or show excluded devices again.
          */
         put: operations["setDiscovery"];
         post?: never;
@@ -2526,12 +2526,16 @@ export interface components {
             /** Password */
             password: string;
         };
-        /** DiscoveryInput */
+        /**
+         * DiscoveryInput
+         * @description A change, applied to the stored state: nothing another admin did in the
+         *     meantime is overwritten.
+         */
         DiscoveryInput: {
             /** Enabled */
-            enabled: boolean;
-            /** Excluded */
-            excluded?: string[];
+            enabled?: boolean | null;
+            /** Include */
+            include?: string[];
         };
         /**
          * DiscoveryView
@@ -2550,7 +2554,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "off" | "disconnected" | "unsupported" | "waiting" | "container_only" | "active";
+            state: "off" | "disconnected" | "unsupported" | "waiting" | "failing" | "container_only" | "active";
         };
         /** DockerSourceConfig */
         DockerSourceConfig: {

@@ -65,7 +65,7 @@ func run(log *slog.Logger) error {
 		PrivateOnly: strings.HasPrefix(url, "ws://"),
 	}
 	if s.Discovery {
-		config.Discovery = discovery.NewCollector()
+		config.Discovery = discovery.NewCollector(!strings.EqualFold(os.Getenv("NEXUS3D_DISCOVERY_NAMES"), "off"))
 	}
 	a := agent.New(
 		config,

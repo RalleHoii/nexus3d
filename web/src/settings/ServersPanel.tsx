@@ -77,7 +77,7 @@ function Join({ join, server, onDone }: { join: ServerJoin; server: Server | und
           <span className="text-fg">Find the devices on this server&apos;s network</span>
           <span className="block text-xs text-faint">
             Runs the agent in the host&apos;s network, so it can read which devices the host talks to. It sends
-            nothing to them and still opens no port.
+            nothing to them and still opens no port; names come from the server&apos;s DNS.
           </span>
         </label>
       </div>
@@ -106,6 +106,7 @@ const DISCOVERY: Record<Server["discovery"]["state"], string> = {
   disconnected: "Device discovery starts when the agent is connected.",
   unsupported: "This agent does not offer device discovery: an older version, or NEXUS3D_DISCOVERY=off on the server.",
   waiting: "Looking for devices…",
+  failing: "The last look for devices failed; the devices found before stay for a day.",
   container_only: "The agent sees only its container network. Start it with --network host to find devices.",
   active: "",
 };
@@ -119,13 +120,15 @@ function Discovery({ server }: { server: Server }) {
   const client = useQueryClient();
   const d = server.discovery;
   const change = useMutation({
-    mutationFn: (next: { enabled: boolean; excluded: string[] }) => api.setDiscovery(server.name, next),
+    // Changes, not the whole list: nothing excluded meanwhile elsewhere is undone.
+    mutationFn: (change: { enabled?: boolean; include?: string[] }) => api.setDiscovery(server.name, change),
     onSettled: () => {
       reload(client, ["servers", "settings", "sources", "topology"]);
     },
   });
-  const excluded = d.excluded.map((e) => e.mac);
-  const text = d.state === "active" ? `${plural(d.devices, "device", "devices")} found on its network.` : DISCOVERY[d.state];
+  const earlier = d.devices && d.state !== "active" && d.state !== "off" ? ` ${plural(d.devices, "device", "devices")} found before stay for a day.` : "";
+  const text =
+    d.state === "active" ? `${plural(d.devices, "device", "devices")} found on its network.` : DISCOVERY[d.state] + (d.state === "failing" ? "" : earlier);
   return (
     <div className="mt-1 text-xs text-faint">
       <div className="flex flex-wrap items-center gap-2">
@@ -135,7 +138,7 @@ function Discovery({ server }: { server: Server }) {
             type="button"
             className={small}
             disabled={change.isPending}
-            onClick={() => { change.mutate({ enabled: !d.enabled, excluded }); }}
+            onClick={() => { change.mutate({ enabled: !d.enabled }); }}
           >
             {d.enabled ? "Turn discovery off" : "Turn discovery on"}
           </button>
@@ -155,7 +158,7 @@ function Discovery({ server }: { server: Server }) {
                     className={small}
                     disabled={change.isPending}
                     onClick={() => {
-                      change.mutate({ enabled: d.enabled, excluded: excluded.filter((m) => m !== e.mac) });
+                      change.mutate({ include: [e.mac] });
                     }}
                   >
                     Include again

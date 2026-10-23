@@ -23,7 +23,7 @@ from nexus3d.api.problems import PROBLEM_RESPONSES
 from nexus3d.api.security import AdminDep, CurrentUser
 from nexus3d.api.v1.changes import Changed, apply_change
 from nexus3d.audit.log import record
-from nexus3d.config import MAX_EXCLUDED, NAME, AgentSourceConfig, MacAddress
+from nexus3d.config import MAC, MAX_EXCLUDED, NAME, AgentSourceConfig, MacAddress
 from nexus3d.domain import AuditAction, AuditOutcome, ResourceType
 from nexus3d.inventory.models import ResourceRow, SourceRow
 from nexus3d.preferences import store
@@ -55,18 +55,25 @@ class DiscoveryView(BaseModel):
     """Devices around the server (ADR 0027)."""
 
     enabled: bool
-    state: Literal["off", "disconnected", "unsupported", "waiting", "container_only", "active"]
+    state: Literal[
+        "off", "disconnected", "unsupported", "waiting", "failing", "container_only", "active"
+    ]
     """Off in the console; agent not connected; agent too old or discovery off on the
-    host; no report yet; sees only its container network; or reading the host's."""
+    host; no report yet; the last read failed; sees only its container network; or
+    reading the host's."""
     devices: int
     reported_at: datetime | None
     excluded: list[ExcludedDevice]
 
 
 class DiscoveryInput(BaseModel):
+    """A change, applied to the stored state: nothing another admin did in the
+    meantime is overwritten."""
+
     model_config = ConfigDict(extra="forbid")
-    enabled: bool
-    excluded: list[MacAddress] = Field(default_factory=list, max_length=MAX_EXCLUDED)
+    enabled: bool | None = None
+    include: list[MacAddress] = Field(default_factory=list, max_length=MAX_EXCLUDED)
+    """Excluded devices to show again."""
 
 
 class ExcludeInput(BaseModel):
@@ -170,13 +177,15 @@ def _discovery(
     session: Session, context: AppContext, config: AgentSourceConfig, connected: bool
 ) -> DiscoveryView:
     rows = _device_rows(session, config.name)
-    names = {r.external_id.removeprefix(DEVICE_PREFIX): r.name for r in rows}
-    excluded = [ExcludedDevice(mac=m, name=names.get(m)) for m in config.excluded]
+    hood = context.discovery
+    excluded = [
+        ExcludedDevice(mac=m, name=hood.label(m) if hood else None) for m in config.excluded
+    ]
     shown = sum(1 for r in rows if r.removed_at is None)
-    summary = (
-        context.discovery.summary(config.name, context.clock.now()) if context.discovery else None
-    )
-    state: Literal["off", "disconnected", "unsupported", "waiting", "container_only", "active"]
+    summary = hood.summary(config.name, context.clock.now()) if hood else None
+    state: Literal[
+        "off", "disconnected", "unsupported", "waiting", "failing", "container_only", "active"
+    ]
     if not config.discovery:
         state = "off"
     elif not connected:
@@ -185,6 +194,8 @@ def _discovery(
         state = "unsupported"
     elif summary is None:
         state = "waiting"
+    elif summary.failing:
+        state = "failing"
     else:
         state = "active" if summary.sees_lan else "container_only"
     return DiscoveryView(
@@ -365,7 +376,7 @@ async def set_discovery(
     context: ContextDep,
     user: AdminDep,
 ) -> ServerView:
-    """Turn discovery on or off for the server and set its excluded devices."""
+    """Turn discovery on or off for the server, or show excluded devices again."""
     _, fixed = _server(session, context, name)
     if fixed:
         raise HTTPException(409, "This server is declared in nexus.yaml: change it there")
@@ -377,11 +388,13 @@ async def set_discovery(
         )
         if current is None:
             raise HTTPException(404, "No such server")
-        updated = current.model_copy(
-            update={"discovery": body.enabled, "excluded": sorted(set(body.excluded))}
-        )
-        state = "on" if body.enabled else "off"
-        detail = f"server {name}: discovery {state}, {len(updated.excluded)} excluded"
+        enabled = current.discovery if body.enabled is None else body.enabled
+        excluded = sorted(set(current.excluded) - set(body.include))
+        updated = current.model_copy(update={"discovery": enabled, "excluded": excluded})
+        parts = [] if body.enabled is None else [f"discovery {'on' if enabled else 'off'}"]
+        if body.include:
+            parts.append(f"included again: {', '.join(sorted(set(body.include)))}")
+        detail = f"server {name}: {'; '.join(parts) or 'unchanged'}"
         return Changed(_replace(p, updated), detail)
 
     await apply_change(context, user, change)
@@ -407,12 +420,13 @@ async def exclude_device(
         raise HTTPException(404, "No such discovered device")
     mac = row.external_id.removeprefix(DEVICE_PREFIX)
     servers = _servers(context, store.load(session))
-    if source.name not in servers:
+    if source.name not in servers or not MAC.fullmatch(mac):
         raise HTTPException(404, "No such discovered device")
     seen = {source.name}
     if context.discovery is not None:
         seen |= set(context.discovery.seen_by(mac, context.clock.now()))
-    targets = sorted(n for n in seen if n in servers)
+    # Where it is excluded already, nothing is to change (a server in nexus.yaml too).
+    targets = sorted(n for n in seen if n in servers and mac not in servers[n][0].excluded)
     if fixed := [n for n in targets if servers[n][1]]:
         raise HTTPException(
             409, f"Seen by a server declared in nexus.yaml ({', '.join(fixed)}): exclude it there"
@@ -426,7 +440,19 @@ async def exclude_device(
             else s
             for s in p.sources
         ]
-        detail = f"device {mac} excluded from discovery on {', '.join(targets)}"
-        return Changed(p.model_copy(update={"sources": sources}), detail)
+        detail = f"device {mac} excluded from discovery on {', '.join(targets) or 'none'}"
+
+        def gone(s: Session) -> None:
+            # Gone at once, also while a server's sync fails (its agent offline).
+            s.execute(
+                delete(ResourceRow).where(
+                    ResourceRow.external_id == f"{DEVICE_PREFIX}{mac}",
+                    ResourceRow.source_id.in_(
+                        select(SourceRow.id).where(SourceRow.name.in_(sorted(seen)))
+                    ),
+                )
+            )
+
+        return Changed(p.model_copy(update={"sources": sources}), detail, also=gone)
 
     await apply_change(context, user, change)

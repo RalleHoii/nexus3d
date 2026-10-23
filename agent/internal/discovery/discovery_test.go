@@ -306,12 +306,48 @@ func TestCollectReadsThisHost(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the neighbour table is read on Linux only")
 	}
-	body, err := NewCollector().Collect(context.Background())
+	body, err := NewCollector(true).Collect(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	var report Report
 	if err := json.Unmarshal(body, &report); err != nil || report.Devices == nil || report.Interfaces == nil {
 		t.Fatalf("%s: %v", body, err)
+	}
+}
+
+func TestEveryMissingNameIsLookedUpNotOnlyTheFirstFew(t *testing.T) {
+	var calls atomic.Int32
+	names := NewNames(func(context.Context, string) ([]string, error) {
+		calls.Add(1)
+		return nil, nil
+	})
+	for i := range 600 {
+		names.Get(netip.AddrFrom4([4]byte{192, 0, 2, byte(i)}))
+		if i%250 == 0 {
+			names.Get(netip.MustParseAddr(fmt.Sprintf("2001:db8::%x", i+1)))
+		}
+	}
+	names.Wait()
+	// 256 distinct IPv4 addresses (the last byte wraps) and 3 IPv6 ones.
+	if calls.Load() != 259 {
+		t.Errorf("%d lookups, want 259", calls.Load())
+	}
+}
+
+func TestEachSubnetIsReportedOnce(t *testing.T) {
+	eth := Interface{Index: 2, Name: "eth0", MAC: mac("02:00:00:00:00:aa"), Flags: net.FlagUp | net.FlagBroadcast, Prefixes: []netip.Prefix{
+		netip.MustParsePrefix("2001:db8::10/64"), netip.MustParsePrefix("2001:db8::11/64"), netip.MustParsePrefix("2001:db8::12/64"),
+		netip.MustParsePrefix("192.0.2.10/24"),
+	}}
+	got := Build([]Interface{eth}, nil, noNames)
+	if strings.Join(got.Interfaces[0].Subnets, " ") != "2001:db8::/64 192.0.2.0/24" {
+		t.Errorf("subnets: %v", got.Interfaces[0].Subnets)
+	}
+}
+
+func TestWithoutNamesNoQuestionIsAsked(t *testing.T) {
+	if NewCollector(false).name(netip.MustParseAddr("192.0.2.1")) != "" {
+		t.Error("a name without names")
 	}
 }
