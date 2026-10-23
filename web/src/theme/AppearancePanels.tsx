@@ -24,9 +24,12 @@ export function MyTheme() {
   const save = useMutation({
     mutationFn: (theme: ThemeId | null) => api.setMyTheme(theme),
     onMutate: (theme) => {
+      const before = known(client.getQueryData<SessionInfo>(["session"])?.theme);
       client.setQueryData<SessionInfo>(["session"], (s) => (s ? { ...s, theme } : s));
+      return { before };
     },
-    onError: () => {
+    onError: (_error, _theme, context) => {
+      setChosen(context?.before ?? null);
       void client.invalidateQueries({ queryKey: ["session"] });
     },
   });
@@ -69,6 +72,9 @@ export function AppearancePanel({ settings }: PanelProps) {
     onSuccess: (next: ConsoleSettings) => {
       client.setQueryData(["settings"], next);
       client.setQueryData(["appearance"], { theme_default: next.appearance.theme_default });
+    },
+    onError: () => {
+      setValue(known(settings.appearance.theme_default)); // the stored one
     },
   });
   return (

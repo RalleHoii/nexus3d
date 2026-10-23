@@ -5,7 +5,16 @@
  */
 import { useFrame, useThree } from "@react-three/fiber";
 import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
-import { type PerspectiveCamera, Plane, Raycaster, Vector2, Vector3 } from "three";
+import {
+  type Material,
+  type Mesh,
+  type PerspectiveCamera,
+  Plane,
+  Raycaster,
+  type Texture,
+  Vector2,
+  Vector3,
+} from "three";
 
 /** A DOM label pinned to a point in the scene. */
 export interface Anchor {
@@ -49,19 +58,28 @@ export function LabelLayer({ anchors, elements }: { anchors: readonly Anchor[]; 
   );
 }
 
-export function LabelProjector({ anchors, elements }: { anchors: readonly Anchor[]; elements: AnchorElements }) {
+/** Moves the labels; `always` names one shown however far away (the hovered one). */
+export function LabelProjector({
+  anchors,
+  elements,
+  always = null,
+}: {
+  anchors: readonly Anchor[];
+  elements: AnchorElements;
+  always?: string | null;
+}) {
   const v = useMemo(() => new Vector3(), []);
   const invalidate = useThree((s) => s.invalidate);
   // New or changed labels need a frame to be positioned.
   useEffect(() => {
     invalidate();
-  }, [anchors, invalidate]);
+  }, [anchors, always, invalidate]);
   useFrame(({ camera, size }) => {
     for (const a of anchors) {
       const el = elements.current.get(a.key);
       if (!el) continue;
       v.set(a.x, a.y, a.z);
-      const close = a.near === undefined || camera.position.distanceTo(v) < a.near;
+      const close = a.near === undefined || a.key === always || camera.position.distanceTo(v) < a.near;
       v.project(camera);
       const onScreen = close && v.z < 1 && Math.abs(v.x) <= 1.1 && Math.abs(v.y) <= 1.1;
       el.style.visibility = onScreen ? "visible" : "hidden";
@@ -225,10 +243,39 @@ export function DragLine({ start, floor, color, moved }: {
 /** Dev-only hook for end-to-end tests: screen coordinates of a resource. */
 export function TestProbe({ locate }: { locate: (id: string) => Vector3 | null }) {
   const camera = useThree((s) => s.camera);
-  const canvas = useThree((s) => s.gl.domElement);
+  const gl = useThree((s) => s.gl);
+  const scene = useThree((s) => s.scene);
+  const canvas = gl.domElement;
+  const frames = useRef(0);
+  useFrame(() => {
+    frames.current += 1;
+  });
   useEffect(() => {
     if (!import.meta.env.DEV) return;
     const probe = {
+      /** Rendered frames, materials whose shader disagrees with their maps, hatched
+       * and invisible-but-drawn meshes (review M8b). */
+      stats() {
+        let mismatched = 0;
+        let hatched = 0;
+        let invisible = 0;
+        scene.traverseVisible((o) => {
+          const mesh = o as Partial<Mesh>;
+          const raw = mesh.material;
+          if (mesh.isMesh !== true || !raw || Array.isArray(raw)) return;
+          const material = raw as Material & { map?: Texture | null; emissiveMap?: Texture | null };
+          if (material.opacity === 0) invisible += 1;
+          if (material.map) hatched += 1;
+          const program = (gl.properties.get(material) as { currentProgram?: { getUniforms: () => { map: object } } })
+            .currentProgram;
+          if (!program) return;
+          const uniforms = program.getUniforms().map;
+          for (const key of ["map", "emissiveMap"] as const) {
+            if (Boolean(material[key]) !== key in uniforms) mismatched += 1;
+          }
+        });
+        return { frames: frames.current, mismatched, hatched, invisible };
+      },
       project(id: string): { x: number; y: number } | null {
         const p = locate(id);
         if (!p) return null;
@@ -245,6 +292,6 @@ export function TestProbe({ locate }: { locate: (id: string) => Vector3 | null }
     return () => {
       Reflect.deleteProperty(window, "__nexus3d");
     };
-  }, [locate, camera, canvas]);
+  }, [locate, camera, canvas, gl, scene]);
   return null;
 }

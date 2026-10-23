@@ -108,4 +108,16 @@ describe("the city layout (ADR 0018)", () => {
     for (const type of RESOURCE_TYPES) expect(SHAPE[type].h).toBeGreaterThan(0);
     expect(SHAPE.website.h).toBeGreaterThan(SHAPE.certificate.h);
   });
+
+  it("keeps a large district roughly square instead of a long strip (review M8b #8)", () => {
+    const many = Array.from({ length: 300 }, (_, i) => resource(`c${String(i)}`, "container", "lab"));
+    const city = cityLayout(many);
+    const [d] = city.districts;
+    if (!d) throw new Error("no district");
+    const aspect = (d.maxZ - d.minZ) / (d.maxX - d.minX);
+    expect(aspect).toBeLessThan(2);
+    expect(aspect).toBeGreaterThan(0.5);
+    expect(overlaps(city)).toEqual([]);
+    expect(city.lots.size).toBe(300);
+  });
 });

@@ -13,7 +13,7 @@ router = APIRouter(prefix="/appearance", tags=["appearance"])
 
 class Appearance(BaseModel):
     theme_default: Theme | None
-    """None: Neon night, or Miniature for a light system preference."""
+    """None: Neon night (a light system preference only suggests a light theme)."""
 
 
 @router.get("", operation_id="getAppearance")

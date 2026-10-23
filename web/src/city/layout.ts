@@ -5,7 +5,8 @@ import { LAYER_OF, LAYERS } from "../topology/vocabulary";
 /**
  * The city (ADR 0018): one district per zone, in a grid; inside, rows of buildings
  * by layer from the front (edge) to the back (infra). A row holds at most
- * `PER_ROW` buildings, then the layer continues in a second row behind it. Pure and
+ * `PER_ROW` buildings (more in a large district, so it stays roughly square), then
+ * the layer continues in a second row behind it. Pure and
  * deterministic: the same inventory gives the same city.
  */
 export const PER_ROW = 6;
@@ -69,12 +70,18 @@ function zoneOrder(a: string, b: string): number {
   return a.localeCompare(b, undefined, { numeric: true });
 }
 
-/** Rows of one district, front to back: each layer in rows of at most PER_ROW. */
+/** Buildings per row: PER_ROW, or about the square root of a large district. */
+export function perRow(count: number): number {
+  return Math.max(PER_ROW, Math.ceil(Math.sqrt(count)));
+}
+
+/** Rows of one district, front to back: each layer in rows of at most perRow. */
 function rowsOf(members: readonly Resource[]): Resource[][] {
   const rows: Resource[][] = [];
+  const width = perRow(members.length);
   for (const layer of LAYERS) {
     const inLayer = members.filter((r) => LAYER_OF[r.type] === layer).sort(compare);
-    for (let i = 0; i < inLayer.length; i += PER_ROW) rows.push(inLayer.slice(i, i + PER_ROW));
+    for (let i = 0; i < inLayer.length; i += width) rows.push(inLayer.slice(i, i + width));
   }
   return rows;
 }

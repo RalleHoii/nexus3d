@@ -76,8 +76,8 @@ class AiSetting(BaseModel):
 
 class AppearanceSetting(BaseModel):
     theme_default: Theme | None
-    """The installation's theme (ADR 0018); None: Neon night, or Miniature for a light
-    system preference. Each account may choose its own."""
+    """The installation's theme (ADR 0018); None: Neon night (a light system
+    preference only suggests a light theme). Each account may choose its own."""
 
 
 class ProxySetting(BaseModel):

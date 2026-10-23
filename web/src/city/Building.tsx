@@ -4,7 +4,7 @@ import { useMemo, useRef } from "react";
 import type { Mesh } from "three";
 
 import type { ResourceType, Status } from "../api/client";
-import type { Point2 } from "../scene/gestures";
+import { CLICK_SLOP, type Point2 } from "../scene/gestures";
 import type { ThemeId } from "../theme/themes";
 import type { Lot } from "./layout";
 import { BASE, lookOf, type Part, partsOf } from "./looks";
@@ -81,7 +81,7 @@ export function Building({
       position={[lot.x, BASE, lot.z]}
       onClick={(e: ThreeEvent<MouseEvent>) => {
         e.stopPropagation();
-        onSelect(id);
+        if (e.delta <= CLICK_SLOP) onSelect(id); // an orbit that ends here is no click
       }}
       onPointerOver={(e: ThreeEvent<PointerEvent>) => {
         e.stopPropagation();
@@ -103,22 +103,27 @@ export function Building({
         onRelease?.(id);
       }}
     >
-      {/* The whole footprint answers the pointer: a gate's opening, a slim mast. */}
-      <mesh position={[0, h / 2, 0]}>
+      {/* The whole footprint answers the pointer: a gate's opening, a slim mast. Not
+          drawn: picking does not look at visibility. */}
+      <mesh position={[0, h / 2, 0]} visible={false}>
         <boxGeometry args={[w, h, d]} />
-        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
       </mesh>
-      {parts.map((part, i) => (
+      {parts.map((part, i) => {
+        const emissiveMap = part.accent || part.kind !== "box" ? null : look.windows;
+        const map = part.accent ? null : look.hatch;
+        // three.js compiles a material for "transparent" and for having a map or not;
+        // a change of either needs a new material, or the old shader stays.
+        const program = `${opacity < 1 ? "see-through" : "solid"}-${map ? "map" : ""}-${emissiveMap ? "windows" : ""}`;
+        return (
         <mesh key={i} position={part.position}>
           <Geometry part={part} />
           <meshStandardMaterial
-            // three.js takes a change of "transparent" only with a new material.
-            key={opacity < 1 ? "see-through" : "solid"}
+            key={program}
             color={part.accent && status === "healthy" ? look.emissive : look.body}
             emissive={look.emissive}
             emissiveIntensity={part.accent && status === "healthy" ? 0.9 : hovered ? look.glow + 0.3 : look.glow}
-            emissiveMap={part.accent || part.kind !== "box" ? null : look.windows}
-            map={part.accent ? null : look.hatch}
+            emissiveMap={emissiveMap}
+            map={map}
             transparent={opacity < 1}
             opacity={opacity}
             depthWrite={opacity >= 1}
@@ -134,7 +139,8 @@ export function Building({
             />
           )}
         </mesh>
-      ))}
+        );
+      })}
       {look.ring && !dimmed ? <Ring radius={radius} color={look.ring} animate={animate} /> : null}
       {selected ? (
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.03, 0]}>

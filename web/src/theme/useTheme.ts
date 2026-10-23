@@ -21,7 +21,7 @@ export function applyRememberedTheme(): void {
 
 export const ThemeContext = createContext<ThemeId>("neon");
 
-/** The theme in use: the account's, else the installation's, else the system's. */
+/** The theme in use: the account's, else the installation's, else Neon night. */
 export function useThemeId(): ThemeId {
   return useContext(ThemeContext);
 }

@@ -1,5 +1,5 @@
 import { Edges as Outline, OrbitControls } from "@react-three/drei";
-import { Canvas } from "@react-three/fiber";
+import { Canvas, type ThreeEvent } from "@react-three/fiber";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Color, Fog, Vector3 } from "three";
 
@@ -9,7 +9,8 @@ import { CLICK_SLOP, type Drag, type Point2, useRightClick } from "../scene/gest
 import { THEMES } from "../theme/themes";
 import { useThemeId } from "../theme/useTheme";
 import { StatusIcon } from "../ui/StatusIcon";
-import { Arcs } from "./Arcs";
+import { type ArcColors, Arcs } from "./Arcs";
+import { classifyArcs, moving } from "./arcs";
 import { Building } from "./Building";
 import { BASE } from "./looks";
 import { cityLayout } from "./layout";
@@ -34,7 +35,7 @@ function LabelChip({ resource }: { resource: Resource }) {
 }
 
 /** What the city's shapes and lights mean: honest about what is not shown. */
-function Legend() {
+function Legend({ light }: { light: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="absolute bottom-4 left-4 max-w-xs">
@@ -46,7 +47,11 @@ function Legend() {
             · silo database · hall with antenna host · yard network · cabinet device.
           </p>
           <p className="mb-1 mt-2 text-fg">Status</p>
-          <p>Lit: healthy · amber, hatched: degraded · dark with a ring: down · pale: unknown.</p>
+          <p>
+            {light
+              ? "Plain: healthy · hatched: degraded · dark with a ring: down · pale: unknown."
+              : "Lit: healthy · amber, hatched: degraded · dark with a ring: down · pale: unknown."}
+          </p>
           <p className="mb-1 mt-2 text-fg">Lines</p>
           <p>Arcs: dependencies, lights flow towards what is needed (red where it is down). On the ground: runs on, member of.</p>
           <p className="mt-2 text-faint">Height shows the type, not load: no source reports load yet.</p>
@@ -155,6 +160,12 @@ export default function CityScene({
       window.removeEventListener("pointerup", onUp);
     };
   }, [drag]);
+  const select = useCallback(
+    (id: string) => {
+      if (!dragRef.current?.moved) onSelect(id);
+    },
+    [onSelect],
+  );
   const release = (id: string) => {
     const d = dragRef.current;
     if (d?.moved && d.fromId !== id) onConnectDrag?.(d.fromId, id);
@@ -203,7 +214,8 @@ export default function CityScene({
       const lot = city.lots.get(r.id);
       if (!lot) continue;
       // In a large city only hosts and what needs attention are named from afar.
-      const always = !many || r.type === "host" || r.status !== "healthy" || r.id === selectedId || r.id === hoveredId;
+      // The hovered one is shown by the projector (`always`), so hovering redraws no label.
+      const always = !many || r.type === "host" || r.status !== "healthy" || r.id === selectedId;
       result.push({
         key: `resource:${r.id}`,
         x: lot.x,
@@ -216,7 +228,7 @@ export default function CityScene({
       });
     }
     return result;
-  }, [city, topology.resources, many, selectedId, hoveredId, shownIds, zoneColors]);
+  }, [city, topology.resources, many, selectedId, shownIds, zoneColors]);
 
   const scene = theme.scene;
   const span = Math.max(city.width, city.depth, 20);
@@ -224,7 +236,26 @@ export default function CityScene({
     () => (scene.fog > 0 ? new Fog(new Color(scene.ground), span * 0.9, span * (0.9 + scene.fog)) : null),
     [scene.fog, scene.ground, span],
   );
-  const down = topology.resources.some((r) => r.status === "down");
+  const arcs = useMemo(
+    () => classifyArcs(topology.relations, city, byId, visibleIds, selectedId, focusIds),
+    [topology.relations, city, byId, visibleIds, selectedId, focusIds],
+  );
+  const colors = useMemo<ArcColors>(
+    () => ({
+      normal: theme.tokens.steel,
+      dim: theme.tokens.faint,
+      highlight: theme.tokens.ember,
+      broken: scene.monochrome ? "#000000" : theme.tokens.status.down,
+      ground: scene.edge,
+    }),
+    [theme, scene],
+  );
+  const active = animate && moving(arcs, topology.resources, shownIds);
+  // A drag (an orbit, a connection) that ends on the ground or a district is not a click.
+  const deselect = (e: ThreeEvent<MouseEvent>) => {
+    e.stopPropagation();
+    if (e.delta <= CLICK_SLOP) onSelect(null);
+  };
 
   return (
     <div className="relative h-full w-full" {...rightClick.handlers}>
@@ -246,11 +277,8 @@ export default function CityScene({
         <ambientLight intensity={scene.ambient} />
         <hemisphereLight args={[theme.light ? "#ffffff" : "#8899ff", scene.ground, 0.35]} />
         <directionalLight position={[14, 22, 12]} intensity={scene.sun} />
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.02, 0]} onClick={(e) => {
-          // Empty ground: nothing selected (it catches clicks, so no "missed" event).
-          e.stopPropagation();
-          onSelect(null);
-        }} onContextMenu={(e) => {
+        {/* Empty ground: nothing selected (it catches clicks, so no "missed" event). */}
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.02, 0]} onClick={deselect} onContextMenu={(e) => {
           e.stopPropagation();
           zoneMenu?.(null, { x: e.nativeEvent.clientX, y: e.nativeEvent.clientY });
         }}>
@@ -263,10 +291,7 @@ export default function CityScene({
           <mesh
             key={d.name}
             position={[(d.minX + d.maxX) / 2, 0, (d.minZ + d.maxZ) / 2]}
-            onClick={(e) => {
-              e.stopPropagation();
-              onSelect(null);
-            }}
+            onClick={deselect}
             onContextMenu={(e) => {
               e.stopPropagation();
               zoneMenu?.(d.name, { x: e.nativeEvent.clientX, y: e.nativeEvent.clientY });
@@ -277,22 +302,7 @@ export default function CityScene({
             <Outline color={zoneColors.get(d.name) ?? scene.edge} />
           </mesh>
         ))}
-        <Arcs
-          relations={topology.relations}
-          city={city}
-          byId={byId}
-          visibleIds={visibleIds}
-          selectedId={selectedId}
-          focusIds={focusIds}
-          colors={{
-            normal: theme.tokens.steel,
-            dim: theme.tokens.faint,
-            highlight: theme.tokens.ember,
-            broken: scene.monochrome ? "#000000" : theme.tokens.status.down,
-            ground: scene.edge,
-          }}
-          animate={animate}
-        />
+        <Arcs groups={arcs} colors={colors} animate={animate} />
         {drag ? (
           <DragLine key={drag.fromId} start={locate(drag.fromId)} floor={BASE + 1} moved={drag.moved} color={theme.tokens.ember} />
         ) : null}
@@ -312,9 +322,7 @@ export default function CityScene({
               hovered={r.id === hoveredId}
               ember={theme.tokens.ember}
               animate={animate}
-              onSelect={(id) => {
-                if (!dragRef.current?.moved) onSelect(id);
-              }}
+              onSelect={select}
               onHover={setHoveredId}
               onMenu={resourceMenu}
               onPress={press}
@@ -324,14 +332,14 @@ export default function CityScene({
         })}
         <OrbitControls ref={controlsRef as never} makeDefault enableDamping maxPolarAngle={Math.PI / 2.25} minDistance={6} />
         <CameraRig bounds={bounds} fitToken={fitToken} />
-        {/* Frames only while something moves: a ring around a failure, lights on the
-            arcs of the selection or the focus. */}
-        <Animator active={animate && (down || selectedId !== null || focusIds !== null)} />
+        {/* Frames only while something moves: the ring around a failure that is not
+            dimmed, lights on the arcs of the selection, the focus or a failure. */}
+        <Animator active={active} />
         <TestProbe locate={locate} />
-        <LabelProjector anchors={anchors} elements={elements} />
+        <LabelProjector anchors={anchors} elements={elements} always={hoveredId ? `resource:${hoveredId}` : null} />
       </Canvas>
       <LabelLayer anchors={anchors} elements={elements} />
-      <Legend />
+      <Legend light={theme.light} />
     </div>
   );
 }

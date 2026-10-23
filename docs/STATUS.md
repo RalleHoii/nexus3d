@@ -444,6 +444,29 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
 - E2E: `city.spec.ts` (a simulated outage, selecting a building, legend, the kept
   view), `themes.spec.ts` (one screenshot per theme), and every 3D test of the
   console now runs against the city.
+- Independent review (2026-10-23), 10 findings, all fixed with tests that fail
+  without the fix (`e2e/city-render.spec.ts`, `city/arcs.test.ts`, `layout.test.ts`,
+  `Appearance.test.tsx`, `themes.test.ts`):
+  1. a status change while watching did not reach the shader (no hatching when a
+     building turned degraded, a recovered one kept it): materials are now keyed by
+     what three.js compiles for (transparency, map, window map);
+  2. a left-button orbit that ended on the ground cleared the selection: ground,
+     districts and buildings ignore clicks that were drags;
+  3. a selection without arcs or a dimmed failure kept frames running: frames run
+     only while lights move or a shown failure pulses (`moving()`);
+  4. each hover re-rendered every label and rebuilt the arc buffers: arcs are grouped
+     once per change, the hovered label is shown by the projector;
+  5. the invisible hit boxes cost a draw call each: now not drawn (picking ignores
+     visibility);
+  6. the theme remembered for the first paint could hand one account's own theme to
+     the next on a shared browser when `/appearance` failed: the installation's theme
+     is remembered on its own;
+  7. a failed theme save left the picker on the unsaved choice: it goes back;
+  8. a large district grew into a long strip: rows widen to about √n;
+  9. contrast checks now cover steel, coral and the accent's hover shade (Miniature's
+     accent darkened to `#a5380c` for it);
+  10. comments said a light system preference picks Miniature, and the legend said
+      "lit" for light themes: corrected.
 - Open: frame rate on a real integrated GPU (software rendering here: topology 10,
   city 4 fps at 300 resources); instancing if the city misses the budget there.
 

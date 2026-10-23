@@ -20,6 +20,8 @@ describe.each(THEME_IDS)("theme %s (ADR 0018)", (id) => {
       ["muted", t.muted],
       ["faint", t.faint],
       ["ember", t.ember],
+      ["steel", t.steel],
+      ["coral", t.coral],
       ...Object.entries(t.status).map(([s, c]) => [`status ${s}`, c] as [string, string]),
     ];
     const low = [];
@@ -32,8 +34,13 @@ describe.each(THEME_IDS)("theme %s (ADR 0018)", (id) => {
     expect(low).toEqual([]);
   });
 
-  it("keeps button text on the accent readable", () => {
+  it("keeps button text on the accent readable, also on its hover shade", () => {
     expect(contrast(parse(t.bg), parse(t.ember))).toBeGreaterThanOrEqual(4.5);
+    // hover:bg-ember/90 over the page
+    const bg = parse(t.bg);
+    const ember = parse(t.ember);
+    const hover: Rgb = [0, 1, 2].map((i) => (ember[i] ?? 0) * 0.9 + (bg[i] ?? 0) * 0.1) as Rgb;
+    expect(contrast(bg, hover)).toBeGreaterThanOrEqual(4.5);
   });
 
   it("keeps lines visible but quiet", () => {

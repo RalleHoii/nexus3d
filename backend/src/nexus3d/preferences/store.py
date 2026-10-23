@@ -120,7 +120,7 @@ class Preferences(_Strict):
     """Off: no AI anywhere in the console; the assistant's settings stay (ADR 0026)."""
     theme_default: Theme | None = None
     """The installation's theme for accounts without their own (ADR 0018); None: Neon
-    night, or Miniature for a light system preference."""
+    night (a light system preference only suggests a light theme)."""
     onboarding_done: bool = False
 
     @model_validator(mode="after")

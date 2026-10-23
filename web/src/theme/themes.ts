@@ -100,7 +100,7 @@ export const THEMES: Record<ThemeId, Theme> = {
       faint: "#5f594f",
       line: "rgb(31 28 23 / 0.10)",
       lineStrong: "rgb(31 28 23 / 0.20)",
-      ember: "#b23d0e",
+      ember: "#a5380c",
       coral: "#9c4a2f",
       steel: "#3f5f8a",
       status: { healthy: "#17663f", degraded: "#855600", down: "#9e1f7a", unknown: "#5f594f" },
