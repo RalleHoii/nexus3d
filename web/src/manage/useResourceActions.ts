@@ -13,7 +13,7 @@ import {
   type Source,
 } from "../api/client";
 import { errorText } from "../settings/save";
-import { type Handle, locked, type Managed, managedOf, READ_ONLY } from "./managed";
+import { discovered, type Handle, locked, type Managed, managedOf, READ_ONLY } from "./managed";
 import { type HandRelation, RELATION_LABEL, targetOf } from "./relations";
 import { useToasts } from "./toast";
 
@@ -35,6 +35,10 @@ export interface ResourceActions {
   remove: (resource: Resource) => void;
   duplicate: (resource: Resource) => void;
   copyName: (resource: Resource) => void;
+  /** Whether this person may hide a discovered device (administrators). */
+  canExclude: (resource: Resource) => boolean;
+  /** Hide a discovered device for good (ADR 0027). */
+  exclude: (resource: Resource) => void;
   /** Store a relation with `from` (declared by hand) to any resource. */
   connect: (from: Resource, to: Resource, type: HandRelation) => Promise<void>;
   disconnect: (from: Resource, to: Resource, type: HandRelation) => void;
@@ -66,11 +70,13 @@ function siteTarget(source: string, name: string): Target {
 }
 
 export function useResourceActions(
-  { sourceById, settings, readOnly = false }: {
+  { sourceById, settings, readOnly = false, admin = false }: {
     sourceById: ReadonlyMap<string, Source>;
     settings: ConsoleSettings | undefined;
     /** A viewer: nothing can be changed (ADR 0020). */
     readOnly?: boolean;
+    /** An administrator: may also exclude discovered devices. */
+    admin?: boolean;
   },
   view: ViewChanges,
 ): ResourceActions {
@@ -311,6 +317,20 @@ export function useResourceActions(
       websiteOf,
       remove,
       duplicate,
+      canExclude: (r) => admin && discovered(r),
+      exclude: (r) => {
+        view.hide(r.id);
+        api.excludeDevice(r.id).then(
+          () => {
+            toasts.show({ message: `Excluded ${r.name} from discovery. Settings → Servers can include it again.` });
+            settle();
+          },
+          (error: unknown) => {
+            view.unhide(r.id);
+            failed(error);
+          },
+        );
+      },
       copyName: (r) => {
         const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
         if (!clipboard) {
@@ -361,7 +381,7 @@ export function useResourceActions(
         settle();
       },
     };
-  }, [sourceById, settings, readOnly, toasts, view, settle]);
+  }, [sourceById, settings, readOnly, admin, toasts, view, settle]);
 }
 
 /** Resolve a `Target` once the topology contains it. */

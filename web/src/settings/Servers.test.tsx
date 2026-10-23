@@ -40,6 +40,7 @@ beforeEach(() => {
         return json({ server: waiting, token: "tok-123" }, 201);
       }
       if (url === "/api/v1/agents/pve-01/revoke") return json({ ...waiting, state: "revoked" });
+      if (url === "/api/v1/agents/pve-01/discovery") return json(servers[0]);
       return json({}, 404);
     }),
   );
@@ -72,6 +73,10 @@ describe("servers with an agent (M7b)", () => {
     expect(snippet).toContain("NEXUS3D_JOIN_TOKEN=tok-123");
     expect(snippet).toContain("--read-only --cap-drop ALL");
     expect(snippet).toContain("/var/run/docker.sock:/var/run/docker.sock:ro");
+    expect(snippet).toContain("--network host");
+    // Without device discovery: the container's own network.
+    fireEvent.click(within(join).getByLabelText(/Find the devices on this server's network/));
+    expect(within(join).getByText(/docker run -d/).textContent).not.toContain("--network host");
     expect(within(join).getByRole("status").textContent).toBe("Waiting for the agent…");
 
     servers = [{ ...waiting, state: "connected", containers: 14, token_expires_at: null }];
@@ -113,4 +118,60 @@ describe("the join commands", () => {
     }
     expect(run).not.toContain("--privileged");
   });
+
+  it("join the host's network only for discovery", () => {
+    expect(joinCommands("https://nexus3d.example.org", "tok").compose).toContain("network_mode: host");
+    const plain = joinCommands("https://nexus3d.example.org", "tok", { lan: false });
+    expect(plain.run).not.toContain("--network");
+    expect(plain.compose).not.toContain("network_mode");
+  });
 });
+
+describe("devices around a server (ADR 0027)", () => {
+  const connected: Server = { ...waiting, state: "connected", containers: 3, token_expires_at: null };
+
+  it("says what discovery sees, and why it sees nothing", async () => {
+    servers = [
+      { ...connected, discovery: { ...connected.discovery, state: "active", devices: 7 } },
+      { ...connected, name: "nas-01", discovery: { ...connected.discovery, state: "container_only" } },
+      { ...connected, name: "old-01", discovery: { ...connected.discovery, state: "unsupported" } },
+    ];
+    show();
+    expect(await screen.findByText("7 devices found on its network.")).toBeDefined();
+    expect(screen.getByText(/sees only its container network\. Start it with --network host/)).toBeDefined();
+    expect(screen.getByText(/does not offer device discovery/)).toBeDefined();
+  });
+
+  it("turns discovery off and includes an excluded device again", async () => {
+    const excluded = [
+      { mac: "02:00:00:00:00:01", name: "router.example.org" },
+      { mac: "02:00:00:00:00:20", name: null },
+    ];
+    servers = [{ ...connected, discovery: { ...connected.discovery, state: "active", devices: 2, excluded } }];
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Turn discovery off" }));
+    await waitFor(() => {
+      expect(calls.find((c) => c.method === "PUT")?.body).toEqual({
+        enabled: false,
+        excluded: ["02:00:00:00:00:01", "02:00:00:00:00:20"],
+      });
+    });
+    const list = screen.getByRole("list", { name: "Excluded on pve-01" });
+    expect(within(list).getByText("router.example.org")).toBeDefined();
+    fireEvent.click(within(list).getAllByRole("button", { name: "Include again" })[0] as HTMLElement);
+    await waitFor(() => {
+      expect(calls.filter((c) => c.method === "PUT").at(-1)?.body).toEqual({
+        enabled: true,
+        excluded: ["02:00:00:00:00:20"],
+      });
+    });
+  });
+
+  it("leaves a server from nexus.yaml to be changed there", async () => {
+    servers = [{ ...connected, fixed: true, discovery: { ...connected.discovery, state: "active", devices: 1 } }];
+    show();
+    expect(await screen.findByText("1 device found on its network.")).toBeDefined();
+    expect(screen.queryByRole("button", { name: /Turn discovery/ })).toBeNull();
+  });
+});
+

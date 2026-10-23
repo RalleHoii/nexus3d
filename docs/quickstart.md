@@ -197,8 +197,8 @@ needs its own proxy with the same allowlist, reachable only from Nexus3d.
 
 For a server the console cannot reach directly (another network, a home lab behind a
 router), run the small Nexus3d agent there. It connects **out** to the console over
-`wss://`, opens no port and can only read: six fixed operations on the Docker API,
-never commands or changes (ADR 0025).
+`wss://`, opens no port and can only read: a fixed list of operations on the Docker
+API, never commands or changes (ADR 0025).
 
 1. **Settings → Servers → Add server**: a name (e.g. `pve-01`) and optionally a zone.
 2. The console shows a `docker run` or Compose snippet with a one-time join token
@@ -212,6 +212,16 @@ never commands or changes (ADR 0025).
 it join again with a new key (start the agent with a fresh volume). The console must be
 reachable over HTTPS; on a private network `NEXUS3D_AGENT_INSECURE=1` allows plain
 HTTP to private addresses. See `agent/README.md` for the variables.
+
+**Devices on the network** (ADR 0027): with "Find the devices on this server's network"
+ticked, the snippet runs the agent with `--network host`, and the devices the server
+talks to (router, NAS, printers, other servers) appear by themselves, named by reverse
+DNS where it knows them. Nothing is scanned: the agent reads which neighbours the
+server's kernel already knows. Found devices have no status of their own; declare one
+by hand with a check to watch it. Right click → **Exclude from discovery** hides one for
+good; Settings → Servers lists the excluded ones ("Include again") and turns discovery
+off per server. If it says the agent "sees only its container network", start it with
+`--network host`.
 
 ## Views and themes
 

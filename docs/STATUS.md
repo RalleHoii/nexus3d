@@ -569,6 +569,32 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
 - Supply chain (signed images, SBOM, dependency updates, scans) waits for GitHub
   Actions.
 
+### Devices around agent hosts (ADR 0027, maintainer's request; method Claude's choice)
+
+- Agent: operation `neighbours`, answered by the agent itself from one netlink dump of
+  the kernel's neighbour table (IPv4 and IPv6) and the interface list: no packet sent,
+  no process, no capability. Only the host's real networks (virtual interfaces by
+  name, Docker's own networks), only devices that answered or are known, bounded (32
+  interfaces, 1024 devices, 8 addresses); reverse-DNS names in the background (8 at a
+  time, 2 s, cached for an hour, validated). `NEXUS3D_DISCOVERY=off` withdraws it. Tests:
+  the netlink parser against kernel-shaped and every truncated dump, the filters, the
+  bounds, the name cache, and a real read of this machine's table
+  (`agent/internal/discovery`).
+- Console: devices (`device:<mac>`, no status of their own) and the host's subnets
+  (`lan:<subnet>`) next to the containers; kept 24 hours after last seen; one resource
+  per device across agents; agent hosts and Docker networks left out; a failed
+  discovery never fails the server's sync (`test_discovery.py`, 24 tests).
+- Excluding: "Exclude from discovery" in a found device's menu (administrators), on
+  every server that sees it; Settings → Servers shows what each agent sees (or why it
+  sees nothing: off, older agent, only its container network), turns it off per
+  server and includes excluded devices again. The join snippet runs the agent with
+  `--network host` unless unticked.
+- E2E: `servers.spec.ts` runs the real agent; here it found this machine's gateway and
+  the device was excluded through its menu.
+- Chosen against: ping or ARP sweeps (raw sockets or scan-like traffic), mDNS/SSDP
+  listening (parsing untrusted multicast), nmap (a subprocess). A device the host
+  never talks to does not appear; an opt-in sweep can follow if needed.
+
 ## Open (maintainer)
 
 Decided 2026-10-23: ADR 0017 and 0019–0025 accepted; stage 2e approved (changes ADR

@@ -87,6 +87,7 @@ export type ChatSummary = Schemas["ChatSummary"];
 export type ChatMessage = Schemas["MessageView"];
 export type ServerJoin = Schemas["JoinView"];
 export type ServerInput = Schemas["ServerInput"];
+export type DiscoveryInput = Schemas["DiscoveryInput"];
 export type ProposalOperation = Schemas["OperationView"];
 /** WebAuthn options and answers travel as JSON (base64url for binary fields). */
 export type WebAuthnJson = Record<string, unknown>;
@@ -399,6 +400,11 @@ export const api = {
   newJoinToken: (name: string) => request<ServerJoin>("POST", `/api/v1/agents/${id(name)}/token`),
   revokeServer: (name: string) => request<Server>("POST", `/api/v1/agents/${id(name)}/revoke`),
   removeServer: (name: string) => request<undefined>("DELETE", `/api/v1/agents/${id(name)}`),
+  setDiscovery: (name: string, body: DiscoveryInput) =>
+    request<Server>("PUT", `/api/v1/agents/${id(name)}/discovery`, undefined, body),
+  /** Hide a device the agents found, under every server that sees it (ADR 0027). */
+  excludeDevice: (resourceId: string) =>
+    request<undefined>("POST", "/api/v1/agents/exclude", undefined, { resource_id: resourceId }),
   // --- proposals from a description (ADR 0024) ---
   propose: (description: string) => request<Proposal>("POST", "/api/v1/proposals", undefined, { description }),
   applyProposal: (proposalId: string) =>

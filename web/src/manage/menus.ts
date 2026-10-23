@@ -1,5 +1,6 @@
 import type { Resource } from "../api/client";
 import type { MenuEntry } from "../ui/Menu";
+import { discovered } from "./managed";
 import type { ResourceActions } from "./useResourceActions";
 
 export type AddKind = "website" | "device" | "template" | "describe" | "zone" | "docker" | "import";
@@ -38,6 +39,16 @@ export function resourceMenu(
         onSelect: () => { intents.edit(resource, "dependency"); },
       },
       { id: "duplicate", label: "Duplicate", disabled: !byHand, onSelect: () => { actions.duplicate(resource); } },
+      ...(discovered(resource)
+        ? [
+            {
+              id: "exclude",
+              label: "Exclude from discovery",
+              disabled: !actions.canExclude(resource),
+              onSelect: () => { actions.exclude(resource); },
+            },
+          ]
+        : []),
       "separator",
       { id: "copy", label: "Copy name", onSelect: () => { actions.copyName(resource); } },
       {

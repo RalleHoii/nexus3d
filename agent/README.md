@@ -10,6 +10,12 @@ over `wss://`, so it works behind NAT and opens no port.
   (`internal/ops`); the console cannot send paths, URLs or commands.
 - It never calls container inspect (environment variables), `exec`, `attach`,
   `archive` or `export`.
+- One more operation, `neighbours`, never reaches Docker (ADR 0027): the agent reads
+  which devices its host's kernel knows as neighbours (one netlink dump, IPv4 and
+  IPv6) and the host's interfaces, and the console shows them. It sends no packet to
+  the network and needs no capability; it takes no parameters. It needs the host's
+  network (`--network host`) to see more than Docker's bridge. `NEXUS3D_DISCOVERY=off`
+  turns it off.
 - On the first start it creates an Ed25519 key pair in `/data`; the private key never
   leaves the host. Every connection signs a fresh challenge.
 
@@ -20,6 +26,7 @@ with a one-time join token valid for an hour:
 
 ```sh
 docker run -d --name nexus3d-agent --restart unless-stopped \
+  --network host \
   --read-only --cap-drop ALL --security-opt no-new-privileges \
   --group-add "$(stat -c %g /var/run/docker.sock)" \
   -v /var/run/docker.sock:/var/run/docker.sock:ro \
@@ -38,6 +45,7 @@ The token is needed once; afterwards the agent signs in with its key.
 | `NEXUS3D_PIN` | Optional: SHA-256 of the console certificate's public key, for a certificate of your own |
 | `NEXUS3D_AGENT_INSECURE=1` | Allow `http://`, only to loopback or private addresses |
 | `DOCKER_SOCKET` | Default `/var/run/docker.sock` |
+| `NEXUS3D_DISCOVERY=off` | Do not offer the devices around the host (ADR 0027) |
 
 ## Develop
 

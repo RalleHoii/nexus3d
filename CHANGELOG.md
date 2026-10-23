@@ -52,6 +52,10 @@ First version for self-hosters.
   the console over `wss://` (works behind NAT, opens no port), enrols once with a join
   token and its own Ed25519 key, and answers six fixed read operations; Settings →
   Servers adds, revokes and removes servers and shows the agent's snippet.
+- Devices around agent hosts (ADR 0027): the agent reads its host's neighbour table
+  (no scan, no packet sent) and the devices appear by themselves, with their subnet;
+  "Exclude from discovery" hides one for good, Settings → Servers includes it again or
+  turns discovery off per server; `NEXUS3D_DISCOVERY=off` on the host.
 - The city (ADR 0018), the default 3D view: districts per zone, buildings by type,
   light by status (dark with a red ring when down, amber and hatched when degraded),
   arcs for dependencies with lights flowing where it matters; selection, menus,

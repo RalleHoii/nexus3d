@@ -6,7 +6,10 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 
 // A server with the real Go agent (ADR 0025): added in Settings → Servers, the agent
-// started with the snippet's token against a fake Docker, the containers appear.
+// started with the snippet's token against a fake Docker, the containers appear. The
+// agent also reads this machine's neighbour table (ADR 0027): what it finds depends on
+// the machine, so the test checks that discovery answers, and excludes a device when
+// there is one.
 
 function hasGo(): boolean {
   try {
@@ -73,9 +76,32 @@ test("a server joins with the agent and its containers appear", async ({ page },
     expect(Date.now() - started).toBeLessThan(30_000);
     await testInfo.attach("connected", { body: await page.screenshot(), contentType: "image/png" });
 
-    await join_.getByRole("button", { name: "Done" }).click();
     const servers = page.getByRole("list", { name: "Servers" });
+    await expect(servers.getByText(/found on its network\.|sees only its container network/)).toBeVisible({
+      timeout: 30_000,
+    });
+    await join_.getByRole("button", { name: "Done" }).click();
     await expect(servers.getByText("connected")).toBeVisible();
+
+    const topology = (await (await page.request.get("/api/v1/topology")).json()) as {
+      resources: { name: string; external_id: string }[];
+    };
+    const found = topology.resources.find((r) => r.external_id.startsWith("device:"));
+    if (found) {
+      await page.keyboard.press("Escape");
+      await page
+        .getByRole("list", { name: "Resources" })
+        .locator("[data-resource-id]")
+        .filter({ has: page.getByText(found.name, { exact: true }) })
+        .first()
+        .click({ button: "right" });
+      await page.getByRole("menu").getByRole("menuitem", { name: "Exclude from discovery" }).click();
+      await expect(page.getByText(`Excluded ${found.name} from discovery.`, { exact: false })).toBeVisible();
+      await page.getByRole("button", { name: "Settings" }).click();
+      await page.getByRole("tab", { name: "Servers" }).click();
+      await expect(servers.getByText("1 device excluded")).toBeVisible();
+      await testInfo.attach("discovery", { body: await page.screenshot(), contentType: "image/png" });
+    }
     await servers.getByRole("button", { name: "Remove" }).click();
     await page.getByRole("alertdialog", { name: "Remove e2e-host" }).getByRole("button", { name: "Remove" }).click();
     await expect(page.getByText("No servers yet.")).toBeVisible();

@@ -308,7 +308,7 @@ function ConsoleView() {
     }),
     [selectResource],
   );
-  const actions = useResourceActions({ sourceById, settings, readOnly: !can.change }, changes);
+  const actions = useResourceActions({ sourceById, settings, readOnly: !can.change, admin: can.admin }, changes);
 
   const intents = useMemo(
     () => ({

@@ -47,7 +47,9 @@ function Copy({ text, label }: { text: string; label: string }) {
 
 function Join({ join, server, onDone }: { join: ServerJoin; server: Server | undefined; onDone: () => void }) {
   const [form, setForm] = useState<"run" | "compose">("run");
-  const commands = joinCommands(window.location.origin, join.token);
+  const [lan, setLan] = useState(true);
+  const lanId = useId();
+  const commands = joinCommands(window.location.origin, join.token, { lan });
   const connected = server?.state === "connected";
   return (
     <section aria-label={`Join ${join.server.name}`} className="mt-4 rounded-lg border border-line p-4">
@@ -62,6 +64,22 @@ function Join({ join, server, onDone }: { join: ServerJoin; server: Server | und
             {f === "run" ? "docker run" : "Compose"}
           </button>
         ))}
+      </div>
+      <div className="mt-3 flex items-start gap-2">
+        <input
+          id={lanId}
+          type="checkbox"
+          checked={lan}
+          onChange={(e) => { setLan(e.target.checked); }}
+          className="mt-1 accent-ember"
+        />
+        <label htmlFor={lanId} className="text-sm text-muted">
+          <span className="text-fg">Find the devices on this server&apos;s network</span>
+          <span className="block text-xs text-faint">
+            Runs the agent in the host&apos;s network, so it can read which devices the host talks to. It sends
+            nothing to them and still opens no port.
+          </span>
+        </label>
       </div>
       <pre className="mt-2 overflow-x-auto rounded-md border border-line bg-bg p-3 font-mono text-xs text-fg">{commands[form]}</pre>
       <div className="mt-2 flex flex-wrap items-center gap-3">
@@ -80,6 +98,80 @@ function Join({ join, server, onDone }: { join: ServerJoin; server: Server | und
         Done
       </button>
     </section>
+  );
+}
+
+const DISCOVERY: Record<Server["discovery"]["state"], string> = {
+  off: "Device discovery is off.",
+  disconnected: "Device discovery starts when the agent is connected.",
+  unsupported: "This agent does not offer device discovery: an older version, or NEXUS3D_DISCOVERY=off on the server.",
+  waiting: "Looking for devices…",
+  container_only: "The agent sees only its container network. Start it with --network host to find devices.",
+  active: "",
+};
+
+function plural(n: number, one: string, many: string): string {
+  return `${String(n)} ${n === 1 ? one : many}`;
+}
+
+/** Devices around the server (ADR 0027): on or off, and the ones excluded. */
+function Discovery({ server }: { server: Server }) {
+  const client = useQueryClient();
+  const d = server.discovery;
+  const change = useMutation({
+    mutationFn: (next: { enabled: boolean; excluded: string[] }) => api.setDiscovery(server.name, next),
+    onSettled: () => {
+      reload(client, ["servers", "settings", "sources", "topology"]);
+    },
+  });
+  const excluded = d.excluded.map((e) => e.mac);
+  const text = d.state === "active" ? `${plural(d.devices, "device", "devices")} found on its network.` : DISCOVERY[d.state];
+  return (
+    <div className="mt-1 text-xs text-faint">
+      <div className="flex flex-wrap items-center gap-2">
+        <span>{text}</span>
+        {server.fixed ? null : (
+          <button
+            type="button"
+            className={small}
+            disabled={change.isPending}
+            onClick={() => { change.mutate({ enabled: !d.enabled, excluded }); }}
+          >
+            {d.enabled ? "Turn discovery off" : "Turn discovery on"}
+          </button>
+        )}
+      </div>
+      {d.excluded.length ? (
+        <details className="mt-1">
+          <summary className="cursor-pointer">{plural(d.excluded.length, "device excluded", "devices excluded")}</summary>
+          <ul aria-label={`Excluded on ${server.name}`} className="mt-1 space-y-1">
+            {d.excluded.map((e) => (
+              <li key={e.mac} className="flex flex-wrap items-center gap-2">
+                <span className="text-muted">{e.name ?? e.mac}</span>
+                {e.name ? <span className="font-mono">{e.mac}</span> : null}
+                {server.fixed ? null : (
+                  <button
+                    type="button"
+                    className={small}
+                    disabled={change.isPending}
+                    onClick={() => {
+                      change.mutate({ enabled: d.enabled, excluded: excluded.filter((m) => m !== e.mac) });
+                    }}
+                  >
+                    Include again
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+      {change.error ? (
+        <p role="alert" className="mt-1 text-sm text-down">
+          {errorText(change.error)}
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -140,6 +232,7 @@ function Row({ server, onJoin }: { server: Server; onJoin: (join: ServerJoin) =>
         ) : null}
         {server.fixed ? " · declared in nexus.yaml" : ""}
       </p>
+      <Discovery server={server} />
       {confirm ? (
         <div role="alertdialog" aria-label={`${confirm === "revoke" ? "Revoke" : "Remove"} ${server.name}`} className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-line p-2 text-sm">
           <span className="text-muted">
@@ -191,7 +284,8 @@ export function ServersPanel() {
       intro={
         <>
           A small agent on each server reads its containers and connects out to this console, so it works behind a
-          router without opening a port. It can only read: six fixed operations, never commands or changes.
+          router without opening a port. It can only read: a fixed list of operations, never commands or changes.
+          It also shows the devices its server talks to on the network; any of them can be excluded.
         </>
       }
     >

@@ -17,6 +17,11 @@ export function locked(reason: string): Managed {
  * Whether and how the console can change `resource`. Everything else says why not,
  * so menus can show the reason instead of hiding the action.
  */
+/** A device an agent found around its host (ADR 0027): it can be excluded. */
+export function discovered(resource: Resource): boolean {
+  return resource.type === "device" && resource.external_id.startsWith("device:") && "discovered" in resource.attributes;
+}
+
 export function managedOf(resource: Resource, source: Source | undefined): Managed {
   if (!source) return locked("Its source is not known yet.");
   if (source.managed_by === "file") return locked("Declared in nexus.yaml: change it there.");
@@ -36,6 +41,9 @@ export function managedOf(resource: Resource, source: Source | undefined): Manag
       return { handle: { kind: "website", source: source.name, name }, reason: null };
     }
     return locked("Follows from a website: change or delete the website.");
+  }
+  if (source.kind === "docker" && discovered(resource)) {
+    return locked(`Found on the network by the agent on ${source.name}: exclude it to hide it.`);
   }
   if (source.kind === "docker") {
     return locked(`Discovered by Docker (${source.name}): remove the host in Settings to drop it.`);
