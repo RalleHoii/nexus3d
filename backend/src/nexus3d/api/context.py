@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from nexus3d.agents.hub import AgentHub
 from nexus3d.alerts.service import AlertService
 from nexus3d.auth.service import LoginThrottle, SetupToken
+from nexus3d.backup import BackupService
 from nexus3d.config import SourceConfig
 from nexus3d.db import SessionFactory
 from nexus3d.diagnosis.service import DiagnosisService
@@ -43,6 +44,8 @@ class Pinned:
     file_sources: tuple[SourceConfig, ...] = ()
     require_2fa: bool = False
     """``NEXUS3D_REQUIRE_2FA_ADMINS``: administrators need a second factor (ADR 0021)."""
+    backup: bool = False
+    """``NEXUS3D_BACKUP_*``: the automatic database copies."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +70,8 @@ class AppContext:
     """Live links of servers with a Nexus3d agent (ADR 0025)."""
     stalled: Callable[[], float | None] = lambda: None
     """Seconds the sync loop has stalled, or None."""
+    backups: BackupService | None = None
+    """Automatic copies of the database (SQLite only)."""
     metrics_token: SecretStr | None = None
     """``NEXUS3D_METRICS_TOKEN``: ``/api/v1/metrics`` answers only with it."""
     """``NEXUS3D_WEBAUTHN_RP_ID``; default: the host the console is served from."""

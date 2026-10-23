@@ -448,6 +448,7 @@ def _plan(
         pinned_demo=pinned.demo,
         pinned_assistant=pinned.assistant,
         pinned_proxy=pinned.proxy,
+        pinned_backup=pinned.backup,
     )
 
 

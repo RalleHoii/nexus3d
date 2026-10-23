@@ -49,7 +49,8 @@ setting that can be fixed by the operator.
 ### Your data
 
 Everything lives in one SQLite database in the `nexus3d-data` volume. Nexus3d copies
-it once a day (the newest seven stay); secrets in it (AI key, channel tokens,
+it once a day and keeps the newest seven; how often, how many and in which folder
+(for example a mounted NAS) is set in Settings → Backup. Secrets in it (AI key, channel tokens,
 authenticator secrets) are encrypted with a key kept next to it. Keep a copy of both
 elsewhere. Exports of the configuration (Settings → Backup) never contain secrets.
 

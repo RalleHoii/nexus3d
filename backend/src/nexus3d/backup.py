@@ -11,13 +11,16 @@ are unreadable (the console then asks for them again).
 """
 
 import asyncio
+import contextlib
 import logging
 import os
 import re
 import sqlite3
+import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from nexus3d.config import ExportedBackup
 from nexus3d.db import known_revisions
 from nexus3d.domain.clock import Clock
 from nexus3d.settings import Settings
@@ -201,19 +204,63 @@ def restore(copy: Path, database: Path, now: datetime) -> Path:
     return kept
 
 
+def usable_directory(directory: Path) -> Path:
+    """The folder, created (0700) if missing and checked by writing into it; or
+    BackupError saying why not."""
+    try:
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        probe = directory / ".nexus3d-write-test"
+        _new_private(probe)
+        probe.unlink()
+    except FileExistsError:
+        (directory / ".nexus3d-write-test").unlink(missing_ok=True)
+    except OSError as exc:
+        raise BackupError(f"{directory} cannot be written ({exc.strerror or 'error'})") from None
+    if not directory.is_dir():
+        raise BackupError(f"{directory} is not a folder")
+    return directory
+
+
+def _reason(exc: BaseException) -> str:
+    """A failure in a few words, without paths or contents."""
+    if isinstance(exc, BackupError):
+        return str(exc)
+    if isinstance(exc, PermissionError):
+        return "permission denied"
+    if isinstance(exc, OSError) and exc.errno == 28:
+        return "no space left"
+    if isinstance(exc, sqlite3.Error):
+        return "the database could not be read"
+    return type(exc).__name__
+
+
 class BackupService:
-    """Makes a copy when the newest one is older than the interval, and prunes."""
+    """Makes a copy when the newest one is older than the interval, and prunes. The
+    settings can change while it runs (``configure``)."""
 
     def __init__(
         self, database: Path, directory: Path, clock: Clock, *, interval_hours: float, keep: int
     ) -> None:
         self.database = database
         self.directory = directory
+        self.interval_hours = interval_hours
+        """0: no automatic copies (copies by hand still work)."""
+        self.keep = keep
         self._clock = clock
-        self._interval = interval_hours * 3600
-        self._keep = keep
+        self.last_at: datetime | None = None
+        self.last_error: str | None = None
+        self._changed = asyncio.Event()
+        self._copying = threading.Lock()
+        """One copy at a time: the schedule and "Copy now" would share a file name."""
+
+    def configure(self, directory: Path, interval_hours: float, keep: int) -> None:
+        if (directory, interval_hours, keep) != (self.directory, self.interval_hours, self.keep):
+            self.directory, self.interval_hours, self.keep = directory, interval_hours, keep
+            self._changed.set()
 
     def due(self) -> bool:
+        if self.interval_hours <= 0:
+            return False
         now = self._clock.now()
         found = copies(self.directory)
         sound = [c for c in found if c[0] <= now + SKEW]
@@ -221,15 +268,27 @@ class BackupService:
             log.warning("a database copy in %s is dated in the future", self.directory)
         if not sound:
             return True
-        return (now - sound[-1][0]).total_seconds() >= self._interval
+        return (now - sound[-1][0]).total_seconds() >= self.interval_hours * 3600
 
-    def run_once(self) -> Path | None:
-        if not self.due():
-            return None
-        path = backup(self.database, self.directory, self._clock.now())
-        prune(self.directory, self._keep, self._clock.now())
+    def copy_now(self) -> Path:
+        """One copy whatever the schedule, then prune; records how it went."""
+        with self._copying:
+            return self._copy()
+
+    def _copy(self) -> Path:
+        try:
+            path = backup(self.database, self.directory, self._clock.now())
+            prune(self.directory, self.keep, self._clock.now())
+        except Exception as exc:
+            self.last_error = _reason(exc)
+            raise
+        self.last_at, self.last_error = self._clock.now(), None
         log.info("database copied to %s", path)
         return path
+
+    def run_once(self) -> Path | None:
+        with self._copying:
+            return self._copy() if self.due() else None
 
     async def run_forever(self) -> None:
         while True:
@@ -237,13 +296,37 @@ class BackupService:
                 await asyncio.to_thread(self.run_once)
             except Exception:
                 log.exception("database copy failed")
-            await asyncio.sleep(min(self._interval, 3600))
+            self._changed.clear()
+            # Look again within the hour, or at once when the settings change.
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._changed.wait(), 3600)
+
+
+def effective_backup(
+    settings: Settings, preference: ExportedBackup, directory: str | None, pinned: bool
+) -> tuple[Path, float, int] | None:
+    """Folder, interval and number kept: the operator's (environment) if set, else
+    the console's. None when the database is not a SQLite file."""
+    database = database_file(settings.database_url)
+    if database is None:
+        return None
+    if pinned:
+        folder = settings.backup_dir or database.parent / "backups"
+        return folder, settings.backup_interval_hours, settings.backup_keep
+    folder = Path(directory) if directory else database.parent / "backups"
+    return folder, preference.interval_hours, preference.keep
+
+
+def backup_pinned(settings: Settings) -> bool:
+    """Whether the operator fixed the copies through the environment."""
+    return bool({"backup_interval_hours", "backup_keep", "backup_dir"} & settings.model_fields_set)
 
 
 def backup_service(settings: Settings, clock: Clock) -> BackupService | None:
-    """The service for the configured database, or None (not SQLite, or switched off)."""
+    """The service for the configured database (None if it is not a SQLite file), as
+    the environment sets it; the console's settings follow (``configure``)."""
     database = database_file(settings.database_url)
-    if database is None or settings.backup_interval_hours <= 0:
+    if database is None:
         return None
     directory = settings.backup_dir or database.parent / "backups"
     return BackupService(

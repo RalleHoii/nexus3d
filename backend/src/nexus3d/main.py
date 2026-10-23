@@ -105,6 +105,7 @@ def create_app(
         )
         runtime.listeners.append(alerts.kick)
         agents = AgentHub(factory, clock, on_change=runtime.refresh)
+        backups = backup_service(settings, clock)
         live = LiveState()
         wiring = Wiring(
             settings,
@@ -116,6 +117,7 @@ def create_app(
             vault,
             assistant=assistant,
             agents=agents,
+            backups=backups,
         )
         await wiring.apply(refresh=False)
         setup_token = SetupToken(settings.setup_token)
@@ -143,6 +145,7 @@ def create_app(
             webauthn_rp_id=settings.webauthn_rp_id,
             alerts=alerts,
             agents=agents,
+            backups=backups,
             stalled=stalled,
             metrics_token=settings.metrics_token,
         )
@@ -150,7 +153,6 @@ def create_app(
         await runtime.refresh()
         task = asyncio.create_task(runtime.run_forever(settings.sync_interval_seconds))
         alerting = asyncio.create_task(alerts.run_forever(settings.alert_interval_seconds))
-        backups = backup_service(settings, clock)
         copying = asyncio.create_task(backups.run_forever()) if backups else None
         try:
             yield

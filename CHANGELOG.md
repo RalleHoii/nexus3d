@@ -53,7 +53,10 @@ First version for self-hosters.
   token and its own Ed25519 key, and answers six fixed read operations; Settings →
   Servers adds, revokes and removes servers and shows the agent's snippet.
 - Automatic copies of the database (daily, the newest seven kept, checked before they
-  are kept); `nexus3d backup` and `nexus3d restore`.
+  are kept); `nexus3d backup` and `nexus3d restore`. How often, how many and the
+  folder are set in Settings → Backup, which also shows the database, the copies and
+  **Copy now**; `NEXUS3D_BACKUP_*` fix them. Interval and number travel with an
+  export, the folder does not.
 - Files Nexus3d creates (database, journal, copies, key) are readable by it only,
   also databases made by earlier versions.
 - Nexus3d watches itself: health checks (database, sync), an alert when it stops

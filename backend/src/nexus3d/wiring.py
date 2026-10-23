@@ -14,6 +14,7 @@ from collections.abc import Coroutine
 from nexus3d.agents.hub import AgentHub
 from nexus3d.api.context import LiveState, Pinned
 from nexus3d.assistant import assistant_pinned, build_assistant
+from nexus3d.backup import BackupService, backup_pinned, effective_backup
 from nexus3d.config import AgentSourceConfig, SourceConfig
 from nexus3d.db import SessionFactory
 from nexus3d.diagnosis.service import DiagnosisService
@@ -48,6 +49,7 @@ def pinned(settings: Settings) -> Pinned:
         proxy=settings.forwarded_allow_ips is not None,
         file_sources=tuple(file_sources(settings)),
         require_2fa=settings.require_2fa_admins,
+        backup=backup_pinned(settings),
     )
 
 
@@ -64,9 +66,11 @@ class Wiring:
         *,
         assistant: LLMProvider | None = None,
         agents: AgentHub | None = None,
+        backups: BackupService | None = None,
     ) -> None:
         """``assistant`` replaces the configured provider (tests, evaluation)."""
         self._agents = agents
+        self._backups = backups
         self._settings = settings
         self._clock = clock
         self._factory = factory
@@ -143,6 +147,15 @@ class Wiring:
             self._live.simulation = build_simulation(self._settings, self._runtime)
             self._live.demo = demo
             self._live.behind_proxy = self.pinned.proxy or preferences.behind_proxy
+            if self._backups is not None and (
+                plan := effective_backup(
+                    self._settings,
+                    preferences.backup,
+                    preferences.backup.directory,
+                    self.pinned.backup,
+                )
+            ):
+                self._backups.configure(*plan)
             self._diagnosis.set_assistant(
                 self._assistant_override
                 or build_assistant(self._settings, preferences.assistant, api_key)

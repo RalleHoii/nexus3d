@@ -283,10 +283,16 @@ allowlist, on a network only Nexus3d shares.
 
   Add `--replace` to remove sources the file does not mention. A running server
   applies a command-line import at its next start or settings change.
-- **Automatic copies:** once a day (`NEXUS3D_BACKUP_INTERVAL_HOURS`, 0 switches it off)
-  the console copies its database to `backups/` in the volume, consistent while it
-  runs and checked before it is kept; the newest seven stay (`NEXUS3D_BACKUP_KEEP`).
-  `nexus3d backup` makes one now. To put one back, stop the console first (restore
+- **Automatic copies:** the console copies its database, consistent while it runs
+  and checked before it is kept. **Settings → Backup → Copies of the database** shows
+  the database and sets how often (every 6, 12, 24 or 48 hours, weekly, or off), how
+  many stay (default: once a day, the newest seven) and the folder (default:
+  `backups/` next to the database in the volume). To keep them on another disk or a
+  NAS, mount it into the container and choose that folder; it must be writable by
+  Nexus3d. **Copy now** makes one at once, as does `nexus3d backup`. Copies are not
+  downloadable in the browser: each holds every account's password hash. An operator
+  can fix all of it with `NEXUS3D_BACKUP_INTERVAL_HOURS`, `NEXUS3D_BACKUP_KEEP` and
+  `NEXUS3D_BACKUP_DIR`; the console then only shows it. To put one back, stop the console first (restore
   refuses while it runs, and takes only a Nexus3d copy this version can read); the
   database before is kept next to it:
 
@@ -296,7 +302,8 @@ allowlist, on a network only Nexus3d shares.
   docker compose start nexus3d
   ```
 
-  The copies are in the same volume: also copy them elsewhere now and then.
+  With the default folder the copies are in the same volume: choose a mounted folder,
+  or copy them elsewhere now and then.
 - **Everything** (accounts, settings, inventory, audit log): stop the container and
   copy the `nexus3d-data` volume (one SQLite database). The AI key and the
   authenticator secrets in it are encrypted (ADR 0022): keep the secret key too

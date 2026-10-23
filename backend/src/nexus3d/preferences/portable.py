@@ -14,7 +14,13 @@ from typing import Any, Literal
 import yaml
 from pydantic import ValidationError
 
-from nexus3d.config import ExportedAssistant, ExportedSettings, NexusConfig, parse_document
+from nexus3d.config import (
+    ExportedAssistant,
+    ExportedBackup,
+    ExportedSettings,
+    NexusConfig,
+    parse_document,
+)
 from nexus3d.preferences.store import AssistantPreference, Preferences
 
 FORMAT_VERSION = 1
@@ -53,6 +59,10 @@ def export_text(preferences: Preferences, *, skip: Collection[str] = ()) -> str:
     settings["assistant"].pop("preset", None)
     if not a.require_zdr:
         del settings["assistant"]["require_zdr"]
+    b = preferences.backup
+    if (b.interval_hours, b.keep) != (ExportedBackup().interval_hours, ExportedBackup().keep):
+        # Only when changed: an older server refuses unknown fields.
+        settings["backup"] = {"interval_hours": b.interval_hours, "keep": b.keep}
     document: dict[str, Any] = {"version": FORMAT_VERSION, "settings": settings}
     if preferences.zones:
         document["zones"] = [
@@ -125,6 +135,7 @@ def plan_import(
     pinned_demo: bool = False,
     pinned_assistant: bool = False,
     pinned_proxy: bool = False,
+    pinned_backup: bool = False,
 ) -> ImportPlan:
     """The settings after the import, and what changes. Raises ``InvalidDocumentError``."""
     if clash := sorted(reserved & {s.name for s in document.sources}):
@@ -216,6 +227,24 @@ def plan_import(
                 plan.drop_key = old != (assistant.provider, assistant.base_url)
         if assistant.provider != "none" and not pinned_assistant:
             plan.notes.append("enter the AI provider's API key again (it is never exported)")
+
+    if exported.backup is not None or replace:
+        wanted = exported.backup or ExportedBackup()
+        if (wanted.interval_hours, wanted.keep) != (
+            current.backup.interval_hours,
+            current.backup.keep,
+        ):
+            if pinned_backup:
+                plan.notes.append("database copies: fixed by the server, not changed")
+            else:
+                # The folder stays: it belongs to this machine.
+                update["backup"] = current.backup.model_copy(
+                    update={"interval_hours": wanted.interval_hours, "keep": wanted.keep}
+                )
+                plan.settings.append(
+                    f"database copies: every {current.backup.interval_hours:g} h, keep "
+                    f"{current.backup.keep} → every {wanted.interval_hours:g} h, keep {wanted.keep}"
+                )
 
     try:
         plan.preferences = Preferences.model_validate({**current.model_dump(), **update})

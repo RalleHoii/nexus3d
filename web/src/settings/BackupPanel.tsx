@@ -2,8 +2,12 @@ import { useRef, useState } from "react";
 
 import { api, type ImportMode, type ImportPreview } from "../api/client";
 import { download } from "../ui/download";
+import { DatabaseCopies } from "./DatabaseCopies";
 import { Choice, Panel, type PanelProps, Submit } from "./kit";
 import { errorText, inputClass, useSave } from "./save";
+
+const CONFIGURATION =
+  "One YAML file with sources, devices, checks and settings, in the same format as nexus.yaml. It never contains secrets: the AI provider's key is entered again after an import.";
 
 function Names({ label, names, tone }: { label: string; names: string[]; tone: string }) {
   if (!names.length) return null;
@@ -57,8 +61,19 @@ export function BackupPanel({ submitLabel, onSaved, importOnly = false, defaultM
   return (
     <Panel
       title={importOnly ? "Import a configuration" : "Backup"}
-      intro="One YAML file with sources, devices, checks and settings, in the same format as nexus.yaml. It never contains secrets: the AI provider's key is entered again after an import."
+      intro={
+        importOnly
+          ? CONFIGURATION
+          : "Two kinds: copies of the whole database, to recover after a loss, and the configuration as a file, to move or version your setup."
+      }
     >
+      {!importOnly ? <DatabaseCopies /> : null}
+      {!importOnly ? (
+        <>
+          <h3 className="text-base font-medium text-fg">Configuration file</h3>
+          <p className="mb-4 mt-1 text-sm text-muted">{CONFIGURATION}</p>
+        </>
+      ) : null}
       {!importOnly ? (
         <section aria-label="Export" className="mb-6">
           <button

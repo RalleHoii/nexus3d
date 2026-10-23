@@ -5,6 +5,8 @@ import asyncio
 import os
 import sqlite3
 import stat
+import threading
+import time
 from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
@@ -13,6 +15,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+import nexus3d.backup as backup_module
 import nexus3d.sources as sources_module
 from nexus3d.backup import BackupError, BackupService, backup, copies, prune, restore
 from nexus3d.cli import main
@@ -151,15 +154,47 @@ def test_the_copy_loop_survives_any_error(
         calls.append(1)
         raise ValueError("anything")
 
-    async def tick(_: float) -> None:
+    async def tick(waiting: Any, *_: object) -> None:
+        waiting.close()  # the wait for changed settings, not awaited here
         if len(calls) >= 3:
             raise asyncio.CancelledError
 
     monkeypatch.setattr(service, "run_once", once)
-    monkeypatch.setattr(asyncio, "sleep", tick)
+    monkeypatch.setattr(asyncio, "wait_for", tick)
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(service.run_forever())
     assert len(calls) == 3
+
+
+def test_the_schedule_and_copy_now_never_copy_at_the_same_time(
+    tmp_path: Path, clock: FixedClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Both would write the same file in the same second.
+    database = _database(tmp_path / "nexus3d.db")
+    service = BackupService(database, tmp_path / "b", clock, interval_hours=1, keep=3)
+    inside, most = 0, 0
+    guard = threading.Lock()
+    real = backup_module.backup
+
+    def slow(*args: Any) -> Path:
+        nonlocal inside, most
+        with guard:
+            inside += 1
+            most = max(most, inside)
+        time.sleep(0.2)
+        try:
+            return real(*args)
+        finally:
+            with guard:
+                inside -= 1
+
+    monkeypatch.setattr(backup_module, "backup", slow)
+    threads = [threading.Thread(target=service.copy_now), threading.Thread(target=service.run_once)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert most == 1 and service.last_error is None
 
 
 # --- 5: a copy dated in the future stops nothing ---

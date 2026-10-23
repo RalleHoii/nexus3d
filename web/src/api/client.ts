@@ -77,6 +77,8 @@ export type SilenceInput = Schemas["SilenceInput"];
 export type ChannelTest = Schemas["TestResult"];
 export type Proposal = Schemas["ProposalView"];
 export type Server = Schemas["ServerView"];
+export type BackupStatus = Schemas["BackupStatus"];
+export type BackupUpdate = Schemas["BackupUpdate"];
 export type ServerJoin = Schemas["JoinView"];
 export type ServerInput = Schemas["ServerInput"];
 export type ProposalOperation = Schemas["OperationView"];
@@ -364,6 +366,10 @@ export const api = {
   updateAlertRule: (ruleId: string, rule: AlertRuleInput) =>
     request<AlertRule>("PUT", `/api/v1/alerts/rules/${id(ruleId)}`, undefined, rule),
   deleteAlertRule: (ruleId: string) => request<undefined>("DELETE", `/api/v1/alerts/rules/${id(ruleId)}`),
+  // --- database copies ---
+  backups: (signal?: AbortSignal) => getJson<BackupStatus>("/api/v1/backups", signal),
+  setBackups: (update: BackupUpdate) => request<BackupStatus>("PUT", "/api/v1/backups/settings", undefined, update),
+  copyDatabase: () => request<BackupStatus>("POST", "/api/v1/backups"),
   // --- servers with an agent (ADR 0025) ---
   servers: (signal?: AbortSignal) => getJson<Server[]>("/api/v1/agents", signal),
   addServer: (server: ServerInput) => request<ServerJoin>("POST", "/api/v1/agents", undefined, server),

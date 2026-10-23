@@ -464,12 +464,25 @@ class ExportedAssistant(_Strict):
     require_zdr: bool = False
 
 
+BACKUP_INTERVALS = (0, 6, 12, 24, 48, 168)
+"""Hours between automatic database copies the console offers; 0 is off."""
+
+
+class ExportedBackup(_Strict):
+    """How often the database is copied and how many copies stay. The folder is not
+    exported: it belongs to the machine."""
+
+    interval_hours: float = Field(default=24, ge=0, le=24 * 30)
+    keep: int = Field(default=7, ge=1, le=365)
+
+
 class ExportedSettings(_Strict):
     """Console settings in an export; never secrets (the API key is entered again)."""
 
     demo: bool | None = None
     behind_proxy: bool | None = None
     assistant: ExportedAssistant | None = None
+    backup: ExportedBackup | None = None
 
 
 class NexusConfig(_Strict):

@@ -6,6 +6,7 @@ import json
 import logging
 import threading
 from datetime import datetime
+from pathlib import PurePosixPath
 from typing import Any, Literal, Self
 from urllib.parse import urlsplit
 
@@ -23,6 +24,7 @@ from sqlalchemy.orm import Session
 from nexus3d.config import (
     MAX_ZONES,
     RESERVED_SOURCE_NAMES,
+    ExportedBackup,
     SourceConfig,
     ZoneConfig,
     check_declared,
@@ -82,6 +84,25 @@ class AssistantPreference(_Strict):
         return self
 
 
+class BackupPreference(ExportedBackup):
+    """Automatic copies of the database (phase 2 plan §9.2), set in the console."""
+
+    directory: str | None = Field(default=None, max_length=500)
+    """An absolute folder; None: ``backups/`` next to the database."""
+
+    @field_validator("directory")
+    @classmethod
+    def _directory(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        path = PurePosixPath(value.strip())
+        if not path.is_absolute() or ".." in path.parts or "\x00" in value:
+            raise ValueError("must be an absolute folder, e.g. /data/backups")
+        if str(path) == "/":
+            raise ValueError("choose a folder, not the root")
+        return str(path)
+
+
 class Preferences(_Strict):
     demo: bool | None = None
     """None: the default of the installation (on)."""
@@ -93,6 +114,7 @@ class Preferences(_Strict):
     """Trust forwarded headers from reverse proxies on private networks."""
     require_2fa_admins: bool = False
     """Administrators must set up a second factor before anything else (ADR 0021)."""
+    backup: BackupPreference = Field(default_factory=BackupPreference)
     onboarding_done: bool = False
 
     @model_validator(mode="after")

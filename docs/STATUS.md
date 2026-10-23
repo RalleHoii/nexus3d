@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-10-22_
+_Last updated: 2026-10-23_
 
 ## Done
 
@@ -421,6 +421,24 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   round counted as a stalled sync; metrics kept removed sources. Found while
   testing the fixes: every copy left `-wal`/`-shm` files beside it (copies are now
   single files).
+
+### Database copies set in the console (maintainer's request 2026-10-23)
+
+- Settings → Backup → **Copies of the database**: the database file and its size; how
+  often (6, 12, 24, 48 h, weekly, off), how many stay (1–365) and the folder (absolute,
+  created 0700 and probed for writing before it is kept; empty: `backups/` next to the
+  database); **Copy now**; the copies, newest first; the restore command. Stored as a
+  preference and applied at once (`Wiring.apply` → `BackupService.configure`, which
+  wakes the copy loop); `NEXUS3D_BACKUP_*` pin all three and the console only shows
+  them. Interval and number are in the export, the folder is not (it belongs to the
+  machine). API `/api/v1/backups` (administrators). Tests: `test_backups_api.py`,
+  `Copies.test.tsx`, `e2e/backup.spec.ts`.
+- Not offered: downloading a copy in the browser. A copy holds every password hash,
+  and a taken-over administrator session could carry it off; the folder can be a
+  mount instead (threat model T26). Ask if you want it, then with a fresh sign-in.
+- Found while testing: the copy loop and **Copy now** in the same second wrote the same
+  file and one failed with a disk I/O error; now one copy at a time (test fails
+  without the lock).
 
 ### Nexus3d watches itself (phase 2 plan §9.3)
 
