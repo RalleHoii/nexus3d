@@ -52,3 +52,5 @@ First version for self-hosters.
   the console over `wss://` (works behind NAT, opens no port), enrols once with a join
   token and its own Ed25519 key, and answers six fixed read operations; Settings →
   Servers adds, revokes and removes servers and shows the agent's snippet.
+- Automatic copies of the database (daily, the newest seven kept, checked before they
+  are kept); `nexus3d backup` and `nexus3d restore`.

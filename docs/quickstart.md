@@ -271,6 +271,19 @@ allowlist, on a network only Nexus3d shares.
 
   Add `--replace` to remove sources the file does not mention. A running server
   applies a command-line import at its next start or settings change.
+- **Automatic copies:** once a day (`NEXUS3D_BACKUP_INTERVAL_HOURS`, 0 switches it off)
+  the console copies its database to `backups/` in the volume, consistent while it
+  runs and checked before it is kept; the newest seven stay (`NEXUS3D_BACKUP_KEEP`).
+  `nexus3d backup` makes one now. To put one back, stop the console first; the
+  database before is kept next to it:
+
+  ```sh
+  docker compose stop nexus3d
+  docker compose run --rm nexus3d nexus3d restore /data/backups/nexus3d-20260115T120000Z.db
+  docker compose start nexus3d
+  ```
+
+  The copies are in the same volume: also copy them elsewhere now and then.
 - **Everything** (accounts, settings, inventory, audit log): stop the container and
   copy the `nexus3d-data` volume (one SQLite database). The AI key and the
   authenticator secrets in it are encrypted (ADR 0022): keep the secret key too

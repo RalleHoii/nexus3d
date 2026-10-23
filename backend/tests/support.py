@@ -17,6 +17,7 @@ def make_settings(database_url: str, **overrides: object) -> Settings:
         "demo": True,
         "sync_interval_seconds": 3600,
         "setup_token": SETUP_TOKEN,
+        "backup_interval_hours": 0,  # tests that copy ask for it
     }
     return Settings.model_validate(values | overrides)
 

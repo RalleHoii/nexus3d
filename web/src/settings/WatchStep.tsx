@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { api, type ConsoleSettings, type ManualSource, type ProbeSource, type ResourceType } from "../api/client";
 import { parseAddress } from "../manage/address";
 import { DockerForm } from "../manage/DockerForm";
+import { ServersPanel } from "./ServersPanel";
 import { RESOURCE_TYPES, TYPE_LABEL } from "../topology/vocabulary";
 import { useAutofocus } from "../ui/useAutofocus";
 import { Panel } from "./kit";
@@ -35,6 +36,7 @@ export function WatchStep({ settings, onNext }: { settings: ConsoleSettings; onN
   const [error, setError] = useState<{ where: "website" | "device" | "removal"; error: unknown } | null>(null);
   const [busy, setBusy] = useState(false);
   const [docker, setDocker] = useState(false);
+  const [agent, setAgent] = useState(false);
 
   const shadowed = new Set(settings.shadowed_sources);
   const sites = settings.sources.filter((s): s is ProbeSource => s.kind === "probe" && !shadowed.has(s.name));
@@ -182,6 +184,15 @@ export function WatchStep({ settings, onNext }: { settings: ConsoleSettings; onN
         ) : (
           <button type="button" onClick={() => { setDocker(true); }} className="mono-label text-muted hover:text-fg">
             + Add a Docker host
+          </button>
+        )}
+        {agent ? (
+          <div className="mt-2 rounded-md border border-line p-4">
+            <ServersPanel />
+          </div>
+        ) : (
+          <button type="button" onClick={() => { setAgent(true); }} className="mono-label ml-4 text-muted hover:text-fg">
+            + Add a server in another network (agent)
           </button>
         )}
       </section>

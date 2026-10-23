@@ -22,10 +22,11 @@ from typing import Any, Protocol
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from nexus3d.agents.models import AgentRow
 from nexus3d.audit.log import record
+from nexus3d.auth.mfa import claim
 from nexus3d.db import SessionFactory, transaction
 from nexus3d.domain import AuditAction, AuditOutcome
 from nexus3d.domain.clock import Clock
@@ -44,6 +45,8 @@ HANDSHAKE_SECONDS = 10.0
 SILENT_SECONDS = 45.0
 """Without any message for this long (heartbeats every 15 s) the link is closed."""
 MAX_AGENTS = 200
+MAX_HANDSHAKES = 32
+"""Connections still proving who they are; more are turned away at once."""
 CHANGE_DELAY_SECONDS = 1.0
 """State changes within this time are read with one sync."""
 TOKEN_VALID = timedelta(hours=1)
@@ -128,6 +131,7 @@ class AgentHub:
         self._clock = clock
         self._on_change = on_change
         self._links: dict[str, Link] = {}
+        self._handshakes = 0
         self._change: asyncio.Task[None] | None = None
         self.configured: frozenset[str] = frozenset()
         """Names of the agent sources in the effective configuration."""
@@ -214,8 +218,15 @@ class AgentHub:
                     or not _verify(public_key, message.get("signature"), signed("", nonce))
                 ):
                     return None
-                row.public_key, row.token_hash, row.token_expires_at = public_key, None, None
-                row.enrolled_at, row.revoked_at = now, None
+                # Spent by a conditional update: of two enrolments with one token at
+                # once, only one finds it still there.
+                spent = update(AgentRow).where(
+                    AgentRow.id == row.id, AgentRow.token_hash == token_hash(token)
+                )
+                values = {"public_key": public_key, "token_hash": None, "token_expires_at": None}
+                if not claim(session, spent.values(**values, enrolled_at=now, revoked_at=None)):
+                    return None
+                session.refresh(row)
                 record(
                     session,
                     at=now,
@@ -247,10 +258,17 @@ class AgentHub:
 
     async def serve(self, channel: Channel) -> None:
         """Run one agent connection until it ends."""
-        nonce = base64.b64encode(os.urandom(32)).decode()
-        await channel.send(json.dumps({"v": VERSION, "type": "challenge", "nonce": nonce}))
-        message = await self._first(channel)
-        admitted = await asyncio.to_thread(self._admit, message, nonce) if message else None
+        if self._handshakes >= MAX_HANDSHAKES:
+            await channel.close(FULL)
+            return
+        self._handshakes += 1
+        try:
+            nonce = base64.b64encode(os.urandom(32)).decode()
+            await channel.send(json.dumps({"v": VERSION, "type": "challenge", "nonce": nonce}))
+            message = await self._first(channel)
+            admitted = await asyncio.to_thread(self._admit, message, nonce) if message else None
+        finally:
+            self._handshakes -= 1
         if admitted is None:
             await channel.close(REJECTED)
             return

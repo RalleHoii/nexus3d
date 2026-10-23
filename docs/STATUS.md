@@ -373,6 +373,44 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
 - Tests: 555 backend, 139 frontend, 31 end-to-end (new `e2e/describe.spec.ts`
   against a scripted OpenAI-compatible model in the local sink).
 
+### M7b Agent for servers in other networks (built and reviewed; ADR 0025 proposed, awaiting approval)
+
+- `agent/`: a read-only agent in Go (one static binary, about 6 MB) that connects out
+  to the console over `wss://`, so it works behind NAT and opens no port. Six read
+  operations, each resolved to exactly one `GET` of the Docker API; everything else is
+  refused, whatever the console sends. Enrols once with a one-time join token and its
+  own Ed25519 key; every connection signs a fresh challenge. `ws://` only with a switch
+  and only to private addresses (checked when dialing); optional certificate pinning.
+- Console: `/api/v1/agents/connect`, the hub with its limits (4 requests in flight,
+  10 s, 4 MiB frames refused by the server before they are buffered, 32 handshakes at
+  once, 200 agents, silent links closed), the Docker connector reading through an
+  agent like through a socket proxy; Settings → Servers (add with a `docker run` /
+  Compose snippet and live wait, revoke, new token, remove), the palette, and the
+  setup assistant. Migration 0015.
+- Acceptance, measured: the real agent appears and a container's state change is
+  visible within seconds (`test_agents_api.py`, `e2e/servers.spec.ts`); every refused
+  operation never reaches Docker (`agent/internal/agent`); a revoked agent is
+  disconnected at once and cannot sign in again; 50 simulated agents with 2000
+  containers are read in one sync in under 5 s (`test_agents_load.py`).
+- Independent security review with active attacks (subagent): 2 findings, both fixed
+  with tests that fail without the fix (`test_agents_review.py`). Medium: any client
+  could hold many unauthenticated handshakes and make the console buffer 16 MiB
+  frames each (30 connections: +480 MiB); now frames above 4 MiB are refused by the
+  server and handshakes are bounded. Low: one join token could enrol two keys at
+  once; it is now spent by a conditional update. Also hardened after the review's
+  note: in `ws://` mode the agent checks the private address when dialing.
+- Not yet: publishing the signed multi-arch image with SBOM (an external action, and
+  GitHub Actions is paused); discovery beyond Docker (ARP, LLDP, SNMP), which needs
+  your decisions (see Open).
+
+### Automatic database copies (phase 2 plan §9.2)
+
+- Daily copy of the SQLite database with the online backup API (consistent while the
+  console writes), checked before it is kept, 0600, the newest seven kept;
+  `nexus3d backup`, and `nexus3d restore` which keeps the database before.
+  The secret key is never in a copy (ADR 0022). Tested: consistency under writes,
+  retention, schedule, restore, a broken copy refused (`test_backup.py`).
+
 ## Open (maintainer)
 
 - Approve ADR 0017 (modelling by hand) and ADR 0019 (AI provider presets), proposed
@@ -381,8 +419,13 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   (alerts), proposed with stage 2c, and ADR 0024 (AI proposals), proposed with 2d.
 - Review the draft ADR 0018 (city view and themes, M8b) and answer its three open
   questions; the city is built only after that.
-- ADR 0025 (agent and protocol, M7b) is proposed; publishing the agent image is asked
-  for separately.
+- ADR 0025 (agent and protocol, M7b) is proposed. Publishing the agent image to
+  ghcr.io (signed, with SBOM) waits for your go and for GitHub Actions.
+- Discovery by the agent (ARP, LLDP, SNMP, plan M7b): it needs decisions. ARP and
+  LLDP need the agent in the host's network (or the `NET_RAW` capability); SNMP needs
+  credentials stored in the console and sent to the agent; and discovered devices
+  could appear on their own or as a proposal to confirm (like 2d). Not built yet.
+- Stage 2e changes ADR 0009 (simulation only for the demo): it waits for your go.
 - Measure `/?perf=300` on a real GPU (ADR 0008).
 - Live evaluation of the AI assistant with your key (`make eval-llm`, costs money).
 - GitHub Actions is paused (manual trigger only) until the monthly minutes reset;

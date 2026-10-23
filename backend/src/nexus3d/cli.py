@@ -22,6 +22,7 @@ from sqlalchemy.engine import make_url
 from nexus3d.audit.log import record
 from nexus3d.auth import service
 from nexus3d.auth.mfa import reset_second_factors
+from nexus3d.backup import BackupError, backup, backup_service, database_file, prune, restore
 from nexus3d.db import (
     SessionFactory,
     create_db_engine,
@@ -191,6 +192,34 @@ def reset_2fa(settings: Settings, username: str) -> int:
     return 0
 
 
+def backup_now(settings: Settings) -> int:
+    """One copy now, whatever the schedule; old copies pruned."""
+    service = backup_service(settings, SystemClock())
+    database = database_file(settings.database_url)
+    if database is None or not database.exists():
+        return _fail("no SQLite database file to copy")
+    directory = service.directory if service else settings.backup_dir or database.parent / "backups"
+    path = backup(database, directory, SystemClock().now())
+    prune(directory, settings.backup_keep)
+    print(f"copied to {path}")
+    return 0
+
+
+def restore_copy(settings: Settings, copy: Path) -> int:
+    """Put a copy in place of the database. Stop the console first."""
+    database = database_file(settings.database_url)
+    if database is None:
+        return _fail("restoring needs a SQLite database")
+    if not copy.is_file():
+        return _fail(f"{copy} does not exist")
+    try:
+        kept = restore(copy, database, SystemClock().now())
+    except BackupError as exc:
+        return _fail(str(exc))
+    print(f"restored {copy.name}; the database before is kept as {kept.name}")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None, *, serve: object = None) -> int:
     parser = argparse.ArgumentParser(prog="nexus3d", description="Nexus3d operations console")
     commands = parser.add_subparsers(dest="command")
@@ -205,6 +234,11 @@ def main(argv: Sequence[str] | None = None, *, serve: object = None) -> int:
         "reset-2fa", help="remove a user's second factors (lost phone and recovery codes)"
     )
     reset.add_argument("username")
+    commands.add_parser("backup", help="copy the database now (also done automatically)")
+    restore_ = commands.add_parser(
+        "restore", help="put a copy in place of the database (stop the console first)"
+    )
+    restore_.add_argument("file", type=Path, help="a copy from the backups directory")
     args = parser.parse_args(argv)
     settings = get_settings()
     if args.command == "export":
@@ -213,6 +247,10 @@ def main(argv: Sequence[str] | None = None, *, serve: object = None) -> int:
         return import_(settings, args.file, replace=args.replace, dry_run=args.dry_run)
     if args.command == "reset-2fa":
         return reset_2fa(settings, args.username)
+    if args.command == "backup":
+        return backup_now(settings)
+    if args.command == "restore":
+        return restore_copy(settings, args.file)
     if callable(serve):
         serve()
     return 0

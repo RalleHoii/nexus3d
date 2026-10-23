@@ -357,3 +357,35 @@ func TestAtMostFourRequestsAtOnce(t *testing.T) {
 		t.Fatalf("busy %d, done %d", busy, done)
 	}
 }
+
+func TestPlainWebSocketsReachOnlyPrivateAddresses(t *testing.T) {
+	for address, ok := range map[string]bool{
+		"127.0.0.1:8000":   true,
+		"192.168.1.10:443": true,
+		"[::1]:80":         true,
+		"10.0.0.2:80":      true,
+		"203.0.113.5:80":   false, // public: e.g. a name that resolved elsewhere later
+		"[2001:db8::1]:80": false,
+	} {
+		if err := privateAddress("tcp", address, nil); (err == nil) != ok {
+			t.Errorf("%s: %v", address, err)
+		}
+	}
+	// The local test hub is on loopback: allowed.
+	_, socket := startDocker(t)
+	s := hub(t, false, func(ctx context.Context, c *websocket.Conn) {
+		challenge(ctx, t, c)
+		var h protocol.Hello
+		_ = next(ctx, c, "hello", &h)
+		send(ctx, t, c, protocol.Welcome{V: 1, Type: "welcome", Server: server})
+		_ = c.Close(websocket.StatusNormalClosure, "")
+	})
+	a, id := newAgent(t, wsURL(s), "", socket)
+	a.cfg.PrivateOnly = true
+	_ = id.Enrolled(server)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := a.session(ctx); err != nil && strings.Contains(err.Error(), "private") {
+		t.Fatalf("loopback refused: %v", err)
+	}
+}

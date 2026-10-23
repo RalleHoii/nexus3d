@@ -32,6 +32,13 @@ class Settings(BaseSettings):
     """Previous keys (comma separated) during a rotation: secrets are sealed again with
     the current key at start."""
 
+    backup_interval_hours: float = Field(default=24, ge=0)
+    """Copy the SQLite database this often (0: never); see ``nexus3d.backup``."""
+    backup_keep: int = Field(default=7, ge=1, le=365)
+    """Copies kept; older ones are deleted."""
+    backup_dir: Path | None = None
+    """Where copies go; default ``backups/`` next to the database."""
+
     web_dir: Path | None = None
     """Built web console (``web/dist``) to serve at ``/``; the container image sets it."""
     config: Path | None = None

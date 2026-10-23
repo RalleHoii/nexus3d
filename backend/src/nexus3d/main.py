@@ -16,13 +16,14 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from nexus3d import __version__
-from nexus3d.agents.hub import AgentHub
+from nexus3d.agents.hub import MAX_MESSAGE, AgentHub
 from nexus3d.alerts.service import AlertService, reseal_channels
 from nexus3d.api import v1
 from nexus3d.api.context import AppContext, LiveState
 from nexus3d.api.problems import install_problem_handlers
 from nexus3d.auth.mfa import reseal_totp
 from nexus3d.auth.service import SETUP_WINDOW_SECONDS, LoginThrottle, SetupToken, has_users
+from nexus3d.backup import backup_service
 from nexus3d.db import create_db_engine, create_session_factory, run_migrations, transaction
 from nexus3d.diagnosis.service import DiagnosisService
 from nexus3d.domain.clock import Clock, SystemClock
@@ -138,11 +139,17 @@ def create_app(
         await runtime.refresh()
         task = asyncio.create_task(runtime.run_forever(settings.sync_interval_seconds))
         alerting = asyncio.create_task(alerts.run_forever(settings.alert_interval_seconds))
+        backups = backup_service(settings, clock)
+        copying = asyncio.create_task(backups.run_forever()) if backups else None
         try:
             yield
         finally:
             task.cancel()
             alerting.cancel()
+            if copying is not None:
+                copying.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await copying
             with contextlib.suppress(asyncio.CancelledError):
                 await alerting
             await diagnosis.shutdown()
@@ -257,6 +264,9 @@ def serve() -> None:
         port=settings.port,
         proxy_headers=proxied,
         forwarded_allow_ips=settings.forwarded_allow_ips if proxied else None,
+        # WebSocket frames (only agents use them) are refused above the protocol's
+        # limit before they are buffered (ADR 0025).
+        ws_max_size=MAX_MESSAGE,
     )
 
 

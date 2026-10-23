@@ -47,7 +47,7 @@ export default defineConfig({
       timeout: 60_000,
     },
     {
-      command: `uv run uvicorn nexus3d.main:app --host 127.0.0.1 --port ${String(BACKEND_PORT)}`,
+      command: `uv run uvicorn nexus3d.main:app --host 127.0.0.1 --port ${String(BACKEND_PORT)} --ws-max-size 4194304`,
       cwd: "../backend",
       env: {
         NEXUS3D_DATABASE_URL: `sqlite:///${database}`,

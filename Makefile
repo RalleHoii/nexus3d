@@ -10,7 +10,7 @@ dev:
 	$(MAKE) -j2 dev-backend dev-web
 
 dev-backend:
-	cd backend && uv run uvicorn nexus3d.main:app --reload --host 127.0.0.1 --port 8000
+	cd backend && uv run uvicorn nexus3d.main:app --reload --host 127.0.0.1 --port 8000 --ws-max-size 4194304
 
 dev-web:
 	cd web && pnpm dev

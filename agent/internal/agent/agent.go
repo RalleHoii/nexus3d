@@ -14,7 +14,10 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
+	"net"
 	"net/http"
+	"net/netip"
+	"syscall"
 	"time"
 
 	"github.com/coder/websocket"
@@ -49,6 +52,10 @@ type Config struct {
 	Token   string // one-time join token, used only while not enrolled
 	Pin     []byte // SHA-256 of the server certificate's public key, optional
 	Version string
+	// PrivateOnly: plain ws:// was allowed for a private network; every connection
+	// must then reach a loopback or private address, checked when it is dialed (a
+	// name could resolve elsewhere later).
+	PrivateOnly bool
 }
 
 // Agent connects one Docker host to one hub.
@@ -65,9 +72,21 @@ func New(cfg Config, id *identity.Identity, d *docker.Client, log *slog.Logger) 
 	return &Agent{cfg: cfg, id: id, docker: d, log: log, events: ops.EventsPath}
 }
 
+// privateAddress refuses a connection to anything but loopback or private addresses.
+func privateAddress(_, address string, _ syscall.RawConn) error {
+	ap, err := netip.ParseAddrPort(address)
+	if err != nil {
+		return err
+	}
+	if a := ap.Addr().Unmap(); !a.IsLoopback() && !a.IsPrivate() {
+		return fmt.Errorf("not a private address: %s", a)
+	}
+	return nil
+}
+
 // HTTPClient dials the hub; with a pin, the certificate's public key must match it
 // instead of a certificate authority (home labs with their own certificate).
-func HTTPClient(pin []byte) *http.Client {
+func HTTPClient(pin []byte, privateOnly bool) *http.Client {
 	config := &tls.Config{MinVersion: tls.VersionTLS12}
 	if len(pin) > 0 {
 		config.InsecureSkipVerify = true // replaced by the pin check below
@@ -82,10 +101,13 @@ func HTTPClient(pin []byte) *http.Client {
 			return nil
 		}
 	}
-	return &http.Client{
-		Transport: &http.Transport{TLSClientConfig: config, Proxy: http.ProxyFromEnvironment},
-		Timeout:   0,
+	transport := &http.Transport{TLSClientConfig: config, Proxy: http.ProxyFromEnvironment}
+	if privateOnly {
+		dialer := &net.Dialer{Timeout: handshake, Control: privateAddress}
+		transport.DialContext = dialer.DialContext
+		transport.Proxy = nil // straight to the private address, never through a proxy
 	}
+	return &http.Client{Transport: transport, Timeout: 0}
 }
 
 // Run connects until ctx ends. It returns early only when it cannot go on without
@@ -159,7 +181,7 @@ func (a *Agent) session(ctx context.Context) error {
 	}
 	dialCtx, cancel := context.WithTimeout(ctx, handshake)
 	defer cancel()
-	conn, _, err := websocket.Dial(dialCtx, a.cfg.URL, &websocket.DialOptions{HTTPClient: HTTPClient(a.cfg.Pin)})
+	conn, _, err := websocket.Dial(dialCtx, a.cfg.URL, &websocket.DialOptions{HTTPClient: HTTPClient(a.cfg.Pin, a.cfg.PrivateOnly)})
 	if err != nil {
 		return err
 	}

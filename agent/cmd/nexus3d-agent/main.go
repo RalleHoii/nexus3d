@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/rallehoii/nexus3d/agent/internal/agent"
@@ -58,7 +59,10 @@ func run(log *slog.Logger) error {
 	}
 	log.Info("starting", "version", version, "hub", url, "enrolled", id.Server != "")
 	a := agent.New(
-		agent.Config{URL: url, Token: s.Token, Pin: pin, Version: version},
+		agent.Config{
+			URL: url, Token: s.Token, Pin: pin, Version: version,
+			PrivateOnly: strings.HasPrefix(url, "ws://"),
+		},
 		id, docker.New(s.Socket, protocol.MaxBody), log,
 	)
 	return a.Run(ctx)
