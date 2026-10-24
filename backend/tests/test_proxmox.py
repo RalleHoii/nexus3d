@@ -28,7 +28,7 @@ from tests.support import make_settings, sign_in
 from tests.test_access import _as, _member
 
 TOKEN_ID = "nexus@pve!read"
-SECRET = "secret-for-tests-only"  # noqa: S105 (a made-up test value)
+SECRET = "secret-for-tests-only"
 
 RESOURCES: list[Any] = [
     {"id": "node/pve1", "type": "node", "node": "pve1", "status": "online", "cpu": 0.125,
