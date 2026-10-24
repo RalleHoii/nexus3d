@@ -99,7 +99,7 @@ export function DetailPanel({ resourceId, byId, onSelect, onInvestigation, onClo
   actions?: DetailActions;
 }) {
   const { data, isError } = useResource(resourceId);
-  const load = useLoad().data?.get(resourceId);
+  const load = useLoad().data?.find((l) => l.resource_id === resourceId);
   const heading = useRef<HTMLHeadingElement>(null);
   const focusHeading = useRef(false);
   const loaded = data?.id === resourceId;
@@ -254,7 +254,9 @@ export function DetailPanel({ resourceId, byId, onSelect, onInvestigation, onClo
 
           {load && loadParts(load).length > 0 ? (
             <Section title="Load">
-              <p className="text-sm">{loadParts(load).join(" · ")}</p>
+              <p className="text-sm" title="CPU as cores in use of the host's cores; memory of the container's limit, or of the host's memory without one (as docker stats shows it).">
+                {loadParts(load).join(" · ")}
+              </p>
               <p className="mono-label mt-0.5 normal-case text-faint">
                 <time dateTime={load.at} title={localTime(load.at)}>
                   measured {timeAgo(load.at)}

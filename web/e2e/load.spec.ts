@@ -10,7 +10,7 @@ test("the detail panel shows the load the demo measures", async ({ page }) => {
     .filter({ has: page.getByText("postgres", { exact: true }) });
   await row.click();
   const panel = page.getByRole("complementary", { name: "Resource details" });
-  await expect(panel.getByText(/^CPU \d\.\d\d of 4 cores · memory 1\.4 GB of 4\.0 GB \(34 %\)$/)).toBeVisible();
+  await expect(panel.getByText(/^CPU \d\.\d\d of 8 cores · memory 1\.4 GiB of 4\.0 GiB \(34 %\)$/)).toBeVisible();
   // A host of the demo measures none: no section.
   await page
     .getByRole("list", { name: "Resources" })

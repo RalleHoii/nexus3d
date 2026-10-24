@@ -627,7 +627,7 @@ describe("Console", () => {
     renderConsole();
     fireEvent.click(await row("shop-api"));
     const panel = await screen.findByRole("complementary", { name: "Resource details" });
-    expect((await within(panel).findByText(/CPU 0.50 of 2 cores/)).textContent).toBe("CPU 0.50 of 2 cores · memory 300 MB");
+    expect((await within(panel).findByText(/CPU 0.50 of 2 cores/)).textContent).toBe("CPU 0.50 of 2 cores · memory 300 MiB");
   });
 
   it("has no load section where no source measures load", async () => {

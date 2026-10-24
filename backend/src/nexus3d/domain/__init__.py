@@ -217,8 +217,9 @@ class Load:
     cpu: float | None = None
     """CPU cores in use (1.0: one core fully busy)."""
     cpus: int | None = None
-    """Cores the resource may use."""
+    """Cores of the host it runs on (a container's own CPU limit is not reported)."""
     memory: int | None = None
     """Bytes in use."""
     memory_limit: int | None = None
-    """Bytes it may use."""
+    """The limit its source reports: a container's own, or its host's memory without
+    one (as ``docker stats`` shows it)."""

@@ -183,6 +183,8 @@ def create_app(
             stalled=stalled,
             metrics_token=settings.metrics_token,
             load=runtime.loads,
+            # A reading is kept for four sync rounds, at least 3 minutes.
+            load_max_age=max(180.0, 4.0 * settings.sync_interval_seconds),
             rehearsal=rehearsal,
         )
         app.state.wiring = wiring

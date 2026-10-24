@@ -237,8 +237,11 @@ async def sync_source(
             observations = (
                 await connector.get_status() if Capability.GET_STATUS in capabilities else None
             )
-        return await asyncio.to_thread(_apply)  # rolled back as a whole on error
+        created = await asyncio.to_thread(_apply)  # rolled back as a whole on error
+        connector.measure_later()  # in the background, after the status
+        return created
     except Exception as exc:  # a failing source must not stop the others
+        connector.measure_later()  # what could not be read shows no load either
         code = classify_error(exc)
         if code in (SyncErrorCode.INTERNAL, SyncErrorCode.INVALID_DATA):
             log.exception("sync of source %s failed (%s)", source.name, code.value)

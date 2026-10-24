@@ -16,9 +16,6 @@ from nexus3d.inventory.models import ResourceRow, SourceRow
 
 router = APIRouter(tags=["inventory"], responses=PROBLEM_RESPONSES)
 
-MAX_AGE = timedelta(minutes=3)
-"""Older readings are not shown (a source that stopped answering)."""
-
 
 class LoadView(BaseModel):
     resource_id: uuid.UUID
@@ -42,7 +39,8 @@ def get_load(session: SessionDep, context: ContextDep, user: UserDep) -> LoadsVi
     readings = context.load()
     if not readings:
         return LoadsView(items=[])
-    oldest = context.clock.now() - MAX_AGE
+    # Older readings are not shown (a source that stopped answering).
+    oldest = context.clock.now() - timedelta(seconds=context.load_max_age)
     visible = area.visible_ids(session, user)
     rows = session.execute(
         select(SourceRow.name, ResourceRow.external_id, ResourceRow.id)

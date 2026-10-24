@@ -108,6 +108,8 @@ class AppContext:
     """Automatic copies of the database (SQLite only)."""
     load: Callable[[], Mapping[tuple[str, str], Load]] = lambda: {}
     """The latest load by source name and external id (ADR 0018)."""
+    load_max_age: float = 180.0
+    """Seconds after which a reading is not shown (several sync rounds)."""
     metrics_token: SecretStr | None = None
     """``NEXUS3D_METRICS_TOKEN``: ``/api/v1/metrics`` answers only with it."""
     """``NEXUS3D_WEBAUTHN_RP_ID``; default: the host the console is served from."""

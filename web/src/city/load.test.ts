@@ -13,11 +13,14 @@ describe("load", () => {
   });
 
   it("says what was measured, and nothing that was not", () => {
-    expect(loadParts(base)).toEqual(["CPU 0.50 of 2 cores", "memory 310 MB of 2.0 GB (15 %)"]);
-    expect(loadParts({ ...base, cpu: null, memory_limit: null })).toEqual(["memory 310 MB"]);
+    expect(loadParts(base)).toEqual(["CPU 0.50 of 2 cores", "memory 310 MiB of 2.0 GiB (15 %)"]);
+    expect(loadParts({ ...base, cpu: null, memory_limit: null })).toEqual(["memory 310 MiB"]);
     expect(loadParts({ ...base, cpus: 1, memory: null })).toEqual(["CPU 0.50 of 1 core"]);
     expect(loadParts({ ...base, cpu: null, memory: null })).toEqual([]);
     expect(bytes(512)).toBe("512 B");
-    expect(bytes(1536)).toBe("1.5 KB");
+    expect(bytes(1536)).toBe("1.5 KiB");
+    // Review of the load: 1048575 bytes read "1024 KB".
+    expect(bytes(1048575)).toBe("1.0 MiB");
+    expect(bytes(10 * 1024 - 1)).toBe("10 KiB");
   });
 });

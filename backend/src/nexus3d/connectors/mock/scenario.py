@@ -32,7 +32,9 @@ class ScenarioLoad(_Strict):
     """What the demo resource uses (fictional, like everything in the demo)."""
 
     cpu: float = Field(ge=0, le=64)
+    """Cores in use."""
     cpus: int = Field(default=2, ge=1, le=64)
+    """Cores of its host."""
     memory_mb: int = Field(default=0, ge=0)
     memory_limit_mb: int | None = Field(default=None, ge=1)
 

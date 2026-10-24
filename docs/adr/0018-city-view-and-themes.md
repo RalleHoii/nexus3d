@@ -142,12 +142,20 @@ the next step if the budget is missed there.
 ### Addendum 2026-10-24: load (M7b)
 
 Load is now reported: CPU and memory of running containers read through an agent
-(one-shot stats, ADR 0025; CPU from two readings a sync apart; at most 64 containers
-a server, at most 15 seconds a sync, never at the cost of the status), and fictional
-values in the demo. Height keeps meaning what depends on a resource, so load shows as
-a **column of light on the building's front**: the CPU in use, of the cores it may
-use, in the theme's window light, in the accent from 85 %. The detail panel lists CPU
-and memory with the time measured. Buildings without a measurement have no column,
-and the legend says when nothing reports load. Readings are kept in memory only
-(`GET /api/v1/load`, in the user's area, nothing older than 3 minutes); a socket
-proxy (ADR 0014) cannot read stats, so only agents report load.
+(one-shot stats, ADR 0025), and fictional values in the demo. After each sync, in the
+background and never in the way of the status or of a single check, the console asks
+at most 64 containers a server, two at a time (the agent keeps slots free for logs and
+lists), within 15 seconds; the next reading starts where this one left off, and what
+was not read keeps its last reading. CPU comes from two readings a sync apart.
+
+Height keeps meaning what depends on a resource, so load shows as a **column of light
+on the building's front**: the share of its **host's cores** in use (Docker's stats do
+not carry a container's own CPU limit, and the agent does not inspect containers), in
+the theme's steel colour, in coral from 85 %, apart from status and selection colours.
+The detail panel lists CPU and memory; the memory limit is the container's own, or the
+host's memory without one, as `docker stats` shows it. Buildings without a measurement
+have no column, and the legend speaks of columns only when one is shown.
+
+Readings are kept in memory only (`GET /api/v1/load`, in the user's area, none older
+than four sync rounds, at least 3 minutes); a server that cannot be read shows none;
+a socket proxy (ADR 0014) cannot read stats, so only agents report load.

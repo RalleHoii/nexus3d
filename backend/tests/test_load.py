@@ -72,7 +72,11 @@ def test_untrusted_numbers_are_dropped_not_guessed(clock: FixedClock) -> None:
     assert load.cpus is None and load.cpu is None and load.memory is None
     # cgroup v1 names the cache differently; older daemons count cores per CPU.
     v1 = stats(20, 200, cpus=None) | {
-        "memory_stats": {"usage": GIB, "stats": {"total_inactive_file": GIB // 2}}
+        "memory_stats": {
+            "usage": GIB,
+            # The cgroup's own and, with "total_", what it holds (as docker stats counts).
+            "stats": {"inactive_file": GIB // 8, "total_inactive_file": GIB // 2},
+        }
     }
     v1["cpu_stats"]["cpu_usage"]["percpu_usage"] = [1, 2]
     load, _ = parse_stats(json.dumps(v1).encode(), before, clock.now())
@@ -100,11 +104,16 @@ class Ops:
         self.system = 0
         self.slow: set[str] = set()
         self.broken: set[str] = set()
+        self.gone = False
+        self.busy = 0
+        self.most = 0
 
     async def call(
         self, op: str, params: Mapping[str, str | int] | None = None
     ) -> tuple[int, bytes]:
         self.calls.append((op, params))
+        if self.gone:
+            raise ConnectionError("no agent")
         if op == "list_containers":
             containers = [
                 {"Id": ID_A, "Names": ["/api"], "State": "running"},
@@ -114,8 +123,12 @@ class Ops:
             return 200, json.dumps(containers).encode()
         if op == "container_stats":
             cid = str((params or {})["id"])
-            if cid in self.slow:
-                await asyncio.sleep(10)
+            self.busy += 1
+            self.most = max(self.most, self.busy)
+            try:
+                await asyncio.sleep(10 if cid in self.slow else 0.01)
+            finally:
+                self.busy -= 1
             if cid in self.broken:
                 raise ConnectionError("gone")
             return 200, json.dumps(stats(self.cpu[cid], self.system, cpus=2)).encode()
@@ -124,59 +137,149 @@ class Ops:
     async def close(self) -> None:
         pass
 
+    def stats_asked(self) -> list[Any]:
+        return [p for op, p in self.calls if op == "container_stats"]
+
+
+async def _round(connector: DockerConnector) -> None:
+    """A sync's status read and the reading of the load after it."""
+    await connector.get_status()
+    await connector._measure()
+
 
 def test_an_agent_reports_the_load_of_running_containers(clock: FixedClock) -> None:
     ops = Ops()
     connector = DockerConnector(None, clock, ops=ops)
 
     async def go() -> None:
-        await connector.get_status()
+        await _round(connector)
         assert set(connector.load()) == {"container:api", "container:db"}
         assert connector.load()["container:api"].cpu is None
-        assert [p for op, p in ops.calls if op == "container_stats"] == [
-            {"id": ID_A},
-            {"id": ID_B},
-        ]
+        assert sorted(p["id"] for p in ops.stats_asked()) == [ID_A, ID_B]
         ops.cpu = {ID_A: 500, ID_B: 0}
         ops.system = 1000
-        await connector.get_status()
+        await _round(connector)
         assert connector.load()["container:api"].cpu == pytest.approx(1.0)
         assert connector.load()["container:db"].cpu == 0.0
 
     asyncio.run(go())
 
 
-def test_slow_or_failing_stats_never_cost_the_status(
-    clock: FixedClock, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(docker, "MEASURE_SECONDS", 0.05)
+def test_the_status_and_single_checks_read_no_load(clock: FixedClock) -> None:
+    """Review of the load: check_status (10 s) waited for the stats of every container."""
     ops = Ops()
-    ops.slow = {ID_A}
-    ops.broken = {ID_B}
     connector = DockerConnector(None, clock, ops=ops)
 
     async def go() -> None:
-        observations = await connector.get_status()
-        assert {o.external_id for o in observations} >= {"container:api", "container:db"}
-        assert connector.load() == {}
-        ops.slow, ops.broken = set(), set()
         await connector.get_status()
+        await connector.get_status_of("container:api")
+        assert ops.stats_asked() == []
+
+    asyncio.run(go())
+
+
+def test_a_cancelled_reading_leaves_no_call_behind(clock: FixedClock) -> None:
+    """Review of the load: cancelled readings kept holding the agent's slots."""
+    ops = Ops()
+    ops.slow = {ID_A, ID_B}
+    connector = DockerConnector(None, clock, ops=ops)
+
+    async def go() -> None:
+        await connector.get_status()
+        reading = asyncio.create_task(connector._measure())
+        await asyncio.sleep(0.05)
+        assert ops.busy > 0
+        reading.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await reading
+        assert ops.busy == 0
+
+    asyncio.run(go())
+
+
+def test_slow_or_failing_stats_keep_the_last_reading(
+    clock: FixedClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(docker, "MEASURE_SECONDS", 0.2)
+    ops = Ops()
+    connector = DockerConnector(None, clock, ops=ops)
+
+    async def go() -> None:
+        await _round(connector)
+        first = dict(connector.load())
+        ops.slow, ops.broken = {ID_A}, {ID_B}
+        clock.set(clock.now() + timedelta(seconds=30))
+        await _round(connector)
+        # Not read this time: the last reading stays (its time tells its age).
+        assert connector.load() == first
+        assert ops.busy == 0
+
+    asyncio.run(go())
+
+
+def test_measuring_is_bounded_and_takes_turns(
+    clock: FixedClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(docker, "MAX_MEASURED", 1)
+    ops = Ops()
+    connector = DockerConnector(None, clock, ops=ops)
+
+    async def go() -> None:
+        await _round(connector)
+        await _round(connector)
+        # One a reading, a different one each time: none is left out for good.
+        assert [p["id"] for p in ops.stats_asked()] == [ID_A, ID_B]
         assert set(connector.load()) == {"container:api", "container:db"}
 
     asyncio.run(go())
 
 
-def test_measuring_is_bounded(clock: FixedClock, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(docker, "MAX_MEASURED", 1)
+def test_measuring_leaves_the_agent_slots(clock: FixedClock) -> None:
     ops = Ops()
     connector = DockerConnector(None, clock, ops=ops)
-    asyncio.run(connector.get_status())
-    assert [p for op, p in ops.calls if op == "container_stats"] == [{"id": ID_A}]
+    asyncio.run(_round(connector))
+    assert ops.most <= docker.MEASURE_IN_FLIGHT < 4  # the hub has four
+
+
+def test_a_server_that_cannot_be_read_shows_no_load(clock: FixedClock) -> None:
+    ops = Ops()
+    connector = DockerConnector(None, clock, ops=ops)
+
+    async def go() -> None:
+        await _round(connector)
+        assert connector.load()
+        ops.gone = True
+        with pytest.raises(ConnectionError):
+            await connector.get_status()
+        await connector._measure()
+        assert connector.load() == {}
+
+    asyncio.run(go())
+
+
+def test_measuring_runs_in_the_background_and_stops_with_the_connector(
+    clock: FixedClock,
+) -> None:
+    ops = Ops()
+    ops.slow = {ID_A}
+    connector = DockerConnector(None, clock, ops=ops)
+
+    async def go() -> None:
+        await connector.get_status()
+        connector.measure_later()
+        connector.measure_later()  # one at a time
+        await asyncio.sleep(0.05)
+        assert len(ops.stats_asked()) == 2
+        await connector.close()
+        assert ops.busy == 0
+
+    asyncio.run(go())
 
 
 def test_a_socket_proxy_reports_no_load(clock: FixedClock) -> None:
     connector = DockerConnector("http://proxy.example:2375", clock)
-    asyncio.run(connector._measure([{"Id": ID_A, "Names": ["/api"], "State": "running"}]))
+    connector.measure_later()
+    asyncio.run(connector._measure())
     assert connector.load() == {}
 
 
@@ -187,8 +290,8 @@ def test_the_demo_reports_load_except_where_down(clock: FixedClock) -> None:
     mock = MockConnector(load_scenario("demo"), clock)
     asyncio.run(mock.get_status())
     load = mock.load()
-    assert load["postgres"].cpus == 4 and load["postgres"].memory == 1400 << 20
-    assert load["postgres"].cpu is not None and 0.7 <= load["postgres"].cpu <= 1.1
+    assert load["postgres"].cpus == 8 and load["postgres"].memory == 1400 << 20
+    assert load["postgres"].cpu is not None and 1.7 <= load["postgres"].cpu <= 2.7
     assert "edge-vps" not in load  # hosts report none in the demo
     mock.activate("database-outage")
     asyncio.run(mock.get_status())
@@ -229,7 +332,21 @@ def test_the_console_serves_the_load_in_the_users_area(
     )
 
 
-def test_old_readings_are_not_shown(client: TestClient, clock: FixedClock) -> None:
-    assert client.get("/api/v1/load").json()["items"]
-    clock.set(clock.now() + timedelta(minutes=4))
-    assert client.get("/api/v1/load").json()["items"] == []
+def test_old_readings_are_not_shown(database_url: str, clock: FixedClock) -> None:
+    settings = make_settings(database_url, sync_interval_seconds=30)
+    with TestClient(create_app(settings, clock)) as c:
+        sign_in(c)
+        assert c.get("/api/v1/load").json()["items"]
+        clock.set(clock.now() + timedelta(minutes=4))
+        assert c.get("/api/v1/load").json()["items"] == []
+
+
+def test_readings_last_as_long_as_the_sync_rounds(database_url: str, clock: FixedClock) -> None:
+    """Review of the load: with a sync every 5 minutes, no load was ever shown."""
+    settings = make_settings(database_url, sync_interval_seconds=300)
+    with TestClient(create_app(settings, clock)) as c:
+        sign_in(c)
+        clock.set(clock.now() + timedelta(minutes=10))
+        assert c.get("/api/v1/load").json()["items"]
+        clock.set(clock.now() + timedelta(minutes=11))
+        assert c.get("/api/v1/load").json()["items"] == []

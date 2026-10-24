@@ -68,7 +68,8 @@ def parse_stats(body: bytes, before: Reading | None, at: datetime) -> tuple[Load
     # Page cache the kernel can drop is not in use (as `docker stats` counts it).
     details = _get(data, "memory_stats", "stats")
     cache = None
-    for key in ("inactive_file", "total_inactive_file"):
+    # cgroup v1 also has the cgroup's own "inactive_file"; "total_" counts what it holds.
+    for key in ("total_inactive_file", "inactive_file"):
         cache = _count(_get(details, key))
         if cache is not None:
             break

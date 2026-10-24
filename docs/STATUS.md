@@ -692,10 +692,22 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   readings a sync apart) and memory of up to 64 running containers per server, within
   15 s a sync and never at the cost of the status; the demo reports fictional load,
   none while a resource is down. `GET /api/v1/load` serves the readings in the user's
-  area, in memory only, none older than 3 minutes.
-- City: a column of light on each building's front shows the CPU in use of what it
-  may use (accent from 85 %); height still means what depends on it. Detail panel:
-  "CPU 0.42 of 2 cores · memory 310 MB of 2 GB (15 %)".
+  area, in memory only, none older than four sync rounds (at least 3 minutes).
+- City: a column of light on each building's front shows the share of its host's CPU
+  in use (another colour from 85 %); height still means what depends on it. Detail
+  panel: "CPU 0.42 of 8 cores · memory 310 MiB of 2.0 GiB (15 %)".
+- Independent review: 2 high, 4 medium, 4 low findings, all addressed with tests that
+  fail without the fix (the material and colour changes of the column without one):
+  a single check (`check_status`, 10 s) read the load of every container and timed
+  out (now read only after a sync, in the background); a cancelled reading left its
+  calls holding the agent's slots; stats took all four slots (now two); the same
+  containers were cut off every time and a failed call dropped a reading (now turns,
+  and the last reading stays); "of what it may use" was the host's cores (now said so);
+  with a long sync interval no load was ever shown (age now four rounds); the memory
+  limit without one is the host's (now said so; cgroup v1 counted as `docker stats`);
+  a server that could not be read kept its load; the city rendered every 15 s for
+  nothing; the legend spoke of columns not shown; units were binary but named KB/MB;
+  the column used the selection colour.
 - Tests: `test_load.py` (parsing untrusted stats: types, negatives, restarts, caps,
   cgroup v1 and v2, deep nesting; bounds and timeouts through an agent; the socket
   proxy reports none; the demo; scope and age over HTTP), `city/load.test.ts`,

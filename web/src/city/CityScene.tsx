@@ -121,7 +121,7 @@ function Legend({
           <p className="mt-2 text-faint">
             Height shows the type, and grows with how much depends on it.{" "}
             {loads
-              ? "The column of light on the front: CPU in use, of what it may use (bright accent from 85 %), where an agent or the demo measures it."
+              ? "The column of light on the front: the share of its host's CPU in use (another colour from 85 %), where an agent or the demo measures it; the details list CPU and memory."
               : "No source reports load yet; with an agent, a column of light shows the CPU in use."}
           </p>
           <fieldset className="mt-3">
@@ -202,7 +202,9 @@ export default function CityScene({
 }) {
   const themeId = useThemeId();
   const theme = THEMES[themeId];
-  const load = useLoad().data;
+  const loadItems = useLoad().data;
+  const load = useMemo(() => new Map((loadItems ?? []).map((l) => [l.resource_id, l])), [loadItems]);
+  const loadColors = useMemo(() => ({ normal: theme.tokens.steel, hot: theme.tokens.coral }), [theme]);
   const animate = useMemo(() => !prefersReducedMotion(), []);
   const shownIds = focusIds ?? visibleIds;
   const city = useMemo(
@@ -463,7 +465,8 @@ export default function CityScene({
               ember={theme.tokens.ember}
               animate={animate}
               shadows={full}
-              load={shareOf(load?.get(r.id))}
+              load={shareOf(load.get(r.id))}
+              loadColors={loadColors}
               rise={animate ? (intro ? ((lot.x + lot.z) / (city.width + city.depth + 1) + 0.5) * (INTRO_SECONDS - 0.9) : 0) : null}
               onSelect={select}
               onHover={setHoveredId}
@@ -496,7 +499,7 @@ export default function CityScene({
         ) : null}
       </Canvas>
       <LabelLayer anchors={anchors} elements={elements} />
-      <Legend light={theme.light} effects={effects} onEffects={setEffects} slow={slow} loads={(load?.size ?? 0) > 0} />
+      <Legend light={theme.light} effects={effects} onEffects={setEffects} slow={slow} loads={topology.resources.some((r) => shownIds.has(r.id) && shareOf(load.get(r.id)) !== null)} />
     </div>
   );
 }

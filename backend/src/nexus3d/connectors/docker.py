@@ -16,6 +16,7 @@ each to the same GET, and refuses anything else.
 """
 
 import asyncio
+import contextlib
 import json
 import logging
 import re
@@ -53,7 +54,9 @@ HOST_ID = "host"
 MAX_MEASURED = 64
 """Running containers whose load is read each sync (through an agent only)."""
 MEASURE_SECONDS = 15.0
-"""How long reading the load may add to a sync; what is not in by then is left out."""
+"""How long one reading of the load may take; what is not in by then waits for the next."""
+MEASURE_IN_FLIGHT = 2
+"""Stats asked at once, so the agent's other slots stay free for logs and lists."""
 
 _LEVEL = [
     (re.compile(r"\b(panic|fatal|critical|crit|emerg)\b", re.I), "critical"),
@@ -214,6 +217,12 @@ class DockerConnector(Connector):
         """The subnets of the host's Docker networks, from the last sync."""
         self._load: dict[str, Load] = {}
         self._readings: dict[str, Reading] = {}
+        self._running: list[tuple[str, str]] | None = None
+        """(external id, container id) of the running containers at the last status read;
+        None after a failed read."""
+        self._measuring: asyncio.Task[None] | None = None
+        self._turn = 0
+        """Where the next reading starts, so a cut-off reading misses others next time."""
         """Container id -> its last CPU reading, for the CPU in use until the next."""
 
     async def _get(self, path: str, params: Mapping[str, str] | None = None) -> httpx2.Response:
@@ -255,6 +264,7 @@ class DockerConnector(Connector):
     # --- Inventory ---
 
     async def sync_resources(self) -> InventorySnapshot:
+        self._running = None  # until the status says what runs
         info = await self._json("host_info")
         containers = await self._containers()
         networks = await self._json("list_networks")
@@ -311,6 +321,7 @@ class DockerConnector(Connector):
     # --- Status ---
 
     async def get_status(self) -> Sequence[StatusObservation]:
+        self._running = None  # until the list below is read
         now = self._clock.now()
         await self._call("ping")
         observations = [
@@ -319,6 +330,11 @@ class DockerConnector(Connector):
             )
         ]
         containers = await self._containers()
+        self._running = [
+            (container_id(_name(c)), str(c.get("Id", "")))
+            for c in containers
+            if c.get("State") == "running"
+        ]
         for c in containers:
             observations.append(
                 StatusObservation(
@@ -330,43 +346,65 @@ class DockerConnector(Connector):
                     detail=str(c.get("Status") or c.get("State") or "")[:200],
                 )
             )
-        try:
-            await self._measure(containers)
-        except Exception:  # the load never costs the status
-            log.exception("reading the load failed")
-            self._load = {}
         return observations
 
     def load(self) -> Mapping[str, Load]:
         return self._load
 
-    async def _measure(self, containers: list[Mapping[str, Any]]) -> None:
+    def measure_later(self) -> None:
+        """Read the load in the background after a sync, never in the way of the status
+        or of single checks; one reading at a time."""
+        if self._ops is None:
+            return
+        if self._measuring is None or self._measuring.done():
+            self._measuring = asyncio.create_task(self._measure_safely())
+
+    async def _measure_safely(self) -> None:
+        try:
+            await self._measure()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("reading the load failed")
+
+    async def _measure(self) -> None:
         """The load of the running containers, through an agent (ADR 0025's one-shot
         stats; the socket proxy's allowlist has no stats)."""
         ops = self._ops
-        running = [c for c in containers if c.get("State") == "running"][:MAX_MEASURED]
+        running = self._running
         if ops is None or not running:
+            # Not read (the agent is gone) or nothing runs: nothing to show.
             self._load, self._readings = {}, {}
             return
+        start = self._turn % len(running)
+        self._turn += 1
+        chosen = (running[start:] + running[:start])[:MAX_MEASURED]
         now = self._clock.now()
+        slots = asyncio.Semaphore(MEASURE_IN_FLIGHT)
 
-        async def one(c: Mapping[str, Any]) -> tuple[str, str, Load, Reading | None] | None:
-            cid = str(c.get("Id", ""))
-            status, body = await ops.call("container_stats", {"id": cid})
+        async def one(ext: str, cid: str) -> tuple[str, str, Load, Reading | None] | None:
+            async with slots:
+                status, body = await ops.call("container_stats", {"id": cid})
             if not 200 <= status < 300:
                 return None
             load, reading = parse_stats(body, self._readings.get(cid), now)
-            return container_id(_name(c)), cid, load, reading
+            return ext, cid, load, reading
 
-        tasks = [asyncio.create_task(one(c)) for c in running]
-        done, pending = await asyncio.wait(tasks, timeout=MEASURE_SECONDS)
-        for task in pending:
-            task.cancel()
-        await asyncio.gather(*pending, return_exceptions=True)
-        loads: dict[str, Load] = {}
-        readings: dict[str, Reading] = {}
+        tasks = [asyncio.create_task(one(ext, cid)) for ext, cid in chosen]
+        try:
+            done, _ = await asyncio.wait(tasks, timeout=MEASURE_SECONDS)
+        finally:
+            # Also when this is cancelled: no call outlives the reading.
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+        alive = {ext for ext, _ in running}
+        current = {cid for _, cid in running}
+        # What was not read this time keeps its last reading until it is too old.
+        loads = {ext: load for ext, load in self._load.items() if ext in alive}
+        readings = {cid: r for cid, r in self._readings.items() if cid in current}
         for task in done:
-            result = None if task.exception() else task.result()
+            result = None if task.cancelled() or task.exception() else task.result()
             if result is None:
                 continue
             ext, cid, load, reading = result
@@ -421,6 +459,10 @@ class DockerConnector(Connector):
             return stream.entries()
 
     async def close(self) -> None:
+        if self._measuring is not None:
+            self._measuring.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await self._measuring
         if self._ops is not None:
             await self._ops.close()
         if self._client is not None:

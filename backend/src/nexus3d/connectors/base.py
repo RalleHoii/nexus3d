@@ -95,9 +95,13 @@ class Connector(ABC):
         raise CapabilityNotSupportedError(self.kind, Capability.QUERY_LOGS)
 
     def load(self) -> Mapping[str, Load]:
-        """The latest load by external id, measured with the last status read; only
-        connectors whose source reports it (ADR 0018)."""
+        """The latest load by external id; only connectors whose source reports it
+        (ADR 0018)."""
         return {}
+
+    def measure_later(self) -> None:
+        """Read the load after a sync, in the background (no-op where none is read)."""
+        return None
 
     @abstractmethod
     async def close(self) -> None:

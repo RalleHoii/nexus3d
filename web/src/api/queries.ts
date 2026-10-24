@@ -90,11 +90,12 @@ export function useScenarios(enabled: boolean) {
   });
 }
 
-/** What resources use now, where a source reports it (ADR 0018); by resource id. */
+/** What resources use now, where a source reports it (ADR 0018). A plain list, so an
+ * unchanged answer keeps its identity and the city does not render again. */
 export function useLoad() {
   return useQuery({
     queryKey: ["load"],
-    queryFn: async ({ signal }) => new Map((await api.load(signal)).items.map((l) => [l.resource_id, l])),
+    queryFn: async ({ signal }) => (await api.load(signal)).items,
     refetchInterval: REFRESH_MS,
     retry: false,
   });
