@@ -531,12 +531,59 @@ class ExportedSettings(_Strict):
     """The installation's theme (ADR 0018). Exported only when set."""
 
 
+MAX_SCENARIOS = 50
+MAX_STEPS = 50
+MAX_SCENARIO_SECONDS = 3600
+SOURCE_REFERENCE = r"^[a-z0-9][a-z0-9-]{0,62}/\S(?:.{0,398}\S)?$"
+"""``<source>/<external id>``: a resource of any source (ADR 0016)."""
+
+
+class ScenarioStep(_Strict):
+    """One step of a rehearsal (ADR 0028): at ``at`` seconds, a resource's simulated
+    status; "healthy" ends its simulated failure."""
+
+    at: int = Field(ge=0, le=MAX_SCENARIO_SECONDS)
+    resource: str = Field(pattern=SOURCE_REFERENCE, max_length=400)
+    status: Literal["down", "degraded", "healthy"]
+    detail: DisplayText | None = Field(default=None, max_length=200)
+
+
+class ScenarioConfig(_Strict):
+    """A rehearsal of failures on the own inventory (ADR 0028)."""
+
+    name: str = Field(pattern=NAME)
+    title: DisplayText = Field(min_length=1, max_length=100)
+    description: DisplayText | None = Field(default=None, max_length=300)
+    duration: int = Field(default=600, ge=60, le=MAX_SCENARIO_SECONDS)
+    """Seconds; afterwards everything the scenario set is cleared."""
+    steps: list[ScenarioStep] = Field(min_length=1, max_length=MAX_STEPS)
+
+    @field_validator("steps")
+    @classmethod
+    def _sorted(cls, steps: list[ScenarioStep]) -> list[ScenarioStep]:
+        return sorted(steps, key=lambda s: s.at)
+
+    @model_validator(mode="after")
+    def _within(self) -> Self:
+        if any(s.at > self.duration for s in self.steps):
+            raise ValueError("every step must be within the scenario's duration")
+        return self
+
+
+def check_scenarios(scenarios: list[ScenarioConfig]) -> None:
+    names = [s.name for s in scenarios]
+    if len(names) != len(set(names)):
+        raise ValueError("scenario names must be unique")
+
+
 class NexusConfig(_Strict):
     version: Literal[1] = 1
     settings: ExportedSettings | None = None
     """Only used when imported in the console; ignored in ``nexus.yaml``."""
     zones: list[ZoneConfig] = Field(default_factory=list, max_length=MAX_ZONES)
     """Only used when imported in the console; ignored in ``nexus.yaml``."""
+    scenarios: list[ScenarioConfig] = Field(default_factory=list, max_length=MAX_SCENARIOS)
+    """Rehearsals (ADR 0028); only used when imported in the console."""
     sources: list[SourceConfig] = Field(default_factory=list)
 
     @field_validator("version", mode="before")
@@ -556,6 +603,7 @@ class NexusConfig(_Strict):
             raise ValueError(f"source names reserved for the demo: {sorted(reserved)}")
         check_declared(self.sources)
         check_zones(self.zones)
+        check_scenarios(self.scenarios)
         return self
 
 

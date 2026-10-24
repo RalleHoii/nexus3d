@@ -73,6 +73,11 @@ def export_text(preferences: Preferences, *, skip: Collection[str] = ()) -> str:
         document["zones"] = [
             z.model_dump(mode="json", exclude_none=True) for z in preferences.zones
         ]
+    if preferences.scenarios:
+        # Only when there are some: an older server refuses unknown fields.
+        document["scenarios"] = [
+            s.model_dump(mode="json", exclude_none=True) for s in preferences.scenarios
+        ]
     document |= {
         "sources": [
             s.model_dump(mode="json", exclude_defaults=True)
@@ -183,6 +188,20 @@ def plan_import(
     gone = [n for n in zones_before if n not in zones_in] if replace else []
     if new or changed or gone:
         plan.settings.append(f"zones: +{len(new)} ~{len(changed)} -{len(gone)}")
+
+    before_s = {s.name: s for s in current.scenarios}
+    in_s = {s.name: s for s in document.scenarios}
+    if replace:
+        update["scenarios"] = list(document.scenarios)
+    else:
+        update["scenarios"] = [in_s.get(s.name, s) for s in current.scenarios] + [
+            s for s in document.scenarios if s.name not in before_s
+        ]
+    new_s = [n for n in in_s if n not in before_s]
+    changed_s = [n for n, s in in_s.items() if n in before_s and before_s[n] != s]
+    gone_s = [n for n in before_s if n not in in_s] if replace else []
+    if new_s or changed_s or gone_s:
+        plan.settings.append(f"scenarios: +{len(new_s)} ~{len(changed_s)} -{len(gone_s)}")
 
     demo = exported.demo if exported.demo is not None or replace else current.demo
     if demo != current.demo:

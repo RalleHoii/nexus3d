@@ -10,7 +10,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from nexus3d.connectors.base import InventorySnapshot, StatusObservation
-from nexus3d.domain import RelationOrigin, RelationType, SyncErrorCode
+from nexus3d.domain import SIMULATION_SIGNAL, RelationOrigin, RelationType, SyncErrorCode
 from nexus3d.inventory.models import RelationRow, ResourceRow, SourceRow, StatusSampleRow
 
 log = logging.getLogger(__name__)
@@ -216,7 +216,10 @@ def apply_sync(
         for sample in session.scalars(
             select(StatusSampleRow).where(StatusSampleRow.resource_id.in_(source_resource_ids))
         ):
-            if (sample.resource_id, sample.signal) not in reported:
+            # A rehearsal's signal belongs to the console, not the source (ADR 0028).
+            if (sample.resource_id, sample.signal) not in reported and (
+                sample.signal != SIMULATION_SIGNAL
+            ):
                 session.delete(sample)
 
     source.last_sync_at = now

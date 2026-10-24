@@ -43,6 +43,7 @@ from nexus3d.inventory.sync import (
     record_sync_failure,
     retire_unconfigured_sources,
 )
+from nexus3d.rehearsal.overlay import Overlay
 from nexus3d.settings import Settings
 from nexus3d.simulation import (
     FaultView,
@@ -299,6 +300,8 @@ class Runtime:
         self.resolved_incident_retention = resolved_incident_retention
         self.declared: list[DeclaredRelation] = []
         """Relations declared by hand; applied after every sync."""
+        self.overlay = Overlay()
+        """Simulated statuses of a rehearsal (ADR 0028), written before each evaluation."""
         self.listeners: list[Callable[[], None]] = []
         """Told after every refresh (e.g. the alerts, to evaluate at once)."""
         self._lock = asyncio.Lock()
@@ -331,22 +334,32 @@ class Runtime:
                 ids += await sync_source(source, self.factory, self.clock)
                 self.last_progress_at = self.clock.now()
             self.last_round_at = self.clock.now()
-            ok = True
-            try:
-                ids += await asyncio.to_thread(self._evaluate, note)
-            except Exception:
-                log.exception("incident evaluation failed")
-                ok = False
-            try:
-                views = await asyncio.to_thread(self._load, ids)
-            except Exception:
-                log.exception("loading new events failed")
-                return False
-            if views:
-                self.broadcaster.publish(views)
-            for listener in self.listeners:
-                listener()
-            return ok
+            return await self._settle(ids, note)
+
+    async def reevaluate(self, kind: EventKind | None = None, detail: str = "") -> bool:
+        """Evaluate incidents with the overlay as it is now, without reading the sources
+        again (a rehearsal's step); records an event of ``kind`` if given."""
+        async with self._lock:
+            note = Note(kind, detail) if kind is not None else None
+            return await self._settle([], note)
+
+    async def _settle(self, ids: list[uuid.UUID], note: Note | None) -> bool:
+        ok = True
+        try:
+            ids += await asyncio.to_thread(self._evaluate, note)
+        except Exception:
+            log.exception("incident evaluation failed")
+            ok = False
+        try:
+            views = await asyncio.to_thread(self._load, ids)
+        except Exception:
+            log.exception("loading new events failed")
+            return False
+        if views:
+            self.broadcaster.publish(views)
+        for listener in self.listeners:
+            listener()
+        return ok
 
     def _evaluate(self, note: Note | None) -> list[uuid.UUID]:
         with transaction(self.factory) as session:
@@ -354,6 +367,7 @@ class Runtime:
             # Sources removed while this refresh synced them must not come back.
             retire_unconfigured_sources(session, [s.name for s in self.sources], now)
             apply_declared_relations(session, self.declared)
+            self.overlay.apply(session, now)
             created = []
             if note is not None:
                 event = EventRow(at=now, kind=note.kind, detail=note.detail, simulated=True)

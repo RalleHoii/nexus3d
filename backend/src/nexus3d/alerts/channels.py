@@ -208,7 +208,7 @@ def compose(
     if since is not None:
         lines.append(f"Since: {since.strftime('%Y-%m-%d %H:%M UTC')}")
     if simulated:
-        lines.append("[simulated] A fault simulation of the demo, not a real outage.")
+        lines.append("[simulated] A rehearsal or a simulation of the demo, not a real outage.")
     return Message(subject=subject, lines=tuple(lines))
 
 

@@ -18,6 +18,7 @@ from nexus3d.api.v1 import (
     inventory,
     manage,
     proposals,
+    rehearsals,
     settings,
     simulation,
     users,
@@ -37,6 +38,7 @@ protected = APIRouter(dependencies=[Depends(require_user)])
 protected.include_router(inventory.router)
 protected.include_router(incidents.router)
 protected.include_router(simulation.router)
+protected.include_router(rehearsals.router)
 protected.include_router(audit.router)
 protected.include_router(diagnoses.router)
 protected.include_router(settings.router)

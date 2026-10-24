@@ -19,6 +19,7 @@ from nexus3d.diagnosis.service import DiagnosisService
 from nexus3d.domain import Capability
 from nexus3d.domain.clock import Clock
 from nexus3d.incidents.broadcast import Broadcaster
+from nexus3d.rehearsal.player import Player
 from nexus3d.simulation import SimulationController
 from nexus3d.vault import Vault
 
@@ -99,6 +100,8 @@ class AppContext:
     """Live links of servers with a Nexus3d agent (ADR 0025)."""
     discovery: DiscoveryState | None = None
     """What the agents found around their hosts (ADR 0027)."""
+    rehearsal: Player | None = None
+    """Rehearsals of failures on the own inventory (ADR 0028); None: simulation off."""
     stalled: Callable[[], float | None] = lambda: None
     """Seconds the sync loop has stalled, or None."""
     backups: BackupService | None = None

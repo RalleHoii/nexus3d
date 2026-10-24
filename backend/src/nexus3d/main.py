@@ -32,6 +32,7 @@ from nexus3d.domain.clock import Clock, SystemClock
 from nexus3d.incidents.broadcast import Broadcaster
 from nexus3d.llm import LLMProvider
 from nexus3d.preferences import store
+from nexus3d.rehearsal.player import Player
 from nexus3d.settings import Settings, get_settings
 from nexus3d.sources import ConnectorGateway, Runtime
 from nexus3d.tools.builtin import BUILTIN_TOOLS
@@ -109,6 +110,10 @@ def create_app(
         )
         runtime.listeners.append(alerts.kick)
         agents = AgentHub(factory, clock, on_change=runtime.refresh)
+        # Rehearsals of failures on the own inventory (ADR 0028), with the simulation.
+        rehearsal = (
+            Player(runtime.overlay, runtime.reevaluate, clock) if settings.simulation else None
+        )
         backups = backup_service(settings, clock)
         live = LiveState()
         wiring = Wiring(
@@ -154,6 +159,7 @@ def create_app(
             backups=backups,
             stalled=stalled,
             metrics_token=settings.metrics_token,
+            rehearsal=rehearsal,
         )
         app.state.wiring = wiring
         await runtime.refresh()
@@ -172,6 +178,8 @@ def create_app(
                     await copying
             with contextlib.suppress(asyncio.CancelledError):
                 await alerting
+            if rehearsal is not None:
+                await rehearsal.close()
             await diagnosis.shutdown()
             await chats.close()
             with contextlib.suppress(asyncio.CancelledError):

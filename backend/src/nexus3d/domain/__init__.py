@@ -90,6 +90,11 @@ class MemberRole(StrEnum):
     AFFECTED = "affected"
 
 
+SIMULATION_SIGNAL = "simulation"
+"""The status signal of a rehearsal (ADR 0028): laid over a resource by the console,
+never reported by a source."""
+
+
 class EventKind(StrEnum):
     STATUS_CHANGED = "status_changed"
     INCIDENT_OPENED = "incident_opened"

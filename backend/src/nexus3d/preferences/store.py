@@ -22,13 +22,16 @@ from pydantic import (
 from sqlalchemy.orm import Session
 
 from nexus3d.config import (
+    MAX_SCENARIOS,
     MAX_ZONES,
     RESERVED_SOURCE_NAMES,
     ExportedBackup,
+    ScenarioConfig,
     SourceConfig,
     Theme,
     ZoneConfig,
     check_declared,
+    check_scenarios,
     check_zones,
 )
 from nexus3d.llm.openai_compatible import ZDR_HOSTS, validate_base_url
@@ -110,6 +113,8 @@ class Preferences(_Strict):
     sources: list[SourceConfig] = Field(default_factory=list, max_length=50)
     zones: list[ZoneConfig] = Field(default_factory=list, max_length=MAX_ZONES)
     """Zones declared as objects (ADR 0017): colour, description, parent."""
+    scenarios: list[ScenarioConfig] = Field(default_factory=list, max_length=MAX_SCENARIOS)
+    """Rehearsals of failures on the own inventory (ADR 0028)."""
     assistant: AssistantPreference = Field(default_factory=AssistantPreference)
     behind_proxy: bool = False
     """Trust forwarded headers from reverse proxies on private networks."""
@@ -132,6 +137,7 @@ class Preferences(_Strict):
             raise ValueError(f"source names reserved for the demo: {sorted(reserved)}")
         check_declared(self.sources)
         check_zones(self.zones)
+        check_scenarios(self.scenarios)
         return self
 
 
