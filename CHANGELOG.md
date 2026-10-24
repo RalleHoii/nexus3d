@@ -60,6 +60,11 @@ First version for self-hosters.
   or move things and it proposes the changes as a card in the conversation, built
   from your own words and checked like a click; Apply writes them, Undo takes them
   back. It never changes the infrastructure.
+- What if and rehearsals (ADR 0028): **What if this fails?** in every resource menu
+  highlights everything that depends on it; **Rehearse this failure** and scenarios
+  (Simulate → Edit scenarios…) let your own resources fail, simulated, step by step,
+  so incidents, alerts and investigations can be tried without touching anything.
+  Simulated data stays marked everywhere; one rehearsal at a time, at most an hour.
 - The city, upgraded (ADR 0018): streets and raised blocks, street lamps, a sky, soft
   shadows, glow in the night themes, roof details, buildings that stand taller the more
   depends on them, a lower camera, buildings rising on the first view; effects are

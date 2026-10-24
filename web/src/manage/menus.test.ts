@@ -29,7 +29,7 @@ function actions(admin: boolean): ResourceActions & { exclude: ReturnType<typeof
   } as unknown as ResourceActions & { exclude: ReturnType<typeof vi.fn> };
 }
 
-const intents = { investigate: vi.fn(), edit: vi.fn(), connect: vi.fn() };
+const intents = { investigate: vi.fn(), edit: vi.fn(), connect: vi.fn(), whatIf: vi.fn() };
 const found = resource("device:02:00:00:00:00:01", { mac: "02:00:00:00:00:01", discovered: "neighbour table" });
 
 function entry(entries: MenuEntry[], id: string) {

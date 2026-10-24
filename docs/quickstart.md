@@ -93,6 +93,14 @@ header shows open alerts; operators acknowledge them (no more repeats) and mute 
 zone during maintenance. Try it with the demo: a rule for the zone `app-vps`, then
 **Simulate → Cache outage**.
 
+**Rehearse it on your own inventory** (ADR 0028): right-click a resource → **What if
+this fails?** highlights everything that depends on it. **Rehearse this failure** makes
+it fail, simulated, for 10 minutes: incidents, alerts (marked "[simulated]") and
+investigations behave as in a real outage, the infrastructure is not touched, and a
+banner says that a rehearsal runs. Longer chains ("the router fails, half a minute
+later the NAS slows down") are scenarios: **Simulate → Edit scenarios…**, then start
+one from the same menu. `NEXUS3D_SIMULATION=false` turns all simulation off.
+
 Mattermost or Rocket.Chat on your own network: choose Slack and list the host in
 `NEXUS3D_ALERT_WEBHOOK_HOSTS`.
 

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, type Simulation, type TargetKind } from "./client";
+import { api, type Rehearsal, type Simulation, type TargetKind } from "./client";
 
 // The event stream invalidates queries on change; polling is the fallback.
 const REFRESH_MS = 15_000;
@@ -69,6 +69,52 @@ export function useSimulation() {
     queryFn: ({ signal }) => api.simulation(signal),
     refetchInterval: REFRESH_MS,
   });
+}
+
+/** Whether a rehearsal runs (ADR 0028); 404 (simulation off) is no error to retry. */
+export function useRehearsal() {
+  return useQuery({
+    queryKey: ["rehearsal"],
+    queryFn: ({ signal }) => api.rehearsal(signal),
+    refetchInterval: (query) => (query.state.data?.running ? 3000 : REFRESH_MS),
+    retry: false,
+  });
+}
+
+export function useScenarios(enabled: boolean) {
+  return useQuery({
+    queryKey: ["scenarios"],
+    queryFn: ({ signal }) => api.scenarios(signal),
+    enabled,
+    retry: false,
+  });
+}
+
+/** What depends on a resource (ADR 0028): reads only, fresh on every change. */
+export function useWhatIf(id: string | null) {
+  return useQuery({
+    queryKey: ["whatif", id],
+    queryFn: () => api.whatIf(id ?? ""),
+    enabled: id !== null,
+    staleTime: 0,
+  });
+}
+
+/** Start or stop a rehearsal; the views follow at once. */
+export function useRehearsalControl() {
+  const client = useQueryClient();
+  const onSuccess = (rehearsal: Rehearsal) => {
+    client.setQueryData(["rehearsal"], rehearsal);
+    for (const key of LIVE_QUERY_KEYS) void client.invalidateQueries({ queryKey: key });
+  };
+  return {
+    failure: useMutation({
+      mutationFn: ({ id, minutes }: { id: string; minutes?: number }) => api.rehearseFailure(id, minutes),
+      onSuccess,
+    }),
+    scenario: useMutation({ mutationFn: api.startScenario, onSuccess }),
+    stop: useMutation({ mutationFn: api.stopRehearsal, onSuccess }),
+  };
 }
 
 const ACTIVE_RUN_POLL_MS = 700;
@@ -142,6 +188,8 @@ export const LIVE_QUERY_KEYS = [
   ["incident"],
   ["events"],
   ["simulation"], // a simulation may be started from another tab or client
+  ["rehearsal"],
+  ["whatif"], // relations change with the inventory
   ["alerts"],
 ] as const;
 

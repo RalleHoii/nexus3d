@@ -88,6 +88,9 @@ export type ChatMessage = Schemas["MessageView"];
 export type ServerJoin = Schemas["JoinView"];
 export type ServerInput = Schemas["ServerInput"];
 export type DiscoveryInput = Schemas["DiscoveryInput"];
+export type WhatIf = Schemas["WhatIfView"];
+export type Rehearsal = Schemas["RehearsalView"];
+export type Scenario = Schemas["ScenarioConfig"];
 export type ProposalOperation = Schemas["OperationView"];
 /** WebAuthn options and answers travel as JSON (base64url for binary fields). */
 export type WebAuthnJson = Record<string, unknown>;
@@ -196,6 +199,15 @@ export const api = {
   events: (signal?: AbortSignal) => getJson<EventPage>("/api/v1/events?limit=100", signal),
   simulation: getSimulation,
   activateFault: (name: string) => request<Simulation>("PUT", fault(name)),
+  // --- what if, rehearsals and scenarios (ADR 0028) ---
+  whatIf: (resourceId: string) => request<WhatIf>("POST", `/api/v1/whatif/${id(resourceId)}`),
+  rehearsal: (signal?: AbortSignal) => getJson<Rehearsal>("/api/v1/rehearsal", signal),
+  rehearseFailure: (resourceId: string, minutes = 10) =>
+    request<Rehearsal>("POST", `/api/v1/rehearsal/resource/${id(resourceId)}`, undefined, { minutes }),
+  startScenario: (name: string) => request<Rehearsal>("POST", `/api/v1/rehearsal/scenarios/${id(name)}`),
+  stopRehearsal: () => request<Rehearsal>("POST", "/api/v1/rehearsal/stop"),
+  scenarios: (signal?: AbortSignal) => getJson<Scenario[]>("/api/v1/scenarios", signal),
+  setScenarios: (scenarios: Scenario[]) => request<Scenario[]>("PUT", "/api/v1/scenarios", undefined, { scenarios }),
   deactivateFault: (name: string) => request<Simulation>("DELETE", fault(name)),
   clearFaults: () => request<Simulation>("DELETE", "/api/v1/simulation/faults"),
   session: (signal?: AbortSignal) => getJson<SessionInfo>("/api/v1/auth/session", signal),

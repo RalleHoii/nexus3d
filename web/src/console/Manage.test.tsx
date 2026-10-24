@@ -209,6 +209,10 @@ describe("context menu", () => {
     expect(screen.getByRole("menu")).toBeDefined(); // nothing happens, the menu stays
     fireEvent.keyDown(menu, { key: "ArrowDown" });
     await waitFor(() => {
+      expect(document.activeElement?.textContent).toContain("What if this fails?");
+    });
+    fireEvent.keyDown(menu, { key: "ArrowDown" });
+    await waitFor(() => {
       expect(document.activeElement?.textContent).toContain("Edit");
     });
     // The first letter moves to the next entry with it: "Connect…" (unavailable, still

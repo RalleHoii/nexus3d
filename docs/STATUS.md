@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-10-23_
+_Last updated: 2026-10-24_
 
 ## Done
 
@@ -645,6 +645,31 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   withdrawn); the proposal had no time limit of its own (60 s), a cancelled one stayed
   "asking" (failed now, also after a restart); a long description could be cut inside
   an address (cut between lines now); a refused Apply kept a stale card; wording.
+
+### Stage 2e: what if and rehearsals (ADR 0028, approved 2026-10-23)
+
+- **What if this fails?** in every resource menu and the palette, also for viewers:
+  the server walks the dependency graph (as incident grouping does) within the user's
+  area, at most 500; the views highlight the resource and what depends on it, a banner
+  names them, nearest first. Nothing is stored.
+- **Rehearsals**: a simulated status (`simulation` signal, flagged simulated) laid over
+  resources of the own inventory, for 1 to 60 minutes; detection, incidents, alerts
+  ("[simulated]") and investigations see it like any simulated data. Connectors,
+  agents and the infrastructure are not involved. One at a time, at most 100
+  resources, cleared at its end, on Stop and on restart. **Rehearse this failure**
+  from the what-if banner (10 minutes); a banner says who runs it and until when, with
+  Stop for operators.
+- **Scenarios**: steps "after n seconds, resource becomes down / degraded / healthy
+  again" naming resources as `<source>/<external id>`; edited under Simulate → Edit
+  scenarios…, started from the Simulate menu (shown now also without the demo), stored
+  with the settings and in exports; a scoped operator only with resources of the area
+  and without touching other areas' scenarios. Starting, stopping and editing are
+  audited and in the timeline.
+- Tests: `test_rehearsal.py` (overlay, player, impact, API, roles, scope),
+  `rehearse.test.ts`, `Scenarios.test.tsx`, three console tests (what if, rehearse,
+  stop; viewers ask but cannot rehearse; scenarios without the demo),
+  `e2e/rehearsal.spec.ts` (what if → rehearse → simulated incident → stop; a scenario
+  written in the editor plays).
 
 ## Open (maintainer)
 

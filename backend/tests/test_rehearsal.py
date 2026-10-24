@@ -256,6 +256,22 @@ def test_a_rehearsed_failure_is_simulated_everywhere_and_stops(client: TestClien
     assert "rehearsal of redis down for 5 min" in details and "rehearsal stopped" in details
 
 
+def test_a_rehearsal_never_hides_a_real_failure(client: TestClient) -> None:
+    """A simulated status is one more signal: it can make things look worse, never
+    better (threat model T29)."""
+    assert client.put("/api/v1/simulation/faults/database-outage").status_code == 200
+    assert _status(client, "postgres")["status"] == "down"
+    postgres = _id(client, "postgres")
+    started = client.post(
+        f"/api/v1/rehearsal/resource/{postgres}", json={"minutes": 5, "status": "degraded"}
+    )
+    assert started.status_code == 201, started.text
+    assert _status(client, "postgres")["status"] == "down"
+    client.post("/api/v1/rehearsal/stop")
+    assert _status(client, "postgres")["status"] == "down"
+    client.delete("/api/v1/simulation/faults")
+
+
 def test_scenarios_are_settings_started_by_name(client: TestClient) -> None:
     scenario = {
         "name": "db-trouble",

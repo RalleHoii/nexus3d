@@ -17,6 +17,8 @@ export interface ResourceIntents {
   edit: (resource: Resource, focus?: "name" | "dependency") => void;
   /** Pick the other end in the list or the 3D view. */
   connect: (resource: Resource) => void;
+  /** Highlight what depends on it (ADR 0028); reads only. */
+  whatIf: (resource: Resource) => void;
 }
 
 /** The actions for one resource, the same in every menu, the palette and the keys. */
@@ -30,6 +32,7 @@ export function resourceMenu(
   return {
     entries: [
       { id: "investigate", label: "Investigate", shortcut: "I", onSelect: () => { intents.investigate(resource); } },
+      { id: "whatif", label: "What if this fails?", onSelect: () => { intents.whatIf(resource); } },
       { id: "edit", label: "Edit…", shortcut: "E", disabled: !handle, onSelect: () => { intents.edit(resource); } },
       { id: "connect", label: "Connect…", shortcut: "C", disabled: !byHand, onSelect: () => { intents.connect(resource); } },
       {

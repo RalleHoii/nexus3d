@@ -3,7 +3,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react
 import { AccountDialog } from "../account/AccountDialog";
 import type { AccountTab } from "../account/factors";
 import { api, type Resource, type Status, type Topology, type Zone } from "../api/client";
-import { useAiHidden, useDiagnosis, useIncident, useSources, useTopology, useZones } from "../api/queries";
+import { useAiHidden, useDiagnosis, useIncident, useSources, useTopology, useWhatIf, useZones } from "../api/queries";
 import { useEventStream } from "../api/stream";
 import { ChatPanel } from "../chat/ChatPanel";
 import { AddDialog } from "../manage/AddDialog";
@@ -43,6 +43,7 @@ import { IncidentPanel } from "./IncidentPanel";
 import { InventoryTable } from "./InventoryTable";
 import { ResourceList } from "./ResourceList";
 import { SimulationBanner } from "./Simulation";
+import { WhatIfBanner } from "./WhatIf";
 import { Timeline } from "./Timeline";
 
 const TopologyScene = lazy(() => import("../scene/TopologyScene"));
@@ -250,7 +251,14 @@ function ConsoleView() {
   // a finished investigation highlights what it examined as affected and its causes.
   const incident = useIncident(selectedIncident);
   const run = useDiagnosis(selectedRun);
+  // What if a resource fails (ADR 0028): it and everything that depends on it.
+  const [whatIfId, setWhatIfId] = useState<string | null>(null);
+  const whatIf = useWhatIf(whatIfId);
   const focusIds = useMemo(() => {
+    if (whatIfId !== null) {
+      const found = whatIf.data?.resource_id === whatIfId ? whatIf.data : null;
+      return new Set([whatIfId, ...(found?.affected.map((a) => a.id) ?? [])]);
+    }
     const data = incident.data;
     if (data && data.id === selectedIncident) {
       return new Set([...data.members.map((m) => m.resource_id), ...data.impacted_ids]);
@@ -263,7 +271,7 @@ function ConsoleView() {
       ]);
     }
     return null;
-  }, [incident.data, selectedIncident, run.data, selectedRun]);
+  }, [whatIfId, whatIf.data, incident.data, selectedIncident, run.data, selectedRun]);
 
   const selectResource = useCallback((id: string) => {
     setSelection({ kind: "resource", id });
@@ -284,10 +292,13 @@ function ConsoleView() {
     setLinking({ from: connecting, to });
     setConnecting(null);
   };
+  // An incident or investigation opened brings its own highlight.
   const selectIncident = (id: string) => {
+    setWhatIfId(null);
     setSelection({ kind: "incident", id });
   };
   const openRun = (id: string) => {
+    setWhatIfId(null);
     setSelection({ kind: "diagnosis", id });
   };
 
@@ -341,6 +352,10 @@ function ConsoleView() {
         }
         setMenu(null);
         setConnecting(r);
+      },
+      whatIf: (r: Resource) => {
+        setSelection({ kind: "resource", id: r.id });
+        setWhatIfId(r.id);
       },
     }),
     [actions, toasts, can.change],
@@ -507,6 +522,16 @@ function ConsoleView() {
         }
       />
       <SimulationBanner />
+      {whatIfId !== null ? (
+        <WhatIfBanner
+          name={byId.get(whatIfId)?.name ?? whatIf.data?.name ?? "this resource"}
+          whatIf={whatIf.data?.resource_id === whatIfId ? whatIf.data : undefined}
+          failed={whatIf.isError}
+          onClose={() => {
+            setWhatIfId(null);
+          }}
+        />
+      ) : null}
       {connecting ? (
         <ConnectBanner
           from={connecting}

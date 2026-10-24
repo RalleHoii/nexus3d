@@ -6,9 +6,11 @@ import type {
   AssistantInfo,
   AuditPage,
   IncidentDetail,
+  Rehearsal,
   Resource,
   ResourceDetail,
   RunDetail,
+  Scenario,
   Simulation,
   Source,
   TimelineEvent,
@@ -246,6 +248,20 @@ let assistantInfo: AssistantInfo = {
 };
 let startBody: Record<string, unknown> | null = null;
 let simulation: Simulation | null = null;
+let rehearsal: Rehearsal | null = null;
+let scenarios: Scenario[] = [];
+let posted: { url: string; body: unknown }[] = [];
+
+const runningRehearsal: Rehearsal = {
+  running: true,
+  name: "what-if",
+  title: "postgres down",
+  actor: "admin",
+  started_at: "2026-01-15T12:00:00Z",
+  ends_at: "2026-01-15T12:10:00Z",
+  steps: 1,
+  done: 1,
+};
 
 function respond(body: unknown): Promise<Response> {
   return Promise.resolve(Response.json(body));
@@ -256,6 +272,9 @@ let topology: Topology = baseTopology;
 beforeEach(() => {
   topology = baseTopology;
   simulation = null;
+  rehearsal = null;
+  scenarios = [];
+  posted = [];
   started = run;
   cancelled = false;
   startBody = null;
@@ -287,6 +306,23 @@ beforeEach(() => {
         return respond({ items: [statusEvent, openedEvent], next_cursor: null });
       }
       if (url === "/api/v1/simulation" && simulation) return respond(simulation);
+      if (url === "/api/v1/whatif/2" && init?.method === "POST") {
+        return respond({
+          resource_id: "2",
+          name: "postgres",
+          affected: [{ id: "1", name: "shop-api", type: "service", zone: "app-vps", distance: 1, via: null }],
+          truncated: false,
+        });
+      }
+      if (rehearsal) {
+        if (url === "/api/v1/rehearsal") return respond(rehearsal);
+        if (url === "/api/v1/scenarios") return respond(scenarios);
+        if (url.startsWith("/api/v1/rehearsal/") && init?.method === "POST") {
+          posted.push({ url, body: init.body ? JSON.parse(init.body as string) : null });
+          rehearsal = url.endsWith("/stop") ? { running: false, steps: 0, done: 0 } : runningRehearsal;
+          return Promise.resolve(Response.json(rehearsal, { status: url.endsWith("/stop") ? 200 : 201 }));
+        }
+      }
       return Promise.resolve(new Response(null, { status: 404 }));
     }),
   );
@@ -463,6 +499,81 @@ describe("Console", () => {
     expect(screen.queryByRole("button", { name: /Database outage/ })).toBeNull();
     expect(details()).not.toBeNull();
     expect(document.activeElement).toBe(trigger);
+  });
+
+  it("shows what depends on a resource and rehearses its failure (ADR 0028)", async () => {
+    rehearsal = { running: false, steps: 0, done: 0 };
+    renderConsole();
+    fireEvent.contextMenu(await row("postgres"), { clientX: 40, clientY: 200 });
+    const menu = screen.getByRole("menu", { name: "Actions for postgres" });
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "What if this fails?" }));
+
+    const banner = await screen.findByRole("status", { name: "What if" });
+    await waitFor(() => {
+      expect(banner.textContent).toContain("If postgres fails, 1 resource depends on it: shop-api.");
+    });
+    fireEvent.click(within(banner).getByRole("button", { name: "Rehearse this failure" }));
+
+    const running = await screen.findByRole("status", { name: "Rehearsal" });
+    expect(running.textContent).toContain("Rehearsal running: postgres down, started by admin");
+    expect(running.textContent).toContain("no real infrastructure is affected");
+    expect(posted).toEqual([{ url: "/api/v1/rehearsal/resource/2", body: { minutes: 10 } }]);
+    // One rehearsal at a time: no second one offered while it runs.
+    expect(within(banner).queryByRole("button", { name: "Rehearse this failure" })).toBeNull();
+
+    fireEvent.click(within(running).getByRole("button", { name: "Stop" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("status", { name: "Rehearsal" })).toBeNull();
+    });
+    expect(posted[1]?.url).toBe("/api/v1/rehearsal/stop");
+    fireEvent.click(within(banner).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("status", { name: "What if" })).toBeNull();
+  });
+
+  it("lets viewers ask what if, but not rehearse or stop", async () => {
+    rehearsal = runningRehearsal;
+    const client = signedIn("viewer");
+    render(
+      <QueryClientProvider client={client}>
+        <Console />
+      </QueryClientProvider>,
+    );
+    fireEvent.contextMenu(await row("postgres"), { clientX: 40, clientY: 200 });
+    fireEvent.click(
+      within(screen.getByRole("menu", { name: "Actions for postgres" })).getByRole("menuitem", {
+        name: "What if this fails?",
+      }),
+    );
+
+    const banner = await screen.findByRole("status", { name: "What if" });
+    await waitFor(() => {
+      expect(banner.textContent).toContain("shop-api");
+    });
+    expect(within(banner).queryByRole("button", { name: "Rehearse this failure" })).toBeNull();
+    const running = await screen.findByRole("status", { name: "Rehearsal" });
+    expect(within(running).queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
+  it("offers scenarios in the Simulate menu without demo faults", async () => {
+    rehearsal = { running: false, steps: 0, done: 0 };
+    scenarios = [
+      {
+        name: "db-chain",
+        title: "Database chain",
+        description: "The database fails, then the API.",
+        duration: 600,
+        steps: [{ at: 0, resource: "demo/postgres", status: "down", detail: null }],
+      },
+    ];
+    renderConsole();
+    fireEvent.click(await screen.findByRole("button", { name: "Simulate" }));
+    expect(screen.queryByRole("region", { name: "Demo faults" })).toBeNull();
+
+    fireEvent.click(await screen.findByRole("button", { name: /Database chain/ }));
+
+    await screen.findByRole("status", { name: "Rehearsal" });
+    expect(posted).toEqual([{ url: "/api/v1/rehearsal/scenarios/db-chain", body: null }]);
+    expect(screen.getByRole("button", { name: "Simulate (1)" })).toBeDefined();
   });
 
   it("investigates a resource and shows the cited report", async () => {

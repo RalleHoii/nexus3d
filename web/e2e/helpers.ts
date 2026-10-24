@@ -11,7 +11,7 @@ export const SINK = { smtp: 8766, http: 8767, webhook: 8768 };
 /** State-changing API call with the session's CSRF token, outside the UI. */
 export async function apiCall(
   page: Page,
-  method: "PUT" | "DELETE",
+  method: "PUT" | "POST" | "DELETE",
   path: string,
   data?: unknown,
 ): Promise<void> {

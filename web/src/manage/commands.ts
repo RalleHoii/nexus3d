@@ -43,6 +43,12 @@ export function buildCommands({ resources, zones = [], selected, actions, intent
       label: `Investigate ${selected.name}`,
       hint: "I",
       run: () => { intents.investigate(selected); },
+    }, {
+      id: "sel-whatif",
+      group: "Selected",
+      label: `What if ${selected.name} fails?`,
+      keywords: "impact blast radius depends rehearse simulate",
+      run: () => { intents.whatIf(selected); },
     });
     // Shown also when it cannot be done, with the reason (as in the menus).
     const locked = reason ?? undefined;
