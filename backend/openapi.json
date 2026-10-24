@@ -12828,7 +12828,7 @@
     },
     "/api/v1/rehearsal": {
       "get": {
-        "description": "Whether a rehearsal runs: everyone sees it (its statuses are marked simulated).",
+        "description": "Whether a rehearsal runs: everyone sees that it does (its statuses are marked\nsimulated); what it is about only where it stays in the user's area.",
         "operationId": "getRehearsal",
         "responses": {
           "200": {
@@ -13366,6 +13366,7 @@
     },
     "/api/v1/scenarios": {
       "get": {
+        "description": "The scenarios; for a scoped user only those within the user's area.",
         "operationId": "listScenarios",
         "responses": {
           "200": {
@@ -13422,7 +13423,7 @@
         ]
       },
       "put": {
-        "description": "Replace the scenarios. A scoped operator names only resources of their area.",
+        "description": "Replace the scenarios the user sees. A scoped operator names only resources of\ntheir area; the scenarios outside it stay as they are.",
         "operationId": "setScenarios",
         "requestBody": {
           "content": {

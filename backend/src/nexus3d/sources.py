@@ -338,7 +338,12 @@ class Runtime:
 
     async def reevaluate(self, kind: EventKind | None = None, detail: str = "") -> bool:
         """Evaluate incidents with the overlay as it is now, without reading the sources
-        again (a rehearsal's step); records an event of ``kind`` if given."""
+        again (a rehearsal's step); records an event of ``kind`` if given. A caller
+        cancelled meanwhile (Stop, a closed request) does not cut it short: the lock is
+        held until the evaluation in its thread is done."""
+        return await asyncio.shield(self._reevaluate(kind, detail))
+
+    async def _reevaluate(self, kind: EventKind | None, detail: str) -> bool:
         async with self._lock:
             note = Note(kind, detail) if kind is not None else None
             return await self._settle([], note)

@@ -132,7 +132,7 @@ def test_earlier_failure_is_not_absorbed_by_a_later_one(
     assert _resource_id(client, "caddy") in detail["impacted_ids"]
 
 
-def test_simulation_marks_the_real_incident_it_touches(
+def test_simulation_never_marks_the_real_incident_it_touches(
     client: TestClient, clock: FixedClock
 ) -> None:
     [real] = _open_incidents(client)
@@ -143,7 +143,9 @@ def test_simulation_marks_the_real_incident_it_touches(
     client.delete("/api/v1/simulation/faults")
 
     backup = next(i for i in _open_incidents(client) if i["id"] == real["id"])
-    assert backup["simulated"] is True  # simulated data changed it, so it stays flagged
+    # Simulated data touched it, but backup really fails: it stays real (threat model
+    # T29, ADR 0028); the events of the simulation stay flagged.
+    assert backup["simulated"] is False
     assert backup["severity"] == "degraded"  # recovered from the simulated "down"
     events = client.get("/api/v1/events").json()["items"]
     stopped = next(i for i, e in enumerate(events) if e["kind"] == "simulation_stopped")

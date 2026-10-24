@@ -17,7 +17,10 @@ log = logging.getLogger(__name__)
 
 Evaluate = Callable[[EventKind | None, str], Awaitable[bool]]
 """Evaluate incidents with the overlay as it is now, recording an event if a kind is
-given (the runtime's refresh, without reading the sources again)."""
+given (the runtime's refresh, without reading the sources again). Runs to its end even
+if the caller is cancelled."""
+Ended = Callable[["Running"], Awaitable[None]]
+"""Told when a rehearsal ends by itself (for the audit log)."""
 
 
 class BusyError(Exception):
@@ -53,8 +56,10 @@ class Player:
         evaluate: Evaluate,
         clock: Clock,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        ended: Ended | None = None,
     ) -> None:
         """``sleep`` waits that many seconds (tests move a fixed clock instead)."""
+        self._ended = ended
         self._overlay = overlay
         self._evaluate = evaluate
         self._clock = clock
@@ -89,8 +94,18 @@ class Player:
                     break
                 self._apply(running, step)
                 running.done += 1
-        await self._evaluate(EventKind.SIMULATION_STARTED, f"rehearsal {title} started by {actor}")
-        running.task = asyncio.create_task(self._play(running))
+        try:
+            await self._evaluate(
+                EventKind.SIMULATION_STARTED, f"rehearsal {title} started by {actor}"
+            )
+        except BaseException:
+            if self._running is running:  # nothing left behind that blocks the next one
+                self._running = None
+                self._overlay.clear()
+            raise
+        # Stopped meanwhile: nothing to play (and no task left that nobody stops).
+        if self._running is running:
+            running.task = asyncio.create_task(self._play(running))
         return running
 
     async def stop(self, by: str) -> bool:
@@ -123,8 +138,11 @@ class Player:
             raise
         except Exception:
             log.exception("rehearsal %s failed", running.name)
-        if self._running is running:
-            await self.stop("ended")
+        if self._running is running and await self.stop("ended") and self._ended is not None:
+            try:
+                await self._ended(running)
+            except Exception:
+                log.exception("recording the end of rehearsal %s failed", running.name)
 
     def _apply(self, running: Running, step: Step) -> None:
         if step.status is Status.HEALTHY:

@@ -1,6 +1,7 @@
 """What if, rehearsals and scenarios on the own inventory (ADR 0028)."""
 
 import asyncio
+import time
 import uuid
 from collections.abc import Iterator
 from datetime import timedelta
@@ -16,14 +17,16 @@ from nexus3d.config import ScenarioConfig
 from nexus3d.db import SessionFactory, transaction
 from nexus3d.domain import SIMULATION_SIGNAL, EventKind, ResourceType, Status
 from nexus3d.domain.clock import FixedClock
+from nexus3d.incidents.broadcast import Broadcaster
 from nexus3d.incidents.detection import DependencyGraph
 from nexus3d.inventory.models import ResourceRow, SourceRow, StatusSampleRow
 from nexus3d.main import create_app
 from nexus3d.rehearsal.impact import affected
 from nexus3d.rehearsal.overlay import Overlay, Simulated
 from nexus3d.rehearsal.player import BusyError, Player, Step
+from nexus3d.sources import Runtime
 from tests.support import make_settings, sign_in
-from tests.test_access import _as, _group, _member
+from tests.test_access import _as, _as_admin, _group, _member
 
 # --- what if ---
 
@@ -187,6 +190,124 @@ def test_stop_clears_at_once(clock: FixedClock) -> None:
     assert overlay.entries(clock.now()) == {} and player.running is None
 
 
+def test_a_stop_while_starting_leaves_nothing_playing(clock: FixedClock) -> None:
+    """Review of 2e: a Stop during the start's evaluation used to leave a task behind
+    that played on for up to an hour, and a failing start blocked every next one."""
+    router = ids(1)[0]
+    overlay = Overlay()
+    gate = asyncio.Event()
+
+    async def evaluate(kind: EventKind | None, detail: str) -> bool:
+        if kind is EventKind.SIMULATION_STARTED:
+            await gate.wait()
+        return True
+
+    player = Player(overlay, evaluate, clock)
+    steps = [Step(0, router, Status.DOWN, ""), Step(60, router, Status.DEGRADED, "")]
+
+    async def run() -> None:
+        starting = asyncio.create_task(
+            player.start(name="s", title="S", actor="ana", steps=steps, duration=600)
+        )
+        await asyncio.sleep(0)
+        assert await player.stop("stopped by bo")
+        gate.set()
+        running = await starting
+        assert running.task is None and player.running is None
+        assert overlay.entries(clock.now()) == {}
+
+    asyncio.run(run())
+
+
+def test_a_failing_start_does_not_block_the_next(clock: FixedClock) -> None:
+    router = ids(1)[0]
+    overlay = Overlay()
+    calls = 0
+
+    async def evaluate(kind: EventKind | None, detail: str) -> bool:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("database gone")
+        return True
+
+    player = Player(overlay, evaluate, clock)
+    steps = [Step(0, router, Status.DOWN, "")]
+
+    async def run() -> None:
+        with pytest.raises(RuntimeError):
+            await player.start(name="s", title="S", actor="ana", steps=steps, duration=60)
+        assert player.running is None and overlay.entries(clock.now()) == {}
+        await player.start(name="s", title="S", actor="ana", steps=steps, duration=60)
+        await player.close()
+
+    asyncio.run(run())
+
+
+def test_a_natural_end_is_told(clock: FixedClock) -> None:
+    overlay = Overlay()
+    rec = Recorder(overlay, clock)
+    ended: list[str] = []
+
+    async def told(running: Any) -> None:
+        ended.append(running.title)
+
+    player = Player(overlay, rec.evaluate, clock, sleep=rec.sleep, ended=told)
+
+    async def run() -> None:
+        running = await player.start(
+            name="s",
+            title="S",
+            actor="ana",
+            steps=[Step(0, ids(1)[0], Status.DOWN, "")],
+            duration=60,
+        )
+        assert running.task is not None
+        await running.task
+        # A Stop is audited by the endpoint, not told here.
+        again = await player.start(
+            name="t",
+            title="T",
+            actor="ana",
+            steps=[Step(0, ids(1)[0], Status.DOWN, "")],
+            duration=60,
+        )
+        assert again.task is not None
+        await player.stop("stopped by ana")
+
+    asyncio.run(run())
+    assert ended == ["S"]
+
+
+def test_a_cancelled_reevaluation_still_holds_the_lock(
+    session_factory: SessionFactory, clock: FixedClock
+) -> None:
+    """Review of 2e: Stop cancelled the player during an evaluation, the lock was let
+    go while its thread still ran, and a second evaluation ran at the same time."""
+    runtime = Runtime([], session_factory, clock, Broadcaster())
+    busy = 0
+    most = 0
+
+    def slow(note: Any) -> list[uuid.UUID]:
+        nonlocal busy, most
+        busy += 1
+        most = max(most, busy)
+        time.sleep(0.2)
+        busy -= 1
+        return []
+
+    runtime._evaluate = slow  # type: ignore[method-assign]
+
+    async def run() -> None:
+        first = asyncio.create_task(runtime.reevaluate())
+        await asyncio.sleep(0.05)
+        first.cancel()
+        await runtime.reevaluate(EventKind.SIMULATION_STOPPED, "stopped")
+
+    asyncio.run(run())
+    assert most == 1
+
+
 def test_scenarios_are_checked() -> None:
     step = {"at": 0, "resource": "demo/redis", "status": "down"}
     ok = ScenarioConfig.model_validate(
@@ -318,6 +439,52 @@ def test_a_scoped_operator_rehearses_only_in_its_area(client: TestClient) -> Non
         "steps": [{"at": 0, "resource": "demo/redis", "status": "down"}],
     }
     assert client.put("/api/v1/scenarios", json={"scenarios": [foreign]}).status_code == 422
+
+
+def _scenario(name: str, resource: str) -> dict[str, Any]:
+    return {
+        "name": name,
+        "title": name.title(),
+        "steps": [{"at": 0, "resource": resource, "status": "down"}],
+    }
+
+
+def test_scoped_operators_see_and_change_only_scenarios_of_their_area(client: TestClient) -> None:
+    """Review of 2e: a scoped operator could not save at all while a scenario outside
+    the area existed, and saw the foreign ones with their resources."""
+    foreign, home = _scenario("cache", "demo/redis"), _scenario("db", "demo/postgres")
+    assert client.put("/api/v1/scenarios", json={"scenarios": [foreign, home]}).status_code == 200
+    group = _group(client, "home", ["homeserver"])
+    _member(client, "otto", "operator", [group])
+    _as(client, "otto")
+    assert [s["name"] for s in client.get("/api/v1/scenarios").json()] == ["db"]
+    changed = {**home, "title": "Database rehearsal"}
+    saved = client.put("/api/v1/scenarios", json={"scenarios": [changed]})
+    assert saved.status_code == 200, saved.text
+    assert [s["title"] for s in saved.json()] == ["Database rehearsal"]
+    clash = client.put(
+        "/api/v1/scenarios", json={"scenarios": [_scenario("cache", "demo/postgres")]}
+    )
+    assert clash.status_code == 409 and "redis" not in clash.text
+    assert client.put("/api/v1/scenarios", json={"scenarios": []}).status_code == 200
+    _as_admin(client)
+    assert [s["name"] for s in client.get("/api/v1/scenarios").json()] == ["cache"]
+
+
+def test_a_rehearsal_outside_the_area_is_shown_without_names(client: TestClient) -> None:
+    group = _group(client, "home", ["homeserver"])
+    _member(client, "vera", "viewer", [group])
+    _member(client, "otto", "operator", [group])
+    client.post(f"/api/v1/rehearsal/resource/{_id(client, 'redis')}", json={"minutes": 5})
+    _as(client, "vera")
+    seen = client.get("/api/v1/rehearsal").json()
+    assert seen["running"] and seen["title"] == "A rehearsal"
+    assert seen["name"] is None and seen["actor"] is None and "redis" not in str(seen)
+    _as(client, "otto")
+    assert client.post("/api/v1/rehearsal/stop").status_code == 403
+    _as_admin(client)
+    assert client.get("/api/v1/rehearsal").json()["title"] == "redis down"
+    assert not client.post("/api/v1/rehearsal/stop").json()["running"]
 
 
 def test_without_simulation_there_is_nothing(database_url: str, clock: FixedClock) -> None:

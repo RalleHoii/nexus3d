@@ -66,3 +66,15 @@ such everywhere (ADR 0009).
   "healthy" cannot override a real failure: the worst status wins, and the overlay only
   sets down or degraded) and alert floods by rehearsals (one at a time, at most an hour,
   operators only).
+- ADR 0009 flagged every incident that ever contained simulated data, "also a real
+  incident a simulation touched". With rehearsals on the real inventory that would
+  hide a real outage behind "[simulated]" (found in the review of stage 2e). From
+  now on an incident is flagged only while nothing in it really fails (judged by the
+  signals that are not simulated); a simulated incident that something real joins is
+  real from then on, and a real one is never flagged. Status and incident events that
+  simulated data changed stay flagged in the timeline.
+- Scope (ADR 0020): a scoped user sees only the scenarios whose resources are all in
+  the area and saves only those (the others are kept as they are); a running
+  rehearsal that touches resources outside the area is shown as "A rehearsal",
+  without names, and only someone who sees all its resources stops it.
+- A rehearsal that ends by itself is audited with the actor "system".

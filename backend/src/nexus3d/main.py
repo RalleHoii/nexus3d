@@ -22,18 +22,20 @@ from nexus3d.alerts.service import AlertService, reseal_channels
 from nexus3d.api import v1
 from nexus3d.api.context import AppContext, LiveState
 from nexus3d.api.problems import install_problem_handlers
+from nexus3d.audit.log import record
 from nexus3d.auth.mfa import reseal_totp
 from nexus3d.auth.service import SETUP_WINDOW_SECONDS, LoginThrottle, SetupToken, has_users
 from nexus3d.backup import backup_service
 from nexus3d.chat.service import ChatService
 from nexus3d.db import create_db_engine, create_session_factory, run_migrations, transaction
 from nexus3d.diagnosis.service import DiagnosisService
+from nexus3d.domain import AuditAction, AuditOutcome
 from nexus3d.domain.clock import Clock, SystemClock
 from nexus3d.incidents.broadcast import Broadcaster
 from nexus3d.llm import LLMProvider
 from nexus3d.preferences import store
 from nexus3d.proposals.models import recover_proposals
-from nexus3d.rehearsal.player import Player
+from nexus3d.rehearsal.player import Player, Running
 from nexus3d.settings import Settings, get_settings
 from nexus3d.sources import ConnectorGateway, Runtime
 from nexus3d.tools.builtin import BUILTIN_TOOLS
@@ -114,9 +116,26 @@ def create_app(
         )
         runtime.listeners.append(alerts.kick)
         agents = AgentHub(factory, clock, on_change=runtime.refresh)
+
         # Rehearsals of failures on the own inventory (ADR 0028), with the simulation.
+        async def ended(running: Running) -> None:
+            def write() -> None:
+                with transaction(factory) as session:
+                    record(
+                        session,
+                        at=clock.now(),
+                        actor="system",
+                        action=AuditAction.SIMULATION_CHANGED,
+                        outcome=AuditOutcome.SUCCESS,
+                        detail=f"rehearsal {running.title} ended"[:1000],
+                    )
+
+            await asyncio.to_thread(write)
+
         rehearsal = (
-            Player(runtime.overlay, runtime.reevaluate, clock) if settings.simulation else None
+            Player(runtime.overlay, runtime.reevaluate, clock, ended=ended)
+            if settings.simulation
+            else None
         )
         backups = backup_service(settings, clock)
         live = LiveState()

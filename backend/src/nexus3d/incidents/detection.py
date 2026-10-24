@@ -235,8 +235,10 @@ def evaluate(session: Session, now: datetime) -> list[EventRow]:
 
     Returns the events created (already added to the session). The first time a
     resource is evaluated no status event is emitted: its previous state is unknown.
-    Anything touched by simulated data is flagged ``simulated``; an incident that
-    ever contained simulated data stays flagged.
+    Status changes touched by simulated data are flagged ``simulated``. An incident is
+    flagged only while nothing in it really fails: a simulated failure next to a real
+    one never makes the real one look simulated (threat model T29), and a simulated
+    incident that something real joins is real from then on.
     """
     state = current_state(session, now)
     statuses = {rid: s.status for rid, s in state.items()}
@@ -253,8 +255,12 @@ def evaluate(session: Session, now: datetime) -> list[EventRow]:
         events.append(event)
 
     since: dict[uuid.UUID, datetime] = {}
+    by_simulation: set[uuid.UUID] = set()
+    """Resources whose status simulated data changes now, or has changed."""
     for rid, current in state.items():
         row = resources[rid]
+        if current.simulated or row.last_simulated:
+            by_simulation.add(rid)
         if row.last_status is not None and row.last_status != current.status:
             emit(
                 EventKind.STATUS_CHANGED,
@@ -308,7 +314,10 @@ def evaluate(session: Session, now: datetime) -> list[EventRow]:
         group = groups[origin]
         worst = max((statuses[n] for n in group), key=_SEVERITY.__getitem__)
         title = _title(names.get(origin, "unknown"), statuses[origin], len(group))
-        touched_by_simulation = any(state[n].simulated for n in group)
+        # Simulated only if no member fails by what is really observed; its events are
+        # flagged also when simulated data changed a real incident.
+        only_simulated = not any(state[n].observed in FAILING for n in group)
+        touched = bool(group & by_simulation)
         incident = matched.get(origin)
 
         if incident is None:
@@ -316,7 +325,7 @@ def evaluate(session: Session, now: datetime) -> list[EventRow]:
                 title=title,
                 state=IncidentState.OPEN,
                 severity=worst,
-                simulated=touched_by_simulation,
+                simulated=only_simulated,
                 opened_at=now,
                 updated_at=now,
             )
@@ -324,19 +333,19 @@ def evaluate(session: Session, now: datetime) -> list[EventRow]:
             session.flush()
             emit(
                 EventKind.INCIDENT_OPENED,
-                simulated=incident.simulated,
+                simulated=incident.simulated or touched,
                 incident_id=incident.id,
                 resource_id=origin,
                 to_status=worst,
                 detail=title,
             )
         else:
-            incident.simulated = incident.simulated or touched_by_simulation
+            incident.simulated = incident.simulated and only_simulated
             grew = bool(group - members[incident.id].keys())
             if grew or incident.title != title or incident.severity != worst:
                 emit(
                     EventKind.INCIDENT_UPDATED,
-                    simulated=incident.simulated,
+                    simulated=incident.simulated or touched,
                     incident_id=incident.id,
                     resource_id=origin,
                     to_status=worst,
@@ -380,7 +389,7 @@ def evaluate(session: Session, now: datetime) -> list[EventRow]:
             member.status = statuses.get(rid, Status.UNKNOWN)
         emit(
             EventKind.INCIDENT_RESOLVED,
-            simulated=incident.simulated,
+            simulated=incident.simulated or bool(members[incident.id].keys() & by_simulation),
             incident_id=incident.id,
             detail=incident.title,
         )

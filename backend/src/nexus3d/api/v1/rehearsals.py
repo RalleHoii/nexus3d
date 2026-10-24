@@ -26,7 +26,7 @@ from nexus3d.inventory.models import ResourceRow, SourceRow
 from nexus3d.preferences import store
 from nexus3d.preferences.store import Preferences
 from nexus3d.rehearsal.impact import affected
-from nexus3d.rehearsal.player import BusyError, Player, Step
+from nexus3d.rehearsal.player import BusyError, Player, Running, Step
 
 router = APIRouter(tags=["rehearsals"], responses=PROBLEM_RESPONSES)
 
@@ -87,20 +87,27 @@ def _visible_resource(session: Session, user: CurrentUser, resource_id: uuid.UUI
     return row
 
 
-def _view(player: Player) -> RehearsalView:
+def _view(player: Player, visible: set[uuid.UUID] | None = None) -> RehearsalView:
+    """The running rehearsal; for a scoped user, without its names unless every
+    resource it touches is in the user's area (ADR 0020)."""
     running = player.running
     if running is None:
         return RehearsalView(running=False)
+    shown = _covers(running, visible)
     return RehearsalView(
         running=True,
-        name=running.name,
-        title=running.title,
-        actor=running.actor,
+        name=running.name if shown else None,
+        title=running.title if shown else "A rehearsal",
+        actor=running.actor if shown else None,
         started_at=running.started_at,
         ends_at=running.ends_at,
         steps=len(running.steps),
         done=running.done,
     )
+
+
+def _covers(running: Running, visible: set[uuid.UUID] | None) -> bool:
+    return visible is None or all(s.resource_id in visible for s in running.steps)
 
 
 def _audit(session: Session, context: AppContext, user: CurrentUser, detail: str) -> None:
@@ -150,9 +157,10 @@ def what_if(
 
 
 @router.get("/rehearsal", operation_id="getRehearsal")
-def get_rehearsal(context: ContextDep, _: UserDep) -> RehearsalView:
-    """Whether a rehearsal runs: everyone sees it (its statuses are marked simulated)."""
-    return _view(_player(context))
+def get_rehearsal(session: SessionDep, context: ContextDep, user: UserDep) -> RehearsalView:
+    """Whether a rehearsal runs: everyone sees that it does (its statuses are marked
+    simulated); what it is about only where it stays in the user's area."""
+    return _view(_player(context), area.visible_ids(session, user))
 
 
 @router.post(
@@ -187,15 +195,20 @@ async def rehearse_failure(
     return _view(player)
 
 
-def _resolve(session: Session, user: CurrentUser, scenario: ScenarioConfig) -> list[Step]:
-    """The steps with their resources, all in the user's area (422 otherwise)."""
+def _references(session: Session, user: CurrentUser) -> dict[str, uuid.UUID]:
+    """``source/external id`` of every present resource in the user's area."""
     visible = area.visible_ids(session, user)
     rows = session.execute(
         select(SourceRow.name, ResourceRow.external_id, ResourceRow.id)
         .join(SourceRow, SourceRow.id == ResourceRow.source_id)
         .where(ResourceRow.removed_at.is_(None))
     )
-    by_ref = {f"{s}/{e}": rid for s, e, rid in rows if visible is None or rid in visible}
+    return {f"{s}/{e}": rid for s, e, rid in rows if visible is None or rid in visible}
+
+
+def _resolve(session: Session, user: CurrentUser, scenario: ScenarioConfig) -> list[Step]:
+    """The steps with their resources, all in the user's area (422 otherwise)."""
+    by_ref = _references(session, user)
     missing = [s.resource for s in scenario.steps if s.resource not in by_ref]
     if missing:
         raise HTTPException(
@@ -205,6 +218,10 @@ def _resolve(session: Session, user: CurrentUser, scenario: ScenarioConfig) -> l
         Step(s.at, by_ref[s.resource], Status(s.status), s.detail or f"scenario {scenario.title}")
         for s in scenario.steps
     ]
+
+
+def _yours(scenario: ScenarioConfig, by_ref: dict[str, uuid.UUID]) -> bool:
+    return all(s.resource in by_ref for s in scenario.steps)
 
 
 @router.post(
@@ -242,43 +259,51 @@ async def stop_rehearsal(
 ) -> RehearsalView:
     """Clear every simulated status at once."""
     player = _player(context)
+    visible = area.visible_ids(session, user)
+    running = player.running
+    if running is not None and not _covers(running, visible):
+        raise HTTPException(403, "This rehearsal includes resources outside your area")
+    session.rollback()
     if await player.stop(f"stopped by {user.username}"):
         _audit(session, context, user, "rehearsal stopped")
-    return _view(player)
+    return _view(player, visible)
 
 
 @router.get("/scenarios", operation_id="listScenarios")
-def list_scenarios(session: SessionDep, context: ContextDep, _: UserDep) -> list[ScenarioConfig]:
+def list_scenarios(session: SessionDep, context: ContextDep, user: UserDep) -> list[ScenarioConfig]:
+    """The scenarios; for a scoped user only those within the user's area."""
     _player(context)
-    return list(store.load(session).scenarios)
+    scenarios = list(store.load(session).scenarios)
+    if user.everything:
+        return scenarios
+    by_ref = _references(session, user)
+    return [s for s in scenarios if _yours(s, by_ref)]
 
 
 @router.put("/scenarios", operation_id="setScenarios")
 async def set_scenarios(
     body: ScenariosInput, session: SessionDep, context: ContextDep, user: OperatorDep
 ) -> list[ScenarioConfig]:
-    """Replace the scenarios. A scoped operator names only resources of their area."""
+    """Replace the scenarios the user sees. A scoped operator names only resources of
+    their area; the scenarios outside it stay as they are."""
     _player(context)
-    if user.zones is not None:
+    kept: list[ScenarioConfig] = []
+    if not user.everything:
+        by_ref = _references(session, user)
         for scenario in body.scenarios:
             _resolve(session, user, scenario)
-        # Scenarios naming resources outside the area stay exactly as they are.
-        for old in store.load(session).scenarios:
-            try:
-                _resolve(session, user, old)
-            except HTTPException:
-                if old not in body.scenarios:
-                    raise HTTPException(
-                        403, "Scenarios outside your area stay as they are"
-                    ) from None
+        kept = [s for s in store.load(session).scenarios if not _yours(s, by_ref)]
+        if {s.name for s in kept} & {s.name for s in body.scenarios}:
+            raise HTTPException(409, "A scenario outside your area has that name")
+        if len(kept) + len(body.scenarios) > MAX_SCENARIOS:
+            raise HTTPException(422, f"At most {MAX_SCENARIOS} scenarios")
     session.rollback()
+    scenarios = [*kept, *body.scenarios]
 
     def change(p: Preferences, _key: str | None) -> Changed:
         names = ", ".join(s.name for s in body.scenarios) or "none"
-        return Changed(
-            p.model_copy(update={"scenarios": list(body.scenarios)}), f"scenarios: {names}"
-        )
+        return Changed(p.model_copy(update={"scenarios": scenarios}), f"scenarios: {names}")
 
     await apply_change(context, user, change)
     session.expire_all()
-    return list(store.load(session).scenarios)
+    return list_scenarios(session, context, user)

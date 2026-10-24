@@ -85,6 +85,8 @@ class CurrentState:
     status: Status
     simulated: bool
     """Any current (non-stale) signal is simulated."""
+    observed: Status = Status.UNKNOWN
+    """The worst of the signals that are not simulated: what is really observed."""
 
 
 def current_state(session: Session, now: datetime) -> dict[uuid.UUID, CurrentState]:
@@ -97,6 +99,7 @@ def current_state(session: Session, now: datetime) -> dict[uuid.UUID, CurrentSta
         result[r.id] = CurrentState(
             status=overall_status(s.status for s in own),
             simulated=any(s.simulated and not s.stale for s in own),
+            observed=overall_status(s.status for s in own if not s.simulated),
         )
     return result
 

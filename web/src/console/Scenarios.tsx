@@ -27,6 +27,17 @@ function Editor({ initial, onClose }: { initial: Scenario[]; onClose: () => void
   const [drafts, setDrafts] = useState(() => initial.map(toDraft));
   const [current, setCurrent] = useState<number | null>(drafts[0]?.key ?? null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [touched, setTouched] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+  /** Closing with unsaved changes asks once: closing again discards them. */
+  const close = () => {
+    if (touched && !discarding) {
+      setDiscarding(true);
+      setProblem("Unsaved changes. Close again to discard them, or save.");
+      return;
+    }
+    onClose();
+  };
   const topology = useTopology().data;
   const sources = useSources().data;
   const options = useMemo(() => {
@@ -51,6 +62,7 @@ function Editor({ initial, onClose }: { initial: Scenario[]; onClose: () => void
 
   const draft = drafts.find((d) => d.key === current);
   const update = (change: Partial<Draft>) => {
+    setTouched(true);
     setDrafts((all) => all.map((d) => (d.key === current ? { ...d, ...change } : d)));
   };
   const updateStep = (stepKey: number, change: Partial<StepDraft>) => {
@@ -66,8 +78,10 @@ function Editor({ initial, onClose }: { initial: Scenario[]; onClose: () => void
       title: `Scenario ${String(n)}`,
       description: "",
       minutes: "10",
+      duration: 600,
       steps: [{ key: key(), at: "0", resource: options[0]?.ref ?? "", status: "down", detail: "" }],
     };
+    setTouched(true);
     setDrafts((all) => [...all, fresh]);
     setCurrent(fresh.key);
   };
@@ -92,7 +106,7 @@ function Editor({ initial, onClose }: { initial: Scenario[]; onClose: () => void
   };
 
   return (
-    <Dialog label="Scenarios" onClose={onClose} className="max-w-4xl">
+    <Dialog label="Scenarios" onClose={close} className="max-w-4xl">
       <div className="flex max-h-[80svh] flex-col">
         <h2 className="text-base font-medium">Scenarios</h2>
         <p className="mt-1 text-sm text-muted">
@@ -131,6 +145,7 @@ function Editor({ initial, onClose }: { initial: Scenario[]; onClose: () => void
                 update={update}
                 updateStep={updateStep}
                 remove={() => {
+                  setTouched(true);
                   const rest = drafts.filter((d) => d.key !== draft.key);
                   setDrafts(rest);
                   setCurrent(rest[0]?.key ?? null);
@@ -147,7 +162,7 @@ function Editor({ initial, onClose }: { initial: Scenario[]; onClose: () => void
           </p>
         ) : null}
         <div className="mt-4 flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="mono-label rounded-md px-3 py-1.5 text-muted hover:text-fg">
+          <button type="button" onClick={close} className="mono-label rounded-md px-3 py-1.5 text-muted hover:text-fg">
             Cancel
           </button>
           <button

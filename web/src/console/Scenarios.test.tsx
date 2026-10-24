@@ -137,3 +137,22 @@ describe("ScenarioEditor", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 });
+
+describe("closing the editor", () => {
+  it("asks once before unsaved changes are discarded", async () => {
+    const onClose = open();
+    await screen.findByRole("option", { name: "postgres (lab)" });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onClose).toHaveBeenCalledTimes(1); // nothing changed: closes at once
+
+    cleanup();
+    const second = open();
+    await screen.findByRole("option", { name: "postgres (lab)" });
+    fireEvent.change(screen.getByRole("textbox", { name: "Title" }), { target: { value: "Changed" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(second).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toContain("Unsaved changes");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(second).toHaveBeenCalledTimes(1);
+  });
+});

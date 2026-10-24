@@ -180,7 +180,7 @@ function Rehearsals({
           </span>
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || !rehearsal.name}
             onClick={() => {
               stop.mutate(undefined, { onError });
             }}
@@ -269,7 +269,8 @@ export function SimulationBanner() {
             {rehearsal.ends_at ? `, until ${timeOfDay(rehearsal.ends_at)}` : ""}. Statuses and
             incidents marked “sim” are simulated; no real infrastructure is affected.
           </span>
-          {can.change ? (
+          {/* Without its name it touches resources outside the user's area. */}
+          {can.change && rehearsal.name ? (
             <button
               type="button"
               disabled={stop.isPending}

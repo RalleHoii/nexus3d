@@ -27,6 +27,8 @@ export interface Draft {
   title: string;
   description: string;
   minutes: string;
+  /** Seconds as stored; kept unless the minutes are changed (any 60 to 3600 is valid). */
+  duration: number;
   steps: StepDraft[];
 }
 
@@ -43,7 +45,8 @@ export function toDraft(s: Scenario): Draft {
     name: s.name,
     title: s.title,
     description: s.description ?? "",
-    minutes: String(Math.round(s.duration / 60)),
+    minutes: minutesOf(s.duration),
+    duration: s.duration,
     steps: s.steps.map((step) => ({
       key: key(),
       at: String(step.at),
@@ -54,19 +57,28 @@ export function toDraft(s: Scenario): Draft {
   };
 }
 
+export function minutesOf(seconds: number): string {
+  return String(Math.round(seconds / 60));
+}
+
 /** The scenario the server takes, or why not (checked again there). */
 export function toScenario(d: Draft): Scenario | string {
   const label = d.title.trim() || d.name || "A scenario";
   if (!NAME.test(d.name)) return `${label}: the name takes lowercase letters, digits and dashes.`;
   if (!d.title.trim()) return `${d.name}: give it a title.`;
   const minutes = Number(d.minutes);
-  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 60) return `${label}: the duration is 1 to 60 minutes.`;
+  const unchanged = d.minutes === minutesOf(d.duration);
+  if (!unchanged && (d.minutes.trim() === "" || !Number.isInteger(minutes) || minutes < 1 || minutes > 60)) {
+    return `${label}: the duration is 1 to 60 minutes.`;
+  }
   if (d.steps.length === 0) return `${label}: add at least one step.`;
-  const duration = minutes * 60;
+  const duration = unchanged ? d.duration : minutes * 60;
   const steps: Scenario["steps"] = [];
   for (const s of d.steps) {
     const at = Number(s.at);
-    if (!Number.isInteger(at) || at < 0 || at > duration) return `${label}: every step is between 0 and ${String(duration)} seconds.`;
+    if (s.at.trim() === "" || !Number.isInteger(at) || at < 0 || at > duration) {
+      return `${label}: every step is between 0 and ${String(duration)} seconds.`;
+    }
     if (!s.resource) return `${label}: every step names a resource.`;
     steps.push({ at, resource: s.resource, status: s.status, detail: s.detail.trim() || null });
   }

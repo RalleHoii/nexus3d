@@ -180,6 +180,8 @@ function ConsoleView() {
   }, []);
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [selection, setSelection] = useState<Selection>(null);
+  // What if a resource fails (ADR 0028): it and everything that depends on it.
+  const [whatIfId, setWhatIfId] = useState<string | null>(null);
   const [fitToken, setFitToken] = useState(0);
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
   const [pending, setPending] = useState<Target | null>(null);
@@ -241,6 +243,8 @@ function ConsoleView() {
   // A resource that disappears on refresh drops the selection for good, so the
   // panel does not reopen by itself if it comes back later.
   if (selection?.kind === "resource" && topology && !byId.has(selection.id)) setSelection(null);
+  // So does the what-if of a resource no longer shown.
+  if (whatIfId !== null && topology && !byId.has(whatIfId)) setWhatIfId(null);
   const selectedResource =
     selection?.kind === "resource" && byId.has(selection.id) ? selection.id : null;
   const selectedIncident = selection?.kind === "incident" ? selection.id : null;
@@ -251,8 +255,6 @@ function ConsoleView() {
   // a finished investigation highlights what it examined as affected and its causes.
   const incident = useIncident(selectedIncident);
   const run = useDiagnosis(selectedRun);
-  // What if a resource fails (ADR 0028): it and everything that depends on it.
-  const [whatIfId, setWhatIfId] = useState<string | null>(null);
   const whatIf = useWhatIf(whatIfId);
   const focusIds = useMemo(() => {
     if (whatIfId !== null) {

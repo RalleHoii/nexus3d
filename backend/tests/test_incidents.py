@@ -27,6 +27,7 @@ from nexus3d.incidents.detection import (
 from nexus3d.incidents.models import EventRow
 from nexus3d.inventory.models import ResourceRow
 from nexus3d.inventory.sync import apply_sync, ensure_source
+from nexus3d.rehearsal.overlay import Overlay, Simulated
 
 # web -> proxy -> app -> db ; other is unrelated
 SNAPSHOT = InventorySnapshot(
@@ -302,3 +303,57 @@ def test_grouping_many_failures_with_many_dependencies_is_fast() -> None:
 
     assert time.perf_counter() - started < 5  # was about 20 s before the cycles were condensed
     assert sum(len(g) for g in groups.values()) == 1000
+
+
+OVERLAY = Overlay()
+
+
+def _step_with(
+    factory: SessionFactory,
+    clock: FixedClock,
+    statuses: dict[str, Status],
+    simulated: dict[str, Status],
+) -> None:
+    """A sync with a rehearsal's simulated statuses laid over some resources (ADR 0028)."""
+    with transaction(factory) as session:
+        source = ensure_source(session, "test", "fake", clock.now())
+        apply_sync(session, source, SNAPSHOT, _observe(statuses, clock.now()), clock.now())
+        ids = {r.name: r.id for r in session.scalars(select(ResourceRow))}
+        OVERLAY.clear()
+        for name, status in simulated.items():
+            OVERLAY.set(ids[name], Simulated(status, "rehearsal", clock.now() + timedelta(hours=1)))
+        OVERLAY.apply(session, clock.now())
+        evaluate(session, clock.now())
+    clock.set(clock.now() + timedelta(seconds=10))
+
+
+def _open(factory: SessionFactory) -> list[tuple[str, bool]]:
+    with factory() as session:
+        return [
+            (i.title, i.simulated)
+            for i in queries.list_incidents(session, state=IncidentState.OPEN)
+        ]
+
+
+def test_a_simulated_failure_never_makes_a_real_incident_look_simulated(
+    session_factory: SessionFactory, clock: FixedClock
+) -> None:
+    """Threat model T29: a rehearsal next to a real outage leaves the outage real."""
+    _step_with(session_factory, clock, {}, {})
+    _step_with(session_factory, clock, {"db": Status.DOWN}, {})
+    assert _open(session_factory) == [("db down", False)]
+    _step_with(session_factory, clock, {"db": Status.DOWN}, {"web": Status.DEGRADED})
+    assert _open(session_factory) == [("db down · 1 affected", False)]
+    _step_with(session_factory, clock, {"db": Status.DOWN}, {})
+    assert _open(session_factory) == [("db down", False)]
+
+
+def test_a_simulated_incident_that_something_real_joins_is_real(
+    session_factory: SessionFactory, clock: FixedClock
+) -> None:
+    _step_with(session_factory, clock, {}, {})
+    _step_with(session_factory, clock, {}, {"db": Status.DOWN})
+    assert _open(session_factory) == [("db down", True)]
+    # web really fails, explained by db: the same incident, and real from now on.
+    _step_with(session_factory, clock, {"web": Status.DEGRADED}, {"db": Status.DOWN})
+    assert _open(session_factory) == [("db down · 1 affected", False)]

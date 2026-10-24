@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { WhatIf } from "../api/client";
-import { affectedText, type Draft, toScenario } from "./rehearse";
+import { affectedText, type Draft, toDraft, toScenario } from "./rehearse";
 
 function whatIf(names: string[], truncated = false): WhatIf {
   return {
@@ -18,6 +18,7 @@ const draft: Draft = {
   title: " Database chain ",
   description: "",
   minutes: "10",
+  duration: 600,
   steps: [
     { key: 2, at: "120", resource: "demo/shop-api", status: "degraded", detail: "" },
     { key: 3, at: "0", resource: "demo/postgres", status: "down", detail: " disk full " },
@@ -36,6 +37,14 @@ describe("affectedText", () => {
 });
 
 describe("toScenario", () => {
+  it("keeps a stored duration that is no whole number of minutes", () => {
+    // Review of 2e: 90 s came back as 120 s, and 89 s with a step at 89 blocked saving.
+    const stored = toDraft({ name: "odd", title: "Odd", description: null, duration: 89, steps: [{ at: 89, resource: "demo/a", status: "down", detail: null }] });
+    expect(stored.minutes).toBe("1");
+    expect(toScenario(stored)).toMatchObject({ duration: 89 });
+    expect(toScenario({ ...stored, minutes: "3" })).toMatchObject({ duration: 180 });
+  });
+
   it("builds what the server takes: seconds, sorted steps, trimmed text", () => {
     expect(toScenario(draft)).toEqual({
       name: "db-chain",
@@ -55,6 +64,10 @@ describe("toScenario", () => {
     expect(toScenario({ ...draft, minutes: "61" })).toMatch(/1 to 60 minutes/);
     expect(toScenario({ ...draft, minutes: "1" })).toMatch(/between 0 and 60 seconds/);
     expect(toScenario({ ...draft, steps: [] })).toMatch(/at least one step/);
+    // A cleared field is no step at 0 seconds.
+    expect(toScenario({ ...draft, steps: [{ key: 5, at: " ", resource: "demo/a", status: "down", detail: "" }] })).toMatch(
+      /between 0 and 600 seconds/,
+    );
     expect(toScenario({ ...draft, steps: [{ key: 4, at: "0", resource: "", status: "down", detail: "" }] })).toMatch(
       /names a resource/,
     );
