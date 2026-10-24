@@ -2039,6 +2039,7 @@
           "incident_opened",
           "incident_updated",
           "incident_resolved",
+          "incident_reopened",
           "sync_failed",
           "sync_recovered",
           "simulation_started",
@@ -4593,6 +4594,12 @@
             "title": "External Id",
             "type": "string"
           },
+          "flapping": {
+            "default": false,
+            "description": "Its status changed more than four times in the last 30 minutes.",
+            "title": "Flapping",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -4784,6 +4791,12 @@
           "external_id": {
             "title": "External Id",
             "type": "string"
+          },
+          "flapping": {
+            "default": false,
+            "description": "Its status changed more than four times in the last 30 minutes.",
+            "title": "Flapping",
+            "type": "boolean"
           },
           "id": {
             "format": "uuid",

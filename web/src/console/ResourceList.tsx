@@ -44,6 +44,11 @@ export function ResourceList({ resources, selectedId, onSelect, onMenu, wide = f
               </span>
             </span>
             {r.stale && <span className="mono-label text-unknown">stale</span>}
+            {r.flapping && (
+              <span className="mono-label text-degraded" title="Its status changed more than four times in the last 30 minutes.">
+                flapping
+              </span>
+            )}
           </button>
           {onMenu ? (
             <button

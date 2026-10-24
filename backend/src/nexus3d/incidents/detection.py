@@ -14,7 +14,7 @@ import uuid
 from collections import defaultdict, deque
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -25,6 +25,9 @@ from nexus3d.inventory.models import RelationRow, ResourceRow
 from nexus3d.inventory.queries import current_state
 
 FAILING = frozenset({Status.DOWN, Status.DEGRADED})
+REOPEN_WINDOW = timedelta(minutes=10)
+"""A failure back this soon after its incident ended reopens it instead of opening a
+new one, so a flapping resource keeps one incident (ADR 0029)."""
 _SEVERITY = {Status.DOWN: 2, Status.DEGRADED: 1}
 
 
@@ -230,6 +233,45 @@ def _title(origin_name: str, origin_status: Status, size: int) -> str:
     return title if size == 1 else f"{title} · {size - 1} affected"
 
 
+def _recent(
+    session: Session,
+    group: set[uuid.UUID],
+    origin: uuid.UUID,
+    now: datetime,
+    taken: set[uuid.UUID],
+) -> IncidentRow | None:
+    """The incident that ended within the reopen window and had the same origin, or
+    else shared members with the group; the latest first."""
+    candidates = list(
+        session.scalars(
+            select(IncidentRow)
+            .where(
+                IncidentRow.state == IncidentState.RESOLVED,
+                IncidentRow.resolved_at >= now - REOPEN_WINDOW,
+            )
+            .order_by(IncidentRow.resolved_at.desc())
+            .limit(50)
+        )
+    )
+    if not candidates:
+        return None
+    rows = session.scalars(
+        select(IncidentMemberRow).where(
+            IncidentMemberRow.incident_id.in_([c.id for c in candidates if c.id not in taken])
+        )
+    )
+    by_incident: dict[uuid.UUID, dict[uuid.UUID, MemberRole]] = defaultdict(dict)
+    for m in rows:
+        by_incident[m.incident_id][m.resource_id] = m.role
+    for c in candidates:
+        if by_incident.get(c.id, {}).get(origin) is MemberRole.SUSPECTED_ORIGIN:
+            return c
+    for c in candidates:
+        if group & by_incident.get(c.id, {}).keys():
+            return c
+    return None
+
+
 def evaluate(session: Session, now: datetime) -> list[EventRow]:
     """Compare current statuses with the last evaluation; update incidents.
 
@@ -310,6 +352,7 @@ def evaluate(session: Session, now: datetime) -> list[EventRow]:
         if best is not None and groups[origin] & members[best.id].keys():
             matched[origin] = available.pop(best.id)
 
+    reopened: set[uuid.UUID] = set()
     for origin in sorted(groups, key=lambda o: names.get(o, "")):
         group = groups[origin]
         worst = max((statuses[n] for n in group), key=_SEVERITY.__getitem__)
@@ -320,6 +363,32 @@ def evaluate(session: Session, now: datetime) -> list[EventRow]:
         touched = bool(group & by_simulation)
         incident = matched.get(origin)
 
+        if incident is None:
+            incident = _recent(session, group, origin, now, reopened)
+            if incident is not None:
+                reopened.add(incident.id)
+                incident.state = IncidentState.OPEN
+                incident.resolved_at = None
+                incident.title = title
+                incident.severity = worst
+                incident.simulated = incident.simulated and only_simulated
+                incident.updated_at = now
+                members[incident.id] = {
+                    m.resource_id: m
+                    for m in session.scalars(
+                        select(IncidentMemberRow).where(
+                            IncidentMemberRow.incident_id == incident.id
+                        )
+                    )
+                }
+                emit(
+                    EventKind.INCIDENT_REOPENED,
+                    simulated=incident.simulated or touched,
+                    incident_id=incident.id,
+                    resource_id=origin,
+                    to_status=worst,
+                    detail=title,
+                )
         if incident is None:
             incident = IncidentRow(
                 title=title,

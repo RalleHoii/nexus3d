@@ -26,6 +26,7 @@ from nexus3d.incidents.detection import (
 )
 from nexus3d.incidents.models import EventRow
 from nexus3d.inventory.models import ResourceRow
+from nexus3d.inventory.queries import get_topology
 from nexus3d.inventory.sync import apply_sync, ensure_source
 from nexus3d.rehearsal.overlay import Overlay, Simulated
 
@@ -357,3 +358,47 @@ def test_a_simulated_incident_that_something_real_joins_is_real(
     # web really fails, explained by db: the same incident, and real from now on.
     _step_with(session_factory, clock, {"web": Status.DEGRADED}, {"db": Status.DOWN})
     assert _open(session_factory) == [("db down · 1 affected", False)]
+
+
+# --- flapping (ADR 0029) ---
+
+
+def test_a_failure_back_within_minutes_reopens_its_incident(
+    session_factory: SessionFactory, clock: FixedClock
+) -> None:
+    _step(session_factory, clock, {})
+    for _ in range(3):  # down, up, down, up, down, up: one incident
+        _step(session_factory, clock, {"db": Status.DOWN})
+        events = _step(session_factory, clock, {})
+        assert EventKind.INCIDENT_RESOLVED in _kinds(events)
+    reopened = _step(session_factory, clock, {"db": Status.DOWN})
+    assert _kinds(reopened).count(EventKind.INCIDENT_REOPENED) == 1
+    assert EventKind.INCIDENT_OPENED not in _kinds(reopened)
+    with session_factory() as session:
+        incidents = queries.list_incidents(session, state=None)
+        assert len(incidents) == 1 and incidents[0].state == IncidentState.OPEN
+        detail = queries.get_incident(session, incidents[0].id)
+        assert detail is not None and detail.resolved_at is None
+    # Well after its end, a new failure is a new incident.
+    _step(session_factory, clock, {})
+    clock.set(clock.now() + timedelta(minutes=11))
+    events = _step(session_factory, clock, {"db": Status.DOWN})
+    assert EventKind.INCIDENT_OPENED in _kinds(events)
+
+
+def test_a_resource_that_keeps_changing_is_flapping(
+    session_factory: SessionFactory, clock: FixedClock
+) -> None:
+    _step(session_factory, clock, {})
+    for status in (Status.DOWN, Status.HEALTHY, Status.DOWN, Status.HEALTHY):
+        _step(session_factory, clock, {"db": status})
+
+    def flapping() -> set[str]:
+        with session_factory() as session:
+            return {r.name for r in get_topology(session, clock.now()).resources if r.flapping}
+
+    assert flapping() == set()  # four changes: not yet
+    _step(session_factory, clock, {"db": Status.DOWN})
+    assert flapping() == {"db"}
+    clock.set(clock.now() + timedelta(minutes=31))
+    assert flapping() == set()

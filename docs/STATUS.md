@@ -725,6 +725,14 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   (the model sees both, notes after the rules, administrators only, plain text),
   `Ai.test.tsx`.
 
+### Flapping (ADR 0029, approved 2026-10-24)
+
+- A failure back within 10 minutes of its incident's end reopens it (same origin or a
+  shared member) instead of opening a new one; a resource with five or more status
+  changes in 30 minutes is marked "flapping" in list, table and details. Alerts keep
+  their rules' delay. Tests: `test_incidents.py` (reopen, a new incident after the
+  window, the mark and its end), console test for the mark.
+
 ## Open (maintainer)
 
 Decided 2026-10-24: the non-sticky "simulated" flag (ADR 0028) and the post-processing
@@ -770,8 +778,6 @@ chooses; publishing the agent image is approved but waits for GitHub Actions;
   memory, per process (ADR 0010/0011).
 - Evidence, tool calls and audit entries are not pruned yet; retention is open.
 - Redaction is pattern-based; connectors must still drop secret fields at the source.
-- No hysteresis yet: a flapping resource opens and resolves incidents on every sync
-  (resolved incidents are capped at 500).
 
 ## Before the first public release (v0.1)
 

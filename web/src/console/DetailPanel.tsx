@@ -154,6 +154,11 @@ export function DetailPanel({ resourceId, byId, onSelect, onInvestigation, onClo
                   stale data
                 </span>
               )}
+              {data.flapping && (
+                <span className="mono-label rounded border border-degraded/40 px-1.5 py-0.5 text-degraded">
+                  flapping · 5+ changes in 30 min
+                </span>
+              )}
             </p>
             {data.tags?.length ? (
               <ul aria-label="Tags" className="mt-2 flex flex-wrap gap-1">

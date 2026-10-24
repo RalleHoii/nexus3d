@@ -6,6 +6,7 @@ const KIND_LABEL: Record<TimelineEvent["kind"], string> = {
   incident_opened: "Incident opened",
   incident_updated: "Incident updated",
   incident_resolved: "Incident resolved",
+  incident_reopened: "Incident reopened",
   sync_failed: "Sync failed",
   sync_recovered: "Sync recovered",
   simulation_started: "Simulation started",

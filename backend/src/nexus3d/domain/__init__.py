@@ -102,6 +102,8 @@ class EventKind(StrEnum):
     INCIDENT_OPENED = "incident_opened"
     INCIDENT_UPDATED = "incident_updated"
     INCIDENT_RESOLVED = "incident_resolved"
+    INCIDENT_REOPENED = "incident_reopened"
+    """A failure back within minutes of its incident's end continues it (ADR 0029)."""
     SYNC_FAILED = "sync_failed"
     SYNC_RECOVERED = "sync_recovered"
     SIMULATION_STARTED = "simulation_started"

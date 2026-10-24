@@ -2796,7 +2796,7 @@ export interface components {
          * EventKind
          * @enum {string}
          */
-        EventKind: "status_changed" | "incident_opened" | "incident_updated" | "incident_resolved" | "sync_failed" | "sync_recovered" | "simulation_started" | "simulation_stopped";
+        EventKind: "status_changed" | "incident_opened" | "incident_updated" | "incident_resolved" | "incident_reopened" | "sync_failed" | "sync_recovered" | "simulation_started" | "simulation_stopped";
         /** EventPage */
         EventPage: {
             /** Items */
@@ -3702,6 +3702,12 @@ export interface components {
             /** External Id */
             external_id: string;
             /**
+             * Flapping
+             * @description Its status changed more than four times in the last 30 minutes.
+             * @default false
+             */
+            flapping: boolean;
+            /**
              * Id
              * Format: uuid
              */
@@ -3780,6 +3786,12 @@ export interface components {
             };
             /** External Id */
             external_id: string;
+            /**
+             * Flapping
+             * @description Its status changed more than four times in the last 30 minutes.
+             * @default false
+             */
+            flapping: boolean;
             /**
              * Id
              * Format: uuid

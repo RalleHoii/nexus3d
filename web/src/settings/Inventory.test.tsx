@@ -41,7 +41,7 @@ function stub(routes: Record<string, (body: unknown) => unknown> = {}) {
         return Promise.resolve(
           Response.json({
             generated_at: "",
-            resources: [{ id: "r1", source_id: "s1", external_id: "postgres", type: "database", name: "postgres", zone: "home", attributes: {}, status: "healthy", stale: false, simulated: false, last_seen_at: "" }],
+            resources: [{ id: "r1", source_id: "s1", external_id: "postgres", type: "database", name: "postgres", zone: "home", attributes: {}, status: "healthy", stale: false, simulated: false, flapping: false, last_seen_at: "" }],
             relations: [],
             truncated: false,
           }),

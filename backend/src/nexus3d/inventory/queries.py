@@ -4,12 +4,13 @@ import uuid
 from collections import defaultdict
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from nexus3d.domain import Capability, ResourceType, Status, SyncErrorCode
+from nexus3d.domain import Capability, EventKind, ResourceType, Status, SyncErrorCode
+from nexus3d.incidents.models import EventRow
 from nexus3d.inventory.models import RelationRow, ResourceRow, SourceRow, StatusSampleRow
 from nexus3d.inventory.status import evaluate_signal, overall_status
 from nexus3d.inventory.views import (
@@ -104,7 +105,32 @@ def current_state(session: Session, now: datetime) -> dict[uuid.UUID, CurrentSta
     return result
 
 
-def _resource_view(row: ResourceRow, signals: list[SignalView]) -> ResourceView:
+FLAP_WINDOW = timedelta(minutes=30)
+FLAP_CHANGES = 5
+"""Status changes within the window that mark a resource as flapping (ADR 0029)."""
+
+
+def flapping(session: Session, ids: Collection[uuid.UUID], now: datetime) -> set[uuid.UUID]:
+    """Resources whose status changed more than four times in the last 30 minutes."""
+    if not ids:
+        return set()
+    rows = session.execute(
+        select(EventRow.resource_id)
+        .where(
+            EventRow.kind == EventKind.STATUS_CHANGED,
+            EventRow.at >= now - FLAP_WINDOW,
+            EventRow.resource_id.is_not(None),
+        )
+        .group_by(EventRow.resource_id)
+        .having(func.count() >= FLAP_CHANGES)
+    )
+    wanted = set(ids)
+    return {rid for (rid,) in rows if rid in wanted}
+
+
+def _resource_view(
+    row: ResourceRow, signals: list[SignalView], flaps: Collection[uuid.UUID] = ()
+) -> ResourceView:
     return ResourceView(
         id=row.id,
         source_id=row.source_id,
@@ -117,6 +143,7 @@ def _resource_view(row: ResourceRow, signals: list[SignalView]) -> ResourceView:
         status=overall_status(s.status for s in signals),
         stale=any(s.stale for s in signals),
         simulated=any(s.simulated and not s.stale for s in signals),
+        flapping=row.id in flaps,
         last_seen_at=row.last_seen_at,
     )
 
@@ -160,8 +187,9 @@ def list_resources(
             break
         offset += len(rows)
         signals = _signals(session, [r.id for r in rows], now)
+        flaps = flapping(session, [r.id for r in rows], now)
         for row in rows:
-            view = _resource_view(row, signals.get(row.id, []))
+            view = _resource_view(row, signals.get(row.id, []), flaps)
             if statuses and view.status not in statuses:
                 continue
             if len(items) == limit:
@@ -186,7 +214,7 @@ def get_resource(
             .order_by(RelationRow.id)
         )
     )
-    base = _resource_view(row, signals)
+    base = _resource_view(row, signals, flapping(session, [row.id], now))
     return ResourceDetailView(
         **base.model_dump(),
         signals=signals,
@@ -220,6 +248,7 @@ def get_topology(session: Session, now: datetime, limit: int = TOPOLOGY_LIMIT) -
     rows = rows[:limit]
     ids = [r.id for r in rows]
     signals = _signals(session, ids, now)
+    flaps = flapping(session, ids, now)
     id_set = set(ids)
     relations = [
         _relation_view(r)
@@ -228,7 +257,7 @@ def get_topology(session: Session, now: datetime, limit: int = TOPOLOGY_LIMIT) -
     ]
     return TopologyView(
         generated_at=now,
-        resources=[_resource_view(r, signals.get(r.id, [])) for r in rows],
+        resources=[_resource_view(r, signals.get(r.id, []), flaps) for r in rows],
         relations=relations,
         truncated=truncated,
     )

@@ -60,6 +60,8 @@ First version for self-hosters.
   or move things and it proposes the changes as a card in the conversation, built
   from your own words and checked like a click; Apply writes them, Undo takes them
   back. It never changes the infrastructure.
+- Flapping (ADR 0029): a failure back within 10 minutes reopens its incident instead
+  of opening a new one; resources that keep changing are marked "flapping".
 - The assistant knows Nexus3d (ADR 0026 addendum): standing instructions about the
   product, modelling and the console, kept to this installation; administrators add
   their own under Settings → AI. A clearer city: solid districts, dependencies as

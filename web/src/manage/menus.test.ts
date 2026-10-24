@@ -17,6 +17,7 @@ function resource(externalId: string, attributes: Record<string, string> = {}): 
     status: "unknown",
     stale: false,
     simulated: false,
+    flapping: false,
     last_seen_at: "2026-01-01T00:00:00Z",
   };
 }

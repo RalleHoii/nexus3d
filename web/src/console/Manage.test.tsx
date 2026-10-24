@@ -23,6 +23,7 @@ function resource(id: string, name: string, source: string, overrides: Partial<R
     status: "unknown",
     stale: false,
     simulated: false,
+    flapping: false,
     last_seen_at: "2026-01-15T12:00:00Z",
     ...overrides,
   };

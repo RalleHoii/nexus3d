@@ -283,6 +283,11 @@ export function InventoryTable({ resources, sourceById, selectedId, onSelect, on
                   <span className="flex items-center gap-1.5">
                     <StatusIcon status={r.status} />
                     {r.stale ? <span className="mono-label text-unknown">stale</span> : null}
+                    {r.flapping ? (
+                      <span className="mono-label text-degraded" title="Its status changed more than four times in the last 30 minutes.">
+                        flapping
+                      </span>
+                    ) : null}
                   </span>
                 </td>
                 <td className="max-w-[16rem] px-2 py-1.5">

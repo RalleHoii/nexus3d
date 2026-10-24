@@ -41,6 +41,7 @@ function resource(id: string, name: string, overrides: Partial<Resource> = {}): 
     status: "healthy",
     stale: false,
     simulated: false,
+    flapping: false,
     last_seen_at: "2026-01-15T12:00:00Z",
     ...overrides,
   };
@@ -620,6 +621,15 @@ describe("Console", () => {
     await screen.findByRole("status", { name: "Rehearsal" });
     expect(posted).toEqual([{ url: "/api/v1/rehearsal/scenarios/db-chain", body: null }]);
     expect(screen.getByRole("button", { name: "Simulate (1)" })).toBeDefined();
+  });
+
+  it("marks a resource whose status keeps changing (ADR 0029)", async () => {
+    topology = { ...baseTopology, resources: [{ ...api, flapping: true }, db, grafana] };
+    renderConsole();
+    const line = (name: string) => async () => (await row(name)).closest("tr") as HTMLElement;
+    const flapping = within(await line("shop-api")()).getByText("flapping");
+    expect(flapping.getAttribute("title")).toContain("more than four times in the last 30 minutes");
+    expect(within(await line("postgres")()).queryByText("flapping")).toBeNull();
   });
 
   it("shows the load a source measured (ADR 0018)", async () => {
