@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import type { Relation, Resource, ResourceType, Status } from "../api/client";
-import { classifyArcs, moving } from "./arcs";
+import { QuadraticBezierCurve3, Vector3 } from "three";
+
+import { classifyArcs, moving, tubes } from "./arcs";
 import { cityLayout } from "./layout";
 
 function resource(id: string, type: ResourceType, status: Status = "healthy"): Resource {
@@ -51,5 +53,19 @@ describe("what moves in the city (review M8b #3)", () => {
     expect(moving(groups, down, all)).toBe(true);
     // Dimmed by a filter: no ring, nothing moves.
     expect(moving(groups, down, new Set(["app", "db"]))).toBe(false);
+  });
+});
+
+describe("tubes", () => {
+  it("draws every arc as a tube with an arrowhead ending at what is needed", () => {
+    const curve = new QuadraticBezierCurve3(new Vector3(0, 1, 0), new Vector3(2, 5, 0), new Vector3(4, 1, 0));
+    expect(tubes([], 0.05)).toBeNull();
+    const geometry = tubes([curve, curve], 0.05);
+    expect(geometry).not.toBeNull();
+    geometry?.computeBoundingBox();
+    const box = geometry?.boundingBox;
+    // The arrowhead's tip sits on the end, not past it.
+    expect(box?.max.x).toBeLessThanOrEqual(4 + 0.2);
+    expect(box?.max.x).toBeGreaterThan(3.9);
   });
 });

@@ -204,7 +204,7 @@ export default function CityScene({
   const theme = THEMES[themeId];
   const loadItems = useLoad().data;
   const load = useMemo(() => new Map((loadItems ?? []).map((l) => [l.resource_id, l])), [loadItems]);
-  const loadColors = useMemo(() => ({ normal: theme.tokens.steel, hot: theme.tokens.coral }), [theme]);
+  const loadColors = useMemo(() => ({ normal: theme.scene.load[0], hot: theme.scene.load[1] }), [theme]);
   const animate = useMemo(() => !prefersReducedMotion(), []);
   const shownIds = focusIds ?? visibleIds;
   const city = useMemo(

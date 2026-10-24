@@ -176,7 +176,8 @@ export interface Look {
 /** How a status looks in a theme (ADR 0018): lit, amber and hatched, dark with a ring, pale. */
 export function lookOf(theme: ThemeId, status: Status): Look {
   const { scene, tokens } = THEMES[theme];
-  const glass = scene.glass ? 0.38 : 1;
+  // Holo blueprint stays see-through, but solid enough to read (maintainer: too see-through).
+  const glass = scene.glass ? 0.62 : 1;
   switch (status) {
     case "healthy":
       return {
@@ -207,7 +208,7 @@ export function lookOf(theme: ThemeId, status: Status): Look {
         glow: 0,
         windows: null,
         edge: scene.monochrome ? "#000000" : tokens.status.down,
-        opacity: scene.glass ? 0.55 : 1,
+        opacity: scene.glass ? 0.75 : 1,
         hatch: null,
         ring: scene.monochrome ? "#000000" : tokens.status.down,
       };
@@ -218,7 +219,8 @@ export function lookOf(theme: ThemeId, status: Status): Look {
         glow: 0,
         windows: null,
         edge: tokens.faint,
-        opacity: scene.glass ? 0.25 : 0.55,
+        // Pale, not see-through: "no data" is a fact about a real building.
+        opacity: scene.glass ? 0.45 : 0.9,
         hatch: null,
         ring: null,
       };

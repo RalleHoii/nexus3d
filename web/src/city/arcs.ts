@@ -1,8 +1,12 @@
-import { QuadraticBezierCurve3, Vector3 } from "three";
+import { type BufferGeometry, ConeGeometry, QuadraticBezierCurve3, Quaternion, TubeGeometry, Vector3 } from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 import type { Relation, Resource } from "../api/client";
 import type { City } from "./layout";
 import { BASE } from "./looks";
+
+/** Points along each arc. */
+export const SAMPLES = 16;
 
 /** Relations drawn on the ground, not as arcs: what runs where, what belongs to what. */
 const GROUND = new Set(["runs_on", "member_of"]);
@@ -82,3 +86,28 @@ export function moving(
     resources.some((r) => r.status === "down" && shownIds.has(r.id))
   );
 }
+
+const UP = new Vector3(0, 1, 0);
+
+/** One geometry for all arcs of a kind: a tube along each, with an arrowhead where it
+ * ends (at what is needed), so direction reads without motion (maintainer: "the
+ * connections are not clear"). */
+export function tubes(curves: readonly QuadraticBezierCurve3[], radius: number): BufferGeometry | null {
+  if (curves.length === 0) return null;
+  const parts: BufferGeometry[] = [];
+  const length = radius * 7;
+  for (const curve of curves) {
+    parts.push(new TubeGeometry(curve, SAMPLES, radius, 6, false));
+    const end = curve.getPoint(1);
+    const direction = end.clone().sub(curve.getPoint(0.97)).normalize();
+    const cone = new ConeGeometry(radius * 2.8, length, 10);
+    cone.applyQuaternion(new Quaternion().setFromUnitVectors(UP, direction));
+    const centre = end.clone().addScaledVector(direction, -length / 2);
+    cone.translate(centre.x, centre.y, centre.z);
+    parts.push(cone);
+  }
+  const merged = mergeGeometries(parts);
+  for (const part of parts) part.dispose();
+  return merged;
+}
+

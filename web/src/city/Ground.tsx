@@ -1,7 +1,7 @@
 import { Edges as Outline } from "@react-three/drei";
 import type { ThreeEvent } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { CanvasTexture, type InstancedMesh, Object3D, RepeatWrapping } from "three";
+import { CanvasTexture, Color, type InstancedMesh, Object3D, RepeatWrapping } from "three";
 
 import type { SceneLook } from "../theme/themes";
 import type { District } from "./layout";
@@ -98,6 +98,11 @@ export function DistrictBlock({
 }) {
   const w = district.maxX - district.minX;
   const d = district.maxZ - district.minZ;
+  // The top takes a little of the zone's colour, so districts read as solid places.
+  const top = useMemo(
+    () => (scene.monochrome ? scene.district : `#${new Color(scene.district).lerp(new Color(outline), 0.14).getHexString()}`),
+    [scene.district, scene.monochrome, outline],
+  );
   return (
     <group position={[(district.minX + district.maxX) / 2, 0, (district.minZ + district.maxZ) / 2]}>
       <mesh position={[0, BASE / 2, 0]} onClick={onClick} onContextMenu={onMenu} receiveShadow={shadows}>
@@ -107,7 +112,7 @@ export function DistrictBlock({
         <meshStandardMaterial attach="material-1" color={scene.side} roughness={0.9} />
         <meshStandardMaterial
           attach="material-2"
-          color={scene.district}
+          color={top}
           roughness={0.85}
           transparent={scene.glass}
           opacity={scene.glass ? 0.7 : 1}

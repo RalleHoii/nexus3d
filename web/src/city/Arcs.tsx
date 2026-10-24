@@ -1,10 +1,9 @@
 import { useFrame } from "@react-three/fiber";
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { type BufferAttribute, type QuadraticBezierCurve3, Vector3 } from "three";
 
-import type { Arc, ArcGroups } from "./arcs";
+import { type Arc, type ArcGroups, SAMPLES, tubes } from "./arcs";
 
-const SAMPLES = 16;
 
 function segments(curves: readonly QuadraticBezierCurve3[]): Float32Array {
   const out = new Float32Array(curves.length * SAMPLES * 6);
@@ -32,6 +31,22 @@ function Lines({ curves, color, opacity }: { curves: QuadraticBezierCurve3[]; co
       </bufferGeometry>
       <lineBasicMaterial color={color} transparent opacity={opacity} />
     </lineSegments>
+  );
+}
+
+function Tubes({ curves, color, opacity, radius }: { curves: QuadraticBezierCurve3[]; color: string; opacity: number; radius: number }) {
+  const geometry = useMemo(() => tubes(curves, radius), [curves, radius]);
+  useEffect(
+    () => () => {
+      geometry?.dispose();
+    },
+    [geometry],
+  );
+  if (!geometry) return null;
+  return (
+    <mesh geometry={geometry} frustumCulled={false}>
+      <meshBasicMaterial color={color} transparent={opacity < 1} opacity={opacity} depthWrite={opacity >= 1} />
+    </mesh>
   );
 }
 
@@ -74,11 +89,11 @@ export function Arcs({ groups, colors, animate }: { groups: ArcGroups; colors: A
   const { curves } = groups;
   return (
     <>
-      <Lines curves={groups.ground} color={colors.ground} opacity={0.5} />
-      <Lines curves={curves.dim} color={colors.dim} opacity={0.1} />
-      <Lines curves={curves.normal} color={colors.normal} opacity={0.4} />
-      <Lines curves={curves.highlight} color={colors.highlight} opacity={0.95} />
-      <Lines curves={curves.broken} color={colors.broken} opacity={0.9} />
+      <Lines curves={groups.ground} color={colors.ground} opacity={0.75} />
+      <Lines curves={curves.dim} color={colors.dim} opacity={0.12} />
+      <Tubes curves={curves.normal} color={colors.normal} opacity={0.85} radius={0.045} />
+      <Tubes curves={curves.highlight} color={colors.highlight} opacity={1} radius={0.075} />
+      <Tubes curves={curves.broken} color={colors.broken} opacity={1} radius={0.075} />
       {animate ? (
         <>
           {/* Only what needs attention moves: a quiet city is drawn only on demand. */}

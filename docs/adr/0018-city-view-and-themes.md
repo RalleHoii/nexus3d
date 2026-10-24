@@ -159,3 +159,14 @@ have no column, and the legend speaks of columns only when one is shown.
 Readings are kept in memory only (`GET /api/v1/load`, in the user's area, none older
 than four sync rounds, at least 3 minutes); a server that cannot be read shows none;
 a socket proxy (ADR 0014) cannot read stats, so only agents report load.
+
+### Addendum 2026-10-24: clarity (maintainer: "too see-through, connections unclear")
+
+- District tops are solid and take 14 % of the zone's colour; the Neon night district
+  is lighter against the ground.
+- Dependencies are tubes with an arrowhead at what is needed (one merged geometry per
+  kind), more opaque; lines stay only for dimmed arcs and the ground relations.
+- Unknown buildings are pale but nearly solid (0.9); Holo blueprint stays see-through
+  but denser (0.62).
+- The load column has a colour of its own per theme, apart from arcs, status and
+  selection.
