@@ -60,14 +60,14 @@ describe("ProxmoxPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "+ Add Proxmox host" }));
     fireEvent.change(screen.getByLabelText("API address"), { target: { value: "https://pve.example:8006" } });
     fireEvent.change(screen.getByLabelText("Token ID"), { target: { value: "nexus@pve!read" } });
-    fireEvent.change(screen.getByLabelText("Token secret"), { target: { value: "0f6c1c3e-5b1a-4c2e" } });
+    fireEvent.change(screen.getByLabelText("Token secret"), { target: { value: "secret-for-tests" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => {
       expect(calls.some((c) => c.url === "/api/v1/settings/sources/pve/token")).toBe(true);
     });
     const sources = calls.find((c) => c.url === "/api/v1/settings/sources")?.body as { sources: { kind: string }[] };
     expect(sources.sources.map((s) => s.kind)).toEqual(["docker", "proxmox"]);
-    expect(calls.find((c) => c.url === "/api/v1/settings/sources/pve/token")?.body).toEqual({ secret: "0f6c1c3e-5b1a-4c2e" });
+    expect(calls.find((c) => c.url === "/api/v1/settings/sources/pve/token")?.body).toEqual({ secret: "secret-for-tests" });
     // The secret is not kept in the form.
     expect(screen.getByLabelText<HTMLInputElement>("Token secret").value).toBe("");
   });
