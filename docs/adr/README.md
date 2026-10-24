@@ -35,3 +35,4 @@ To change a decision, add a new ADR that supersedes the old one.
 | [0027](0027-device-discovery-through-the-agent.md) | Device discovery through the agent | accepted |
 | [0028](0028-what-if-and-scenarios.md) | What if, and scenarios on the own inventory | accepted |
 | [0029](0029-flapping.md) | Flapping: reopened incidents and a flapping mark | accepted |
+| [0030](0030-history-and-retention.md) | History and retention | accepted |

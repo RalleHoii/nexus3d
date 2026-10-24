@@ -18,15 +18,21 @@ incident at once, which people rely on.
 ## Decision
 
 - **Reopen:** when a failure comes back within **10 minutes** of its incident's end,
-  and that incident had the same suspected origin (or shares a member), the incident
-  is opened again instead of a new one: the event `incident_reopened`, its members and
-  history kept. Later than that, a failure is a new incident.
+  the incident is opened again instead of a new one: first the one whose suspected
+  origin is the failure's origin, then the one sharing the most members (as open
+  incidents are matched). One event `incident_reopened` (no "updated" in the same
+  round); members and history kept; `opened_at` stays the first opening. It starts
+  over as real or simulated by what fails now: a rehearsal never makes a reopened real
+  incident look real, nor the reverse. Later than 10 minutes, a failure is a new
+  incident.
 - **Flapping mark:** a resource whose status changed **five times or more in the last
   30 minutes** is marked `flapping` in every view (list, table, details), counted from
-  the status events already stored. It is information, not a status: it changes
-  neither incidents nor alerts.
-- Alerts are unchanged: a reopened incident is an open incident again, and a rule's
-  delay keeps a message from going out on every change.
+  the status events already stored; simulated changes (rehearsals, the demo's faults)
+  do not count. It is information, not a status: it changes neither incidents nor
+  alerts.
+- Alerts are unchanged: a reopened incident is an open incident again with a new
+  alert; a rule's delay absorbs flaps shorter than it, longer ones still send a
+  message and its end each time.
 
 ## Consequences
 

@@ -238,7 +238,10 @@ the choice is kept in this browser. In the city, a zone is a district and a reso
 building: its shape tells the type (the legend lists them), its light the status, and
 it stands taller the more depends on it. On servers with an agent (and in the demo) a
 column of light on the front shows the CPU in use; the detail panel lists CPU and
-memory. The legend also chooses the **effects**: Auto
+memory. The details also show **History**: availability over 24 hours, 7 and 30 days,
+the statuses of the day and the CPU over the day. Investigations are kept 90 days and
+the audit log 365 days (`NEXUS3D_RETENTION_INVESTIGATIONS_DAYS`,
+`NEXUS3D_RETENTION_AUDIT_DAYS`; 0 keeps for ever). The legend also chooses the **effects**: Auto
 (shadows and glow, dropped when frames get slow), Shadows and glow, or Plain for weak
 graphics. Without WebGL the console opens the list.
 

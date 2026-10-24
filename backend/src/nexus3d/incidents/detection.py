@@ -20,6 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from nexus3d.domain import EventKind, IncidentState, MemberRole, Status, propagates
+from nexus3d.history.models import StatusChangeRow
 from nexus3d.incidents.models import EventRow, IncidentMemberRow, IncidentRow
 from nexus3d.inventory.models import RelationRow, ResourceRow
 from nexus3d.inventory.queries import current_state
@@ -233,43 +234,50 @@ def _title(origin_name: str, origin_status: Status, size: int) -> str:
     return title if size == 1 else f"{title} · {size - 1} affected"
 
 
-def _recent(
-    session: Session,
-    group: set[uuid.UUID],
-    origin: uuid.UUID,
-    now: datetime,
-    taken: set[uuid.UUID],
-) -> IncidentRow | None:
-    """The incident that ended within the reopen window and had the same origin, or
-    else shared members with the group; the latest first."""
-    candidates = list(
-        session.scalars(
-            select(IncidentRow)
-            .where(
-                IncidentRow.state == IncidentState.RESOLVED,
-                IncidentRow.resolved_at >= now - REOPEN_WINDOW,
-            )
-            .order_by(IncidentRow.resolved_at.desc())
-            .limit(50)
+def _reopenable(
+    session: Session, groups: Mapping[uuid.UUID, set[uuid.UUID]], now: datetime
+) -> dict[uuid.UUID, IncidentRow]:
+    """Incidents that ended within the reopen window, for the groups no open incident
+    took: first the one whose suspected origin is the group's origin, then the one
+    sharing the most members (as open incidents are matched)."""
+    if not groups:
+        return {}
+    wanted = set().union(*groups.values())
+    rows = session.execute(
+        select(IncidentMemberRow, IncidentRow)
+        .join(IncidentRow, IncidentRow.id == IncidentMemberRow.incident_id)
+        .where(
+            IncidentRow.state == IncidentState.RESOLVED,
+            IncidentRow.resolved_at >= now - REOPEN_WINDOW,
+            IncidentMemberRow.resource_id.in_(wanted),
         )
     )
-    if not candidates:
-        return None
-    rows = session.scalars(
-        select(IncidentMemberRow).where(
-            IncidentMemberRow.incident_id.in_([c.id for c in candidates if c.id not in taken])
+    candidates: dict[uuid.UUID, IncidentRow] = {}
+    origin_of: dict[uuid.UUID, uuid.UUID] = {}
+    by_incident: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
+    for member, incident in rows:
+        candidates[incident.id] = incident
+        by_incident[incident.id].add(member.resource_id)
+        if member.role is MemberRole.SUSPECTED_ORIGIN:
+            origin_of[incident.id] = member.resource_id
+    found: dict[uuid.UUID, IncidentRow] = {}
+    taken: set[uuid.UUID] = set()
+    for origin in groups:
+        for incident_id, old_origin in origin_of.items():
+            if old_origin == origin and incident_id not in taken:
+                found[origin] = candidates[incident_id]
+                taken.add(incident_id)
+                break
+    for origin in sorted(set(groups) - found.keys(), key=lambda o: -len(groups[o])):
+        best = max(
+            (i for i in candidates if i not in taken),
+            key=lambda i: (len(groups[origin] & by_incident[i]), candidates[i].resolved_at),
+            default=None,
         )
-    )
-    by_incident: dict[uuid.UUID, dict[uuid.UUID, MemberRole]] = defaultdict(dict)
-    for m in rows:
-        by_incident[m.incident_id][m.resource_id] = m.role
-    for c in candidates:
-        if by_incident.get(c.id, {}).get(origin) is MemberRole.SUSPECTED_ORIGIN:
-            return c
-    for c in candidates:
-        if group & by_incident.get(c.id, {}).keys():
-            return c
-    return None
+        if best is not None and groups[origin] & by_incident[best]:
+            found[origin] = candidates[best]
+            taken.add(best)
+    return found
 
 
 def evaluate(session: Session, now: datetime) -> list[EventRow]:
@@ -303,6 +311,17 @@ def evaluate(session: Session, now: datetime) -> list[EventRow]:
         row = resources[rid]
         if current.simulated or row.last_simulated:
             by_simulation.add(rid)
+        if row.last_status != current.status:
+            # The history behind availability (ADR 0030); simulated when only
+            # simulated data makes it differ from what is observed.
+            session.add(
+                StatusChangeRow(
+                    resource_id=rid,
+                    at=now,
+                    status=current.status,
+                    simulated=current.simulated and current.status != current.observed,
+                )
+            )
         if row.last_status is not None and row.last_status != current.status:
             emit(
                 EventKind.STATUS_CHANGED,
@@ -352,7 +371,7 @@ def evaluate(session: Session, now: datetime) -> list[EventRow]:
         if best is not None and groups[origin] & members[best.id].keys():
             matched[origin] = available.pop(best.id)
 
-    reopened: set[uuid.UUID] = set()
+    reopen = _reopenable(session, {o: g for o, g in groups.items() if o not in matched}, now)
     for origin in sorted(groups, key=lambda o: names.get(o, "")):
         group = groups[origin]
         worst = max((statuses[n] for n in group), key=_SEVERITY.__getitem__)
@@ -362,16 +381,19 @@ def evaluate(session: Session, now: datetime) -> list[EventRow]:
         only_simulated = not any(state[n].observed in FAILING for n in group)
         touched = bool(group & by_simulation)
         incident = matched.get(origin)
+        reopened = False
 
         if incident is None:
-            incident = _recent(session, group, origin, now, reopened)
+            incident = reopen.get(origin)
             if incident is not None:
-                reopened.add(incident.id)
+                reopened = True
                 incident.state = IncidentState.OPEN
                 incident.resolved_at = None
                 incident.title = title
                 incident.severity = worst
-                incident.simulated = incident.simulated and only_simulated
+                # It starts over: real or simulated by what fails now (a rehearsal
+                # never makes a reopened real incident look real, nor the reverse).
+                incident.simulated = only_simulated
                 incident.updated_at = now
                 members[incident.id] = {
                     m.resource_id: m
@@ -408,7 +430,7 @@ def evaluate(session: Session, now: datetime) -> list[EventRow]:
                 to_status=worst,
                 detail=title,
             )
-        else:
+        elif not reopened:
             incident.simulated = incident.simulated and only_simulated
             grew = bool(group - members[incident.id].keys())
             if grew or incident.title != title or incident.severity != worst:

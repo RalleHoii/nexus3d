@@ -1,0 +1,31 @@
+import { describe, expect, it } from "vitest";
+
+import type { History } from "../api/client";
+import { downTime, duration, percent } from "./historyText";
+
+describe("history texts", () => {
+  it("rounds availability without claiming 100 % too early", () => {
+    expect(percent(null)).toBe("–");
+    expect(percent(1)).toBe("100 %");
+    expect(percent(0.9994)).toBe("99.94 %");
+    expect(percent(0.987)).toBe("98.7 %");
+    expect(percent(0)).toBe("0 %");
+  });
+
+  it("says durations in words and counts only real time down", () => {
+    expect(duration(40)).toBe("40 s");
+    expect(duration(3900)).toBe("1 h 5 min");
+    expect(duration(7200)).toBe("2 h");
+    const history = {
+      resource_id: "r",
+      availability: { day: null, week: null, month: null },
+      load: [],
+      day: [
+        { start: "2026-01-15T10:00:00Z", end: "2026-01-15T10:30:00Z", status: "down", simulated: false },
+        { start: "2026-01-15T10:30:00Z", end: "2026-01-15T11:30:00Z", status: "down", simulated: true },
+        { start: "2026-01-15T11:30:00Z", end: "2026-01-15T12:00:00Z", status: "healthy", simulated: false },
+      ],
+    } satisfies History;
+    expect(downTime(history)).toBe(1800);
+  });
+});

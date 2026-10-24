@@ -302,13 +302,27 @@ beforeEach(() => {
       if (url.startsWith("/api/v1/audit?")) return respond(auditPage);
       if (url === "/api/v1/topology") return respond(topology);
       if (url === "/api/v1/sources") return respond(sources);
-      if (url === "/api/v1/resources/1") return respond(apiDetail);
+      if (url === "/api/v1/resources/1") return respond({ ...apiDetail, flapping: topology.resources[0]?.flapping ?? false });
       if (url === "/api/v1/incidents?state=open") return respond([incident]);
       if (url === "/api/v1/incidents/i1") return respond(incident);
       if (url === "/api/v1/events?limit=100") {
         return respond({ items: [statusEvent, openedEvent], next_cursor: null });
       }
       if (url === "/api/v1/simulation" && simulation) return respond(simulation);
+      if (url === "/api/v1/resources/1/history") {
+        return respond({
+          resource_id: "1",
+          availability: { day: 0.9583, week: 0.99, month: null },
+          day: [
+            { start: "2026-01-14T12:00:00Z", end: "2026-01-15T11:00:00Z", status: "healthy", simulated: false },
+            { start: "2026-01-15T11:00:00Z", end: "2026-01-15T12:00:00Z", status: "down", simulated: false },
+          ],
+          load: [
+            { at: "2026-01-15T11:50:00Z", cpu: 0.5, cpus: 2, memory: null, memory_limit: null },
+            { at: "2026-01-15T11:55:00Z", cpu: 1.5, cpus: 2, memory: null, memory_limit: null },
+          ],
+        });
+      }
       if (url === "/api/v1/load" && withLoad) {
         return respond({
           items: [{ resource_id: "1", at: "2026-01-15T12:00:00Z", cpu: 0.5, cpus: 2, memory: 314572800, memory_limit: null }],
@@ -630,6 +644,23 @@ describe("Console", () => {
     const flapping = within(await line("shop-api")()).getByText("flapping");
     expect(flapping.getAttribute("title")).toContain("more than four times in the last 30 minutes");
     expect(within(await line("postgres")()).queryByText("flapping")).toBeNull();
+    fireEvent.click(await row("shop-api"));
+    const panel = await screen.findByRole("complementary", { name: "Resource details" });
+    expect((await within(panel).findByText(/^flapping/)).textContent).toBe("flapping · 5+ changes in 30 min");
+  });
+
+  it("shows availability, the day's statuses and the CPU (ADR 0030)", async () => {
+    renderConsole();
+    fireEvent.click(await row("shop-api"));
+    const panel = await screen.findByRole("complementary", { name: "Resource details" });
+    const tiles = await within(panel).findByLabelText("Availability");
+    expect(tiles.textContent).toContain("95.8 %");
+    expect(tiles.textContent).toContain("99.00 %");
+    expect(tiles.textContent).toContain("–");
+    expect(within(panel).getByRole("img", { name: /down for 1 h/ })).toBeDefined();
+    expect(within(panel).getByText("peak 1.50 cores")).toBeDefined();
+    fireEvent.click(within(panel).getByRole("button", { name: "Show as table" }));
+    expect(within(within(panel).getByRole("table", { name: "CPU in use" })).getAllByRole("row")).toHaveLength(3);
   });
 
   it("shows the load a source measured (ADR 0018)", async () => {

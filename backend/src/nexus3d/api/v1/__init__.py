@@ -14,6 +14,7 @@ from nexus3d.api.v1 import (
     chats,
     diagnoses,
     health,
+    history,
     incidents,
     inventory,
     load,
@@ -38,6 +39,7 @@ router.include_router(agents.connect_router)
 protected = APIRouter(dependencies=[Depends(require_user)])
 protected.include_router(inventory.router)
 protected.include_router(load.router)
+protected.include_router(history.router)
 protected.include_router(incidents.router)
 protected.include_router(simulation.router)
 protected.include_router(rehearsals.router)

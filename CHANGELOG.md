@@ -60,6 +60,9 @@ First version for self-hosters.
   or move things and it proposes the changes as a card in the conversation, built
   from your own words and checked like a click; Apply writes them, Undo takes them
   back. It never changes the infrastructure.
+- History (ADR 0030): availability over a day, a week and a month, a status strip of
+  the day and the CPU over the day in the details; investigations are kept 90 days,
+  the audit log 365 days (configurable).
 - Flapping (ADR 0029): a failure back within 10 minutes reopens its incident instead
   of opening a new one; resources that keep changing are marked "flapping".
 - The assistant knows Nexus3d (ADR 0026 addendum): standing instructions about the

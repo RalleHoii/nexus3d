@@ -1,6 +1,6 @@
 # 0003: SQLite; query metrics and logs live, persist evidence
 
-Status: accepted (2026-10-20)
+Status: accepted (2026-10-20); "no time series" changed by [ADR 0030](0030-history-and-retention.md) (2026-10-24).
 
 ## Context
 

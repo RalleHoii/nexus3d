@@ -1596,6 +1596,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/resources/{resource_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get History */
+        get: operations["getResourceHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/scenarios": {
         parameters: {
             query?: never;
@@ -2400,7 +2417,7 @@ export interface components {
          * AuditAction
          * @enum {string}
          */
-        AuditAction: "setup_completed" | "login" | "logout" | "account_changed" | "group_changed" | "second_factor" | "simulation_changed" | "diagnosis_started" | "diagnosis_finished" | "diagnosis_cancelled" | "tool_call" | "settings_changed" | "settings_exported" | "alerts_changed" | "alert_acknowledged" | "silence_changed" | "proposal" | "agent_changed" | "chat";
+        AuditAction: "setup_completed" | "login" | "logout" | "account_changed" | "group_changed" | "second_factor" | "simulation_changed" | "diagnosis_started" | "diagnosis_finished" | "diagnosis_cancelled" | "tool_call" | "settings_changed" | "settings_exported" | "alerts_changed" | "alert_acknowledged" | "silence_changed" | "proposal" | "agent_changed" | "chat" | "retention";
         /** AuditEventView */
         AuditEventView: {
             action: components["schemas"]["AuditAction"];
@@ -2437,6 +2454,19 @@ export interface components {
             items: components["schemas"]["AuditEventView"][];
             /** Next Cursor */
             next_cursor: string | null;
+        };
+        /**
+         * Availability
+         * @description Share of the known, not simulated time up (healthy or degraded); None without
+         *     any known time in the window.
+         */
+        Availability: {
+            /** Day */
+            day: number | null;
+            /** Month */
+            month: number | null;
+            /** Week */
+            week: number | null;
         };
         /** BackupCopy */
         BackupCopy: {
@@ -2974,6 +3004,19 @@ export interface components {
              */
             sync: "ok" | "stalled";
         };
+        /** HistoryView */
+        HistoryView: {
+            availability: components["schemas"]["Availability"];
+            /** Day */
+            day: components["schemas"]["SpanView"][];
+            /** Load */
+            load: components["schemas"]["LoadPointView"][];
+            /**
+             * Resource Id
+             * Format: uuid
+             */
+            resource_id: string;
+        };
         /** HttpCheck */
         HttpCheck: {
             /** Expect Status */
@@ -3224,6 +3267,22 @@ export interface components {
             server: components["schemas"]["ServerView"];
             /** Token */
             token: string;
+        };
+        /** LoadPointView */
+        LoadPointView: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Cpu */
+            cpu: number | null;
+            /** Cpus */
+            cpus: number | null;
+            /** Memory */
+            memory: number | null;
+            /** Memory Limit */
+            memory_limit: number | null;
         };
         /** LoadView */
         LoadView: {
@@ -4315,6 +4374,22 @@ export interface components {
             revision?: string | null;
             /** Sources */
             sources: (components["schemas"]["ProbeSourceConfig"] | components["schemas"]["DockerSourceConfig"] | components["schemas"]["AgentSourceConfig"] | components["schemas"]["ManualSourceConfig"])[];
+        };
+        /** SpanView */
+        SpanView: {
+            /**
+             * End
+             * Format: date-time
+             */
+            end: string;
+            /** Simulated */
+            simulated: boolean;
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+            status: components["schemas"]["Status"];
         };
         /** StartRequest */
         StartRequest: {
@@ -9717,6 +9792,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResourceDetailView"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    getResourceHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                resource_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryView"];
                 };
             };
             /** @description Not Found */

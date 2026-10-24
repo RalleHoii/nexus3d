@@ -157,6 +157,8 @@ class AuditAction(StrEnum):
     """A server added, given a join token, enrolled, revoked or removed (ADR 0025)."""
     CHAT = "chat"
     """A question to the assistant answered or failed, with its cost (ADR 0026)."""
+    RETENTION = "retention"
+    """Old investigations, audit entries or history removed as kept (ADR 0030)."""
 
 
 class AuditOutcome(StrEnum):

@@ -8,6 +8,7 @@ import nexus3d.audit.models
 import nexus3d.auth.models
 import nexus3d.chat.models
 import nexus3d.diagnosis.models
+import nexus3d.history.models
 import nexus3d.incidents.models
 import nexus3d.inventory.models
 import nexus3d.preferences.models

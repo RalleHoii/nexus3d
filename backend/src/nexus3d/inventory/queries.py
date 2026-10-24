@@ -111,21 +111,25 @@ FLAP_CHANGES = 5
 
 
 def flapping(session: Session, ids: Collection[uuid.UUID], now: datetime) -> set[uuid.UUID]:
-    """Resources whose status changed more than four times in the last 30 minutes."""
+    """Resources whose status really changed five times or more in the last 30
+    minutes; a rehearsal or simulation does not make anything flap."""
     if not ids:
         return set()
-    rows = session.execute(
+    query = (
         select(EventRow.resource_id)
         .where(
             EventRow.kind == EventKind.STATUS_CHANGED,
             EventRow.at >= now - FLAP_WINDOW,
+            EventRow.simulated.is_(False),
             EventRow.resource_id.is_not(None),
         )
         .group_by(EventRow.resource_id)
         .having(func.count() >= FLAP_CHANGES)
     )
     wanted = set(ids)
-    return {rid for (rid,) in rows if rid in wanted}
+    if len(wanted) <= 500:
+        query = query.where(EventRow.resource_id.in_(wanted))
+    return {rid for (rid,) in session.execute(query) if rid in wanted}
 
 
 def _resource_view(

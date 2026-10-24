@@ -90,6 +90,7 @@ export type ServerInput = Schemas["ServerInput"];
 export type DiscoveryInput = Schemas["DiscoveryInput"];
 export type WhatIf = Schemas["WhatIfView"];
 export type Load = Schemas["LoadView"];
+export type History = Schemas["HistoryView"];
 export type Rehearsal = Schemas["RehearsalView"];
 export type Scenario = Schemas["ScenarioConfig"];
 export type ProposalOperation = Schemas["OperationView"];
@@ -201,6 +202,8 @@ export const api = {
   simulation: getSimulation,
   activateFault: (name: string) => request<Simulation>("PUT", fault(name)),
   load: (signal?: AbortSignal) => getJson<{ items: Load[] }>("/api/v1/load", signal),
+  history: (resourceId: string, signal?: AbortSignal) =>
+    getJson<History>(`/api/v1/resources/${id(resourceId)}/history`, signal),
   // --- what if, rehearsals and scenarios (ADR 0028) ---
   whatIf: (resourceId: string) => request<WhatIf>("POST", `/api/v1/whatif/${id(resourceId)}`),
   rehearsal: (signal?: AbortSignal) => getJson<Rehearsal>("/api/v1/rehearsal", signal),

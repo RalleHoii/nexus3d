@@ -10,6 +10,7 @@ from datetime import datetime
 
 import httpx2
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from nexus3d.agents.hub import AgentHub
 from nexus3d.config import (
@@ -29,11 +30,13 @@ from nexus3d.connectors.probe import ProbeConnector, ProbeEndpoint
 from nexus3d.db import SessionFactory, transaction
 from nexus3d.domain import Capability, EventKind, Load, SyncErrorCode
 from nexus3d.domain.clock import Clock
+from nexus3d.history.queries import record_load
 from nexus3d.incidents.broadcast import Broadcaster
 from nexus3d.incidents.detection import evaluate
 from nexus3d.incidents.models import EventRow
 from nexus3d.incidents.queries import event_views, prune_events, prune_incidents
 from nexus3d.incidents.views import EventView
+from nexus3d.inventory.models import ResourceRow, SourceRow
 from nexus3d.inventory.sync import (
     DeclaredRelation,
     InvalidConnectorDataError,
@@ -304,6 +307,7 @@ class Runtime:
         self.declared: list[DeclaredRelation] = []
         """Relations declared by hand; applied after every sync."""
         self.overlay = Overlay()
+        self._load_recorded: dict[uuid.UUID, datetime] = {}
         """Simulated statuses of a rehearsal (ADR 0028), written before each evaluation."""
         self.listeners: list[Callable[[], None]] = []
         """Told after every refresh (e.g. the alerts, to evaluate at once)."""
@@ -376,6 +380,7 @@ class Runtime:
             retire_unconfigured_sources(session, [s.name for s in self.sources], now)
             apply_declared_relations(session, self.declared)
             self.overlay.apply(session, now)
+            self._record_load(session)
             created = []
             if note is not None:
                 event = EventRow(at=now, kind=note.kind, detail=note.detail, simulated=True)
@@ -396,6 +401,27 @@ class Runtime:
                 select(EventRow).where(EventRow.id.in_(ids)).order_by(EventRow.id)
             )
             return event_views(session, list(rows))
+
+    def _record_load(self, session: Session) -> None:
+        """Load into its five-minute steps (ADR 0030); never at the cost of the round."""
+        readings = self.loads()
+        if not readings:
+            return
+        try:
+            with session.begin_nested():
+                rows = session.execute(
+                    select(SourceRow.name, ResourceRow.external_id, ResourceRow.id)
+                    .join(SourceRow, SourceRow.id == ResourceRow.source_id)
+                    .where(ResourceRow.removed_at.is_(None))
+                )
+                by_key = {(name, ext): rid for name, ext, rid in rows}
+                record_load(
+                    session,
+                    {by_key[k]: load for k, load in readings.items() if k in by_key},
+                    self._load_recorded,
+                )
+        except Exception:
+            log.exception("recording the load failed")
 
     def loads(self) -> dict[tuple[str, str], Load]:
         """The latest load by source name and external id (ADR 0018)."""

@@ -26,7 +26,7 @@ from nexus3d.incidents.detection import (
 )
 from nexus3d.incidents.models import EventRow
 from nexus3d.inventory.models import ResourceRow
-from nexus3d.inventory.queries import get_topology
+from nexus3d.inventory.queries import get_resource, get_topology, list_resources
 from nexus3d.inventory.sync import apply_sync, ensure_source
 from nexus3d.rehearsal.overlay import Overlay, Simulated
 
@@ -402,3 +402,81 @@ def test_a_resource_that_keeps_changing_is_flapping(
     assert flapping() == {"db"}
     clock.set(clock.now() + timedelta(minutes=31))
     assert flapping() == set()
+
+
+def test_a_reopened_incident_is_real_or_simulated_by_what_fails_now(
+    session_factory: SessionFactory, clock: FixedClock
+) -> None:
+    """Review of ADR 0029: a rehearsal reopened a real incident, which then looked
+    real and paged people as a real outage."""
+    _step_with(session_factory, clock, {}, {})
+    _step_with(session_factory, clock, {"db": Status.DOWN}, {})
+    _step_with(session_factory, clock, {}, {})
+    _step_with(session_factory, clock, {}, {"db": Status.DOWN})  # a rehearsal
+    assert _open(session_factory) == [("db down", True)]
+    _step_with(session_factory, clock, {}, {})
+    _step_with(session_factory, clock, {"db": Status.DOWN}, {})  # real again
+    assert _open(session_factory) == [("db down", False)]
+
+
+def test_a_reopen_says_so_once_and_keeps_the_members(
+    session_factory: SessionFactory, clock: FixedClock
+) -> None:
+    _step(session_factory, clock, {})
+    _step(session_factory, clock, {"db": Status.DOWN})
+    _step(session_factory, clock, {})
+    events = _step(session_factory, clock, {"db": Status.DOWN, "app": Status.DOWN})
+    kinds = _kinds(events)
+    assert kinds.count(EventKind.INCIDENT_REOPENED) == 1
+    assert EventKind.INCIDENT_UPDATED not in kinds
+    with session_factory() as session:
+        [incident] = queries.list_incidents(session, state=IncidentState.OPEN)
+        detail = queries.get_incident(session, incident.id)
+        assert detail is not None
+        roles = {m.resource_name: (m.role, m.status) for m in detail.members}
+    assert roles == {
+        "db": (MemberRole.SUSPECTED_ORIGIN, Status.DOWN),
+        "app": (MemberRole.AFFECTED, Status.DOWN),
+    }
+
+
+def test_the_incident_of_the_same_origin_is_reopened_first(
+    session_factory: SessionFactory, clock: FixedClock
+) -> None:
+    """Two incidents ended; the failure of db reopens db's, not the newer one that
+    merely had db as a member."""
+    _step(session_factory, clock, {})
+    _step(session_factory, clock, {"db": Status.DOWN})  # incident A: db
+    _step(session_factory, clock, {})
+    _step(session_factory, clock, {"other": Status.DOWN})  # incident B: other
+    _step(session_factory, clock, {})
+    _step(session_factory, clock, {"db": Status.DOWN})
+    with session_factory() as session:
+        [open_one] = queries.list_incidents(session, state=IncidentState.OPEN)
+        assert str(open_one.suspected_origin_id) == _ids(session_factory)["db"]
+        assert len(queries.list_incidents(session, state=None)) == 2
+
+
+def test_rehearsals_do_not_make_anything_flap(
+    session_factory: SessionFactory, clock: FixedClock
+) -> None:
+    _step_with(session_factory, clock, {}, {})
+    for _ in range(3):
+        _step_with(session_factory, clock, {}, {"db": Status.DOWN})
+        _step_with(session_factory, clock, {}, {})
+    with session_factory() as session:
+        assert not any(r.flapping for r in get_topology(session, clock.now()).resources)
+
+
+def test_the_details_and_the_list_mark_flapping_too(
+    session_factory: SessionFactory, clock: FixedClock
+) -> None:
+    _step(session_factory, clock, {})
+    for status in (Status.DOWN, Status.HEALTHY, Status.DOWN, Status.HEALTHY, Status.DOWN):
+        _step(session_factory, clock, {"db": status})
+    db = uuid.UUID(_ids(session_factory)["db"])
+    with session_factory() as session:
+        detail = get_resource(session, db, clock.now())
+        assert detail is not None and detail.flapping
+        page = list_resources(session, clock.now())
+        assert {r.name for r in page.items if r.flapping} == {"db"}

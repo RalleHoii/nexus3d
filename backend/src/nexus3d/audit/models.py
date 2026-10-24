@@ -11,7 +11,7 @@ from nexus3d.domain.ids import uuid7
 
 
 class AuditEventRow(Base):
-    """Never updated or deleted by application code."""
+    """Never updated; deleted only by retention after the kept time (ADR 0030)."""
 
     __tablename__ = "audit_events"
 

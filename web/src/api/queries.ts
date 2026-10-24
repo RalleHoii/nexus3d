@@ -29,6 +29,17 @@ export function useZones() {
   });
 }
 
+/** A resource's availability, statuses of the day and load (ADR 0030). */
+export function useHistory(id: string | null) {
+  return useQuery({
+    queryKey: ["history", id],
+    queryFn: ({ signal }) => api.history(id ?? "", signal),
+    enabled: id !== null,
+    refetchInterval: 60_000,
+    retry: false,
+  });
+}
+
 export function useResource(id: string | null) {
   return useQuery({
     queryKey: ["resource", id],

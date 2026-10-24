@@ -8,6 +8,7 @@ import { RELATION_VERB, STATUS_LABEL, TYPE_LABEL } from "../topology/vocabulary"
 import { StatusIcon } from "../ui/StatusIcon";
 import { localTime, timeAgo } from "../ui/time";
 import { useEscape } from "../ui/useEscape";
+import { HistorySection } from "./HistorySection";
 import { InvestigateSection } from "./Investigate";
 import { Section } from "./Section";
 import { SimBadge } from "./SimBadge";
@@ -256,6 +257,8 @@ export function DetailPanel({ resourceId, byId, onSelect, onInvestigation, onClo
               </ul>
             )}
           </Section>
+
+          <HistorySection resourceId={data.id} />
 
           {load && loadParts(load).length > 0 ? (
             <Section title="Load">

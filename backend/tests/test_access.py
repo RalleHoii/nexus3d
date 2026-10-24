@@ -118,6 +118,7 @@ REQUIRED: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/proposals/{proposal_id}"): "operator",
     ("POST", "/api/v1/whatif/{resource_id}"): "viewer",
     ("GET", "/api/v1/load"): "viewer",
+    ("GET", "/api/v1/resources/{resource_id}/history"): "viewer",
     ("GET", "/api/v1/rehearsal"): "viewer",
     ("POST", "/api/v1/rehearsal/resource/{resource_id}"): "operator",
     ("POST", "/api/v1/rehearsal/scenarios/{name}"): "operator",

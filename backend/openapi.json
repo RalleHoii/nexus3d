@@ -841,7 +841,8 @@
           "silence_changed",
           "proposal",
           "agent_changed",
-          "chat"
+          "chat",
+          "retention"
         ],
         "title": "AuditAction",
         "type": "string"
@@ -952,6 +953,51 @@
           "next_cursor"
         ],
         "title": "AuditPage",
+        "type": "object"
+      },
+      "Availability": {
+        "description": "Share of the known, not simulated time up (healthy or degraded); None without\nany known time in the window.",
+        "properties": {
+          "day": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day"
+          },
+          "month": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Month"
+          },
+          "week": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Week"
+          }
+        },
+        "required": [
+          "day",
+          "week",
+          "month"
+        ],
+        "title": "Availability",
         "type": "object"
       },
       "BackupCopy": {
@@ -2522,6 +2568,40 @@
         "title": "HealthChecks",
         "type": "object"
       },
+      "HistoryView": {
+        "properties": {
+          "availability": {
+            "$ref": "#/components/schemas/Availability"
+          },
+          "day": {
+            "items": {
+              "$ref": "#/components/schemas/SpanView"
+            },
+            "title": "Day",
+            "type": "array"
+          },
+          "load": {
+            "items": {
+              "$ref": "#/components/schemas/LoadPointView"
+            },
+            "title": "Load",
+            "type": "array"
+          },
+          "resource_id": {
+            "format": "uuid",
+            "title": "Resource Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "resource_id",
+          "availability",
+          "day",
+          "load"
+        ],
+        "title": "HistoryView",
+        "type": "object"
+      },
       "HttpCheck": {
         "additionalProperties": false,
         "properties": {
@@ -3207,6 +3287,68 @@
           "token"
         ],
         "title": "JoinView",
+        "type": "object"
+      },
+      "LoadPointView": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "cpu": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu"
+          },
+          "cpus": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpus"
+          },
+          "memory": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory"
+          },
+          "memory_limit": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Limit"
+          }
+        },
+        "required": [
+          "at",
+          "cpu",
+          "cpus",
+          "memory",
+          "memory_limit"
+        ],
+        "title": "LoadPointView",
         "type": "object"
       },
       "LoadView": {
@@ -6269,6 +6411,35 @@
           "sources"
         ],
         "title": "SourcesUpdate",
+        "type": "object"
+      },
+      "SpanView": {
+        "properties": {
+          "end": {
+            "format": "date-time",
+            "title": "End",
+            "type": "string"
+          },
+          "simulated": {
+            "title": "Simulated",
+            "type": "boolean"
+          },
+          "start": {
+            "format": "date-time",
+            "title": "Start",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Status"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "status",
+          "simulated"
+        ],
+        "title": "SpanView",
         "type": "object"
       },
       "StartRequest": {
@@ -13402,6 +13573,72 @@
           }
         },
         "summary": "Get Resource",
+        "tags": [
+          "inventory"
+        ]
+      }
+    },
+    "/api/v1/resources/{resource_id}/history": {
+      "get": {
+        "operationId": "getResourceHistory",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "resource_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Resource Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get History",
         "tags": [
           "inventory"
         ]

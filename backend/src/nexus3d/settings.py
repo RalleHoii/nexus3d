@@ -40,6 +40,11 @@ class Settings(BaseSettings):
     """Copies kept; older ones are deleted."""
     backup_dir: Path | None = None
     """Where copies go; default ``backups/`` next to the database."""
+    retention_investigations_days: int = Field(default=90, ge=0)
+    """Investigations with their evidence and tool calls are kept this long (0: for
+    ever, ADR 0030)."""
+    retention_audit_days: int = Field(default=365, ge=0)
+    """The audit log is kept this long (0: for ever)."""
 
     web_dir: Path | None = None
     """Built web console (``web/dist``) to serve at ``/``; the container image sets it."""

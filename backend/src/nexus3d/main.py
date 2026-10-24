@@ -27,10 +27,17 @@ from nexus3d.auth.mfa import reseal_totp
 from nexus3d.auth.service import SETUP_WINDOW_SECONDS, LoginThrottle, SetupToken, has_users
 from nexus3d.backup import backup_service
 from nexus3d.chat.service import ChatService
-from nexus3d.db import create_db_engine, create_session_factory, run_migrations, transaction
+from nexus3d.db import (
+    SessionFactory,
+    create_db_engine,
+    create_session_factory,
+    run_migrations,
+    transaction,
+)
 from nexus3d.diagnosis.service import DiagnosisService
 from nexus3d.domain import AuditAction, AuditOutcome
 from nexus3d.domain.clock import Clock, SystemClock
+from nexus3d.history.retention import Keep, prune
 from nexus3d.incidents.broadcast import Broadcaster
 from nexus3d.llm import LLMProvider
 from nexus3d.preferences import store
@@ -44,6 +51,39 @@ from nexus3d.vault import Vault, load_vault
 from nexus3d.wiring import Wiring
 
 log = logging.getLogger("nexus3d")
+
+
+PRUNE_EVERY = 24 * 3600.0
+PRUNE_FIRST = 300.0
+"""Seconds after the start before the first pruning: not in the way of starting."""
+
+
+def prune_once(factory: SessionFactory, clock: Clock, keep: Keep) -> dict[str, int]:
+    """Delete what is older than kept (ADR 0030); audited when anything went."""
+    with transaction(factory) as session:
+        now = clock.now()
+        gone = prune(session, now, keep)
+        if gone:
+            record(
+                session,
+                at=now,
+                actor="system",
+                action=AuditAction.RETENTION,
+                outcome=AuditOutcome.SUCCESS,
+                detail="removed by retention: "
+                + ", ".join(f"{n} {what}" for what, n in gone.items()),
+            )
+        return gone
+
+
+async def prune_daily(factory: SessionFactory, clock: Clock, keep: Keep) -> None:
+    await asyncio.sleep(PRUNE_FIRST)
+    while True:
+        try:
+            await asyncio.to_thread(prune_once, factory, clock, keep)
+        except Exception:
+            log.exception("pruning old data failed")
+        await asyncio.sleep(PRUNE_EVERY)
 
 
 def reseal_secrets(session: Session, vault: Vault, now: datetime) -> int:
@@ -192,11 +232,16 @@ def create_app(
         task = asyncio.create_task(runtime.run_forever(settings.sync_interval_seconds))
         alerting = asyncio.create_task(alerts.run_forever(settings.alert_interval_seconds))
         copying = asyncio.create_task(backups.run_forever()) if backups else None
+        keep = Keep(settings.retention_investigations_days, settings.retention_audit_days)
+        pruning = asyncio.create_task(prune_daily(factory, clock, keep))
         try:
             yield
         finally:
             task.cancel()
             alerting.cancel()
+            pruning.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await pruning
             if copying is not None:
                 copying.cancel()
                 # Copies never stop the rest of the shutdown.

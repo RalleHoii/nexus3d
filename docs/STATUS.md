@@ -745,6 +745,27 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   changes in 30 minutes is marked "flapping" in list, table and details. Alerts keep
   their rules' delay. Tests: `test_incidents.py` (reopen, a new incident after the
   window, the mark and its end), console test for the mark.
+- Independent review: 1 high, 3 medium, 4 low; fixed with tests where they can fail:
+  a rehearsal reopened a real incident that then looked real (it now starts over as
+  real or simulated by what fails now); a reopen also said "updated"; the wrong
+  incident could be reopened (now the same origin first, then the most shared
+  members, over all groups, without a cut at 50); rehearsals made resources flap
+  (simulated changes no longer count); the mark's query now filters by the resources
+  asked for; ADR wording on alerts and `opened_at` corrected; badges in list and
+  details tested.
+
+### History and retention (ADR 0030, approved 2026-10-24)
+
+- Status changes (35 days) behind availability over 24 hours, 7 and 30 days (healthy
+  and degraded count as up; unknown and simulated time not counted); load in
+  five-minute steps (7 days); `GET /api/v1/resources/{id}/history` in the user's area;
+  the detail panel shows three numbers, a 24-hour status strip and a CPU line with a
+  table view. Migration 0020.
+- Retention once a day: investigations with evidence and tool calls 90 days, audit
+  365 days (`NEXUS3D_RETENTION_*`, 0 keeps for ever), each pruning audited.
+- Tests: `test_history.py` (recording, availability, the window's first status,
+  five-minute averages, retention with the status before the window, the API and the
+  area), `historyText.test.ts`, console test for the section.
 
 ## Open (maintainer)
 
@@ -789,7 +810,6 @@ chooses; publishing the agent image is approved but waits for GitHub Actions;
 - The incident panel lists incident events only, not the status changes of its members.
 - Throttling (sign-in, second factor, invitations) and the diagnosis run queue are in
   memory, per process (ADR 0010/0011).
-- Evidence, tool calls and audit entries are not pruned yet; retention is open.
 - Redaction is pattern-based; connectors must still drop secret fields at the source.
 
 ## Before the first public release (v0.1)
