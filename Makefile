@@ -17,11 +17,12 @@ dev-web:
 
 check: check-backend check-web check-api check-agent
 
+# The lock files must match their manifests: the image build installs them frozen.
 check-backend:
-	cd backend && uv run ruff format --check . && uv run ruff check . && uv run mypy && uv run lint-imports && uv run pytest
+	cd backend && uv lock --check && uv run ruff format --check . && uv run ruff check . && uv run mypy && uv run lint-imports && uv run pytest
 
 check-web:
-	cd web && pnpm lint && pnpm typecheck && pnpm test && pnpm build
+	cd web && pnpm install --frozen-lockfile --prefer-offline --ignore-scripts && pnpm lint && pnpm typecheck && pnpm test && pnpm build
 
 check-agent:
 	cd agent && test -z "$$(gofmt -l .)" && go vet ./... && go test -race ./...
