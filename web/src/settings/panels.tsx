@@ -68,7 +68,7 @@ function endpointName(url: string, taken: Set<string>): string {
 }
 
 /** Status of the source in the inventory: shown after saving, refreshed while checks run. */
-function SourceCheck({ name }: { name: string }) {
+export function SourceCheck({ name }: { name: string }) {
   const sources = useQuery({
     queryKey: ["sources"],
     queryFn: ({ signal }) => api.sources(signal),
@@ -148,7 +148,7 @@ function websitesSource(settings: ConsoleSettings): { current: ProbeSource | und
   return { current, name };
 }
 
-function Shadowed({ settings }: { settings: ConsoleSettings }) {
+export function Shadowed({ settings }: { settings: ConsoleSettings }) {
   if (!settings.shadowed_sources.length) return null;
   return (
     <p className="mb-4 text-sm text-degraded">

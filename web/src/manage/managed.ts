@@ -48,6 +48,9 @@ export function managedOf(resource: Resource, source: Source | undefined): Manag
   if (source.kind === "docker") {
     return locked(`Discovered by Docker (${source.name}): remove the host in Settings to drop it.`);
   }
+  if (source.kind === "proxmox") {
+    return locked(`Read from Proxmox (${source.name}): change it there, or remove the host in Settings.`);
+  }
   return locked(`Discovered by ${source.name}.`);
 }
 

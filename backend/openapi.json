@@ -4264,6 +4264,65 @@
         "title": "ProposalView",
         "type": "object"
       },
+      "ProxmoxSourceConfig": {
+        "additionalProperties": false,
+        "description": "A Proxmox VE host or cluster read through its API with a token (ADR 0031): only\nGET of the cluster's resources. The token's secret lives encrypted in the database\nand is never exported.",
+        "properties": {
+          "ca": {
+            "anyOf": [
+              {
+                "maxLength": 20000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ca"
+          },
+          "kind": {
+            "const": "proxmox",
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "token_id": {
+            "maxLength": 200,
+            "pattern": "^[A-Za-z0-9._-]{1,64}@[A-Za-z0-9._-]{1,64}![A-Za-z0-9._-]{1,64}$",
+            "title": "Token Id",
+            "type": "string"
+          },
+          "url": {
+            "maxLength": 2000,
+            "title": "Url",
+            "type": "string"
+          },
+          "zone": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zone"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "url",
+          "token_id"
+        ],
+        "title": "ProxmoxSourceConfig",
+        "type": "object"
+      },
       "ProxySetting": {
         "properties": {
           "behind_proxy": {
@@ -5960,7 +6019,8 @@
                   "agent": "#/components/schemas/AgentSourceConfig",
                   "docker": "#/components/schemas/DockerSourceConfig",
                   "manual": "#/components/schemas/ManualSourceConfig",
-                  "probe": "#/components/schemas/ProbeSourceConfig"
+                  "probe": "#/components/schemas/ProbeSourceConfig",
+                  "proxmox": "#/components/schemas/ProxmoxSourceConfig"
                 },
                 "propertyName": "kind"
               },
@@ -5976,6 +6036,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/ManualSourceConfig"
+                },
+                {
+                  "$ref": "#/components/schemas/ProxmoxSourceConfig"
                 }
               ]
             },
@@ -6017,7 +6080,8 @@
                   "agent": "#/components/schemas/AgentSourceConfig",
                   "docker": "#/components/schemas/DockerSourceConfig",
                   "manual": "#/components/schemas/ManualSourceConfig",
-                  "probe": "#/components/schemas/ProbeSourceConfig"
+                  "probe": "#/components/schemas/ProbeSourceConfig",
+                  "proxmox": "#/components/schemas/ProxmoxSourceConfig"
                 },
                 "propertyName": "kind"
               },
@@ -6033,10 +6097,20 @@
                 },
                 {
                   "$ref": "#/components/schemas/ManualSourceConfig"
+                },
+                {
+                  "$ref": "#/components/schemas/ProxmoxSourceConfig"
                 }
               ]
             },
             "title": "Sources",
+            "type": "array"
+          },
+          "tokens": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tokens",
             "type": "array"
           }
         },
@@ -6383,7 +6457,8 @@
                   "agent": "#/components/schemas/AgentSourceConfig",
                   "docker": "#/components/schemas/DockerSourceConfig",
                   "manual": "#/components/schemas/ManualSourceConfig",
-                  "probe": "#/components/schemas/ProbeSourceConfig"
+                  "probe": "#/components/schemas/ProbeSourceConfig",
+                  "proxmox": "#/components/schemas/ProxmoxSourceConfig"
                 },
                 "propertyName": "kind"
               },
@@ -6399,6 +6474,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/ManualSourceConfig"
+                },
+                {
+                  "$ref": "#/components/schemas/ProxmoxSourceConfig"
                 }
               ]
             },
@@ -6575,6 +6653,26 @@
           "theme"
         ],
         "title": "ThemeChange",
+        "type": "object"
+      },
+      "TokenUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "secret": {
+            "anyOf": [
+              {
+                "format": "password",
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secret"
+          }
+        },
+        "title": "TokenUpdate",
         "type": "object"
       },
       "ToolCallView": {
@@ -14794,6 +14892,94 @@
           }
         },
         "summary": "Set Sources",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/sources/{name}/token": {
+      "put": {
+        "description": "Store a source's token secret, encrypted (ADR 0031). It is never returned, never\nexported, and removed with its source.",
+        "operationId": "setSourceToken",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TokenUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Set Source Token",
         "tags": [
           "settings"
         ]

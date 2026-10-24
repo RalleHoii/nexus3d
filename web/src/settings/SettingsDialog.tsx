@@ -6,6 +6,7 @@ import { AppearancePanel } from "../theme/AppearancePanels";
 import { AiPanel } from "./AiPanel";
 import { BackupPanel } from "./BackupPanel";
 import { InventoryPanel } from "./InventoryPanel";
+import { ProxmoxPanel } from "./ProxmoxPanel";
 import {
   DemoPanel,
   DockerPanel,
@@ -25,6 +26,7 @@ import { ZonesPanel } from "./ZonesPanel";
 const PANELS: Record<SettingsTab, ComponentType<PanelProps>> = {
   Websites: WebsitesPanel,
   Docker: DockerPanel,
+  Proxmox: ProxmoxPanel,
   Servers: ServersPanel,
   "By hand": InventoryPanel,
   Zones: ZonesPanel,

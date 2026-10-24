@@ -1923,6 +1923,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings/sources/{name}/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Source Token
+         * @description Store a source's token secret, encrypted (ADR 0031). It is never returned, never
+         *     exported, and removed with its source.
+         */
+        put: operations["setSourceToken"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/simulation": {
         parameters: {
             query?: never;
@@ -3581,6 +3602,29 @@ export interface components {
             stale: boolean;
             state: components["schemas"]["ProposalState"];
         };
+        /**
+         * ProxmoxSourceConfig
+         * @description A Proxmox VE host or cluster read through its API with a token (ADR 0031): only
+         *     GET of the cluster's resources. The token's secret lives encrypted in the database
+         *     and is never exported.
+         */
+        ProxmoxSourceConfig: {
+            /** Ca */
+            ca?: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "proxmox";
+            /** Name */
+            name: string;
+            /** Token Id */
+            token_id: string;
+            /** Url */
+            url: string;
+            /** Zone */
+            zone?: string | null;
+        };
         /** ProxySetting */
         ProxySetting: {
             /** Behind Proxy */
@@ -4236,7 +4280,7 @@ export interface components {
             assistant: components["schemas"]["AssistantSetting"];
             demo: components["schemas"]["DemoSetting"];
             /** File Sources */
-            file_sources: (components["schemas"]["ProbeSourceConfig"] | components["schemas"]["DockerSourceConfig"] | components["schemas"]["AgentSourceConfig"] | components["schemas"]["ManualSourceConfig"])[];
+            file_sources: (components["schemas"]["ProbeSourceConfig"] | components["schemas"]["DockerSourceConfig"] | components["schemas"]["AgentSourceConfig"] | components["schemas"]["ManualSourceConfig"] | components["schemas"]["ProxmoxSourceConfig"])[];
             /** Onboarding Done */
             onboarding_done: boolean;
             proxy: components["schemas"]["ProxySetting"];
@@ -4255,7 +4299,9 @@ export interface components {
             /** Shadowed Sources */
             shadowed_sources: string[];
             /** Sources */
-            sources: (components["schemas"]["ProbeSourceConfig"] | components["schemas"]["DockerSourceConfig"] | components["schemas"]["AgentSourceConfig"] | components["schemas"]["ManualSourceConfig"])[];
+            sources: (components["schemas"]["ProbeSourceConfig"] | components["schemas"]["DockerSourceConfig"] | components["schemas"]["AgentSourceConfig"] | components["schemas"]["ManualSourceConfig"] | components["schemas"]["ProxmoxSourceConfig"])[];
+            /** Tokens */
+            tokens?: string[];
         };
         /** SetupRequest */
         SetupRequest: {
@@ -4373,7 +4419,7 @@ export interface components {
             /** Revision */
             revision?: string | null;
             /** Sources */
-            sources: (components["schemas"]["ProbeSourceConfig"] | components["schemas"]["DockerSourceConfig"] | components["schemas"]["AgentSourceConfig"] | components["schemas"]["ManualSourceConfig"])[];
+            sources: (components["schemas"]["ProbeSourceConfig"] | components["schemas"]["DockerSourceConfig"] | components["schemas"]["AgentSourceConfig"] | components["schemas"]["ManualSourceConfig"] | components["schemas"]["ProxmoxSourceConfig"])[];
         };
         /** SpanView */
         SpanView: {
@@ -4448,6 +4494,11 @@ export interface components {
         ThemeChange: {
             /** Theme */
             theme: ("neon" | "miniature" | "holo" | "mono") | null;
+        };
+        /** TokenUpdate */
+        TokenUpdate: {
+            /** Secret */
+            secret?: string | null;
         };
         /** ToolCallView */
         ToolCallView: {
@@ -10812,6 +10863,72 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["SourcesUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsView"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    setSourceToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TokenUpdate"];
             };
         };
         responses: {

@@ -34,6 +34,7 @@ ADR 0017); in this file only ``sources`` apply.
 import contextlib
 import ipaddress
 import re
+import ssl
 import unicodedata
 from pathlib import Path
 from typing import Annotated, Any, ClassVar, Literal, Self
@@ -223,6 +224,48 @@ class DockerSourceConfig(_Strict):
         if parts.path not in ("", "/") or parts.query:
             raise ValueError("must be the proxy's base URL, e.g. http://socket-proxy:2375")
         return url
+
+
+TOKEN_ID = r"^[A-Za-z0-9._-]{1,64}@[A-Za-z0-9._-]{1,64}![A-Za-z0-9._-]{1,64}$"  # noqa: S105 (a pattern)
+"""A Proxmox API token: ``user@realm!name``."""
+MAX_CA = 20_000
+
+
+class ProxmoxSourceConfig(_Strict):
+    """A Proxmox VE host or cluster read through its API with a token (ADR 0031): only
+    GET of the cluster's resources. The token's secret lives encrypted in the database
+    and is never exported."""
+
+    kind: Literal["proxmox"]
+    name: str = Field(pattern=NAME)
+    url: str = Field(max_length=2000)
+    """The API's base URL, e.g. ``https://pve.example:8006``."""
+    token_id: str = Field(pattern=TOKEN_ID, max_length=200)
+    ca: str | None = Field(default=None, max_length=MAX_CA)
+    """The certificate authority to trust, in PEM (Proxmox's own:
+    ``/etc/pve/pve-root-ca.pem``); without it the system's."""
+    zone: DisplayText | None = Field(default=None, max_length=100)
+
+    @field_validator("url")
+    @classmethod
+    def _url(cls, url: str) -> str:
+        parts = urlsplit(_plain_url(url, ("https",)))
+        if parts.path not in ("", "/") or parts.query:
+            raise ValueError("must be the API's base URL, e.g. https://pve.example:8006")
+        return url.rstrip("/")
+
+    @field_validator("ca")
+    @classmethod
+    def _ca(cls, ca: str | None) -> str | None:
+        if ca is None or not ca.strip():
+            return None
+        if "-----BEGIN CERTIFICATE-----" not in ca:
+            raise ValueError("must be a certificate in PEM")
+        try:
+            ssl.create_default_context(cadata=ca.strip())
+        except (ssl.SSLError, ValueError):
+            raise ValueError("is not a readable certificate") from None
+        return ca.strip()
 
 
 MAC = re.compile(r"^[0-9a-f]{2}(?::[0-9a-f]{2}){5}$")
@@ -475,7 +518,11 @@ def check_zones(zones: list[ZoneConfig]) -> None:
 
 
 SourceConfig = Annotated[
-    ProbeSourceConfig | DockerSourceConfig | AgentSourceConfig | ManualSourceConfig,
+    ProbeSourceConfig
+    | DockerSourceConfig
+    | AgentSourceConfig
+    | ManualSourceConfig
+    | ProxmoxSourceConfig,
     Field(discriminator="kind"),
 ]
 

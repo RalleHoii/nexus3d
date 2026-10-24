@@ -6,10 +6,13 @@ changed here. The AI provider's API key can be set and removed, never read back.
 
 import asyncio
 import collections
+import re
 import time
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Path, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
+from sqlalchemy.orm import Session
 
 from nexus3d.api import scope as area
 from nexus3d.api.assistant import require_assistant
@@ -20,9 +23,11 @@ from nexus3d.api.v1.changes import Changed, apply_change, first_error, taken_nam
 from nexus3d.audit.log import record
 from nexus3d.config import (
     MAX_NOTES,
+    NAME,
     ManualSourceConfig,
     NexusConfig,
     ProbeSourceConfig,
+    ProxmoxSourceConfig,
     SourceConfig,
     Theme,
     check_notes,
@@ -117,6 +122,9 @@ class SettingsView(BaseModel):
     """Administrators must set up a second factor (ADR 0021)."""
     require_2fa_pinned: bool = False
     """Set by ``NEXUS3D_REQUIRE_2FA_ADMINS``; cannot be changed in the console."""
+    tokens: list[str] = Field(default_factory=list)
+    """Sources with a token stored (ADR 0031); the secrets are never returned.
+    Administrators only."""
 
 
 class _Update(BaseModel):
@@ -219,6 +227,7 @@ def _view(context: AppContext, request: Request, user: CurrentUser | None = None
     with context.session_factory() as session:
         preferences = store.load(session)
         has_key = store.has_api_key(session)
+        tokens = sorted(store.source_tokens(session))
         refs = (
             area.visible_refs(session, user, preferences)
             if user is not None and not user.everything
@@ -283,6 +292,7 @@ def _view(context: AppContext, request: Request, user: CurrentUser | None = None
             detected="x-forwarded-for" in request.headers,
         ),
         onboarding_done=preferences.onboarding_done,
+        tokens=tokens,
         revision=store.revision(preferences),
         require_2fa_admins=context.pinned.require_2fa or preferences.require_2fa_admins,
         require_2fa_pinned=context.pinned.require_2fa,
@@ -294,7 +304,7 @@ def _summary(source: SourceConfig) -> str:
         return f"{source.name} (websites: {len(source.endpoints)})"
     if isinstance(source, ManualSourceConfig):
         return f"{source.name} (by hand: {len(source.resources)})"
-    return f"{source.name} (docker)"
+    return f"{source.name} ({source.kind})"
 
 
 @router.get("", operation_id="getSettings")
@@ -330,12 +340,63 @@ async def set_sources(
         raise HTTPException(422, f"Source names already in use: {', '.join(clash)}")
     detail = "sources: " + (", ".join(_summary(s) for s in body.sources) or "none")
 
+    using = {s.name for s in body.sources if isinstance(s, ProxmoxSourceConfig)} | {
+        s.name for s in context.pinned.file_sources if isinstance(s, ProxmoxSourceConfig)
+    }
+
+    def forget_tokens(session: Session) -> None:
+        # The token of a source that is gone goes with it.
+        for name in store.source_tokens(session) - using:
+            store.set_source_token(session, name, None, context.clock.now(), context.vault)
+
     def change(p: Preferences, _key: str | None) -> Changed:
         if body.revision is not None and body.revision != store.revision(p):
             raise HTTPException(409, STALE)
         return Changed(
             Preferences.model_validate({**p.model_dump(), "sources": body.sources}),
             detail[:500],
+            also=forget_tokens,
+        )
+
+    await apply_change(context, user, change)
+    return _view(context, request)
+
+
+class TokenUpdate(_Update):
+    secret: SecretStr | None = Field(default=None)
+    """The token's secret (a UUID for Proxmox); None removes it."""
+
+
+TOKEN_SECRET = re.compile(r"^[A-Za-z0-9._~+/=-]{8,200}$")
+
+
+@router.put("/sources/{name}/token", operation_id="setSourceToken")
+async def set_source_token(
+    name: Annotated[str, Path(pattern=NAME)],
+    body: TokenUpdate,
+    context: ContextDep,
+    user: AdminDep,
+    request: Request,
+) -> SettingsView:
+    """Store a source's token secret, encrypted (ADR 0031). It is never returned, never
+    exported, and removed with its source."""
+    secret = body.secret.get_secret_value().strip() if body.secret else None
+    if secret is not None and not TOKEN_SECRET.match(secret):
+        raise HTTPException(422, "The secret is 8 to 200 letters, digits or -._~+/=")
+    file_proxmox = {
+        s.name for s in context.pinned.file_sources if isinstance(s, ProxmoxSourceConfig)
+    }
+
+    def change(p: Preferences, _key: str | None) -> Changed:
+        console = {s.name for s in p.sources if isinstance(s, ProxmoxSourceConfig)}
+        if name not in console | file_proxmox:
+            raise HTTPException(404, "No Proxmox source of that name")
+        return Changed(
+            p,
+            f"token of source {name} {'stored' if secret else 'removed'}",
+            also=lambda session: store.set_source_token(
+                session, name, secret, context.clock.now(), context.vault
+            ),
         )
 
     await apply_change(context, user, change)

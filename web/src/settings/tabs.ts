@@ -4,6 +4,7 @@ import type { Role } from "../api/client";
 export const SETTINGS_TABS = [
   "Websites",
   "Docker",
+  "Proxmox",
   "Servers",
   "By hand",
   "Zones",
@@ -26,6 +27,7 @@ export const SETTINGS_GROUPS: { title: string; tabs: { tab: SettingsTab; hint: s
     tabs: [
       { tab: "Websites", hint: "HTTP, DNS and certificates" },
       { tab: "Docker", hint: "Hosts through a socket proxy" },
+      { tab: "Proxmox", hint: "Nodes, VMs and containers" },
       { tab: "Servers", hint: "Agents in other networks" },
       { tab: "By hand", hint: "Devices and services" },
       { tab: "Zones", hint: "Sites, rooms, racks" },

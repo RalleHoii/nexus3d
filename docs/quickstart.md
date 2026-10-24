@@ -201,6 +201,25 @@ write are refused. Nexus3d never gets the Docker socket itself (access to it equ
 root on the host) and never reads environment variables. A Docker host elsewhere
 needs its own proxy with the same allowlist, reachable only from Nexus3d.
 
+## 3a. Proxmox VE
+
+Nexus3d reads nodes, VMs and LXC containers with their status and load through the
+Proxmox API, with a token that can only read. On the Proxmox host:
+
+```sh
+pveum user add nexus@pve --comment "Nexus3d (read only)"
+pveum acl modify / --users nexus@pve --roles PVEAuditor
+pveum user token add nexus@pve read --privsep 0
+```
+
+The last command prints the token's secret once. In the console: **Settings → Proxmox**,
+the API address (e.g. `https://pve.example:8006`), the token ID `nexus@pve!read` and the
+secret. Proxmox uses its own certificate authority by default: paste
+`/etc/pve/pve-root-ca.pem` into the certificate field (Nexus3d then trusts exactly that
+one, and refuses any other certificate). The secret is stored encrypted, never shown
+again and never exported; Nexus3d only sends `GET` to the version and the cluster's
+resources. VMs and containers appear running on their node, templates are left out.
+
 ## 3b. Servers in other networks (agent)
 
 For a server the console cannot reach directly (another network, a home lab behind a

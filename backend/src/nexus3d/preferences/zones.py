@@ -9,6 +9,7 @@ from nexus3d.config import (
     DockerSourceConfig,
     ManualSourceConfig,
     ProbeSourceConfig,
+    ProxmoxSourceConfig,
     ZoneConfig,
 )
 from nexus3d.preferences.store import Preferences
@@ -60,7 +61,7 @@ def move_zone(
         elif isinstance(s, ProbeSourceConfig):
             endpoints = [e.model_copy(update={"zone": swap(e.zone)}) for e in s.endpoints]
             out.append(s.model_copy(update={"zone": swap(s.zone), "endpoints": endpoints}))
-        elif isinstance(s, DockerSourceConfig | AgentSourceConfig):
+        elif isinstance(s, DockerSourceConfig | AgentSourceConfig | ProxmoxSourceConfig):
             out.append(s.model_copy(update={"zone": swap(s.zone)}))
         else:
             out.append(s)

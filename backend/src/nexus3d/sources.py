@@ -17,6 +17,7 @@ from nexus3d.config import (
     AgentSourceConfig,
     ManualSourceConfig,
     ProbeSourceConfig,
+    ProxmoxSourceConfig,
     SourceConfig,
     load_config,
 )
@@ -27,6 +28,7 @@ from nexus3d.connectors.docker import DockerConnector
 from nexus3d.connectors.manual import ManualCheck, ManualConnector, ManualEntry
 from nexus3d.connectors.mock import MockConnector, load_scenario
 from nexus3d.connectors.probe import ProbeConnector, ProbeEndpoint
+from nexus3d.connectors.proxmox import ProxmoxConnector
 from nexus3d.db import SessionFactory, transaction
 from nexus3d.domain import Capability, EventKind, Load, SyncErrorCode
 from nexus3d.domain.clock import Clock
@@ -102,7 +104,9 @@ def build_connector(
     ttl: int,
     agents: AgentHub | None = None,
     neighbourhood: Neighbourhood | None = None,
+    secret: str | None = None,
 ) -> Connector:
+    """``secret``: the source's token secret, for sources that use one (ADR 0031)."""
     if isinstance(source, ProbeSourceConfig):
         endpoints = [
             ProbeEndpoint(
@@ -149,6 +153,16 @@ def build_connector(
             discovery=source.discovery,
             excluded=source.excluded,
             zone=source.zone,
+            ttl_seconds=ttl,
+        )
+    if isinstance(source, ProxmoxSourceConfig):
+        return ProxmoxConnector(
+            source.url,
+            source.token_id,
+            secret,
+            clock,
+            zone=source.zone,
+            ca=source.ca,
             ttl_seconds=ttl,
         )
     return DockerConnector(source.url, clock, zone=source.zone, ttl_seconds=ttl)

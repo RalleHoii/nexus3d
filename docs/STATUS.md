@@ -767,6 +767,19 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   five-minute averages, retention with the status before the window, the API and the
   area), `historyText.test.ts`, console test for the section.
 
+### Proxmox connector (ADR 0031, approved 2026-10-24)
+
+- Source kind `proxmox`: HTTPS base URL, token ID, optional CA (PEM), zone; only GET of
+  the version and the cluster's resources; the token's secret encrypted, never shown or
+  exported, removed with its source; nodes, VMs and LXC with status, "runs on" and load.
+  Settings → Proxmox; quickstart with the `pveum` commands for a read-only token.
+- Tests: `test_proxmox.py` (mapping, statuses, load, only two fixed GETs with the token,
+  "auth" without or with a refused token, odd answers, configuration checks, a local
+  HTTPS server trusted only through the given CA, the token stored sealed, built into
+  the source, not exported, administrators only, removed with its source, resealed),
+  `Proxmox.test.tsx`.
+- Not tried against a real Proxmox yet (no instance here): please try it and report.
+
 ## Open (maintainer)
 
 Decided 2026-10-24: the non-sticky "simulated" flag (ADR 0028) and the post-processing

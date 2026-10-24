@@ -1,0 +1,204 @@
+"""Proxmox VE through its API with a token (ADR 0031).
+
+Read-only in two independent ways:
+
+1. The token should hold only the role ``PVEAuditor`` (read everything, change
+   nothing); the quickstart says how to make one.
+2. This client sends only ``GET`` to two fixed paths: the version (to tell "reachable")
+   and the cluster's resources (nodes, VMs and containers with status and load, in one
+   answer). Nothing from a user or the infrastructure becomes a path.
+
+Everything in the answer is untrusted: only expected fields are taken, typed and
+bounded; names are cut and shown as text.
+"""
+
+import ssl
+from collections.abc import Mapping, Sequence
+from typing import Any, ClassVar
+
+import httpx2
+
+from nexus3d.connectors.base import (
+    Connector,
+    InventorySnapshot,
+    RelationRecord,
+    ResourceRecord,
+    StatusObservation,
+)
+from nexus3d.domain import AttributeValue, Capability, Load, RelationType, ResourceType, Status
+from nexus3d.domain.clock import Clock
+
+TIMEOUT_SECONDS = 10.0
+MAX_RESOURCES = 2000
+VERSION = "/api2/json/version"
+RESOURCES = "/api2/json/cluster/resources"
+
+_KINDS = {"node": ResourceType.HOST, "qemu": ResourceType.VM, "lxc": ResourceType.CONTAINER}
+
+
+class ProxmoxAuthError(PermissionError):
+    """No token stored, or Proxmox refused it."""
+
+
+def external_id(item: Mapping[str, Any]) -> str | None:
+    kind = item.get("type")
+    if kind == "node":
+        node = item.get("node")
+        return f"node/{node}" if isinstance(node, str) and node else None
+    vmid = item.get("vmid")
+    if kind in ("qemu", "lxc") and isinstance(vmid, int) and not isinstance(vmid, bool):
+        return f"{kind}/{vmid}"
+    return None
+
+
+def status_of(item: Mapping[str, Any]) -> tuple[Status, str]:
+    text = str(item.get("status") or "")[:50]
+    if item.get("type") == "node":
+        return (
+            Status.HEALTHY
+            if text == "online"
+            else Status.DOWN
+            if text == "offline"
+            else Status.UNKNOWN
+        ), text
+    match text:
+        case "running":
+            return Status.HEALTHY, text
+        case "paused" | "suspended":
+            return Status.DEGRADED, text
+        case "stopped":
+            return Status.DOWN, text
+    return Status.UNKNOWN, text
+
+
+def _number(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, int | float) or value < 0:
+        return None
+    return float(value)
+
+
+def load_of(item: Mapping[str, Any], at: Any) -> Load | None:
+    """CPU (Proxmox's share of the cores, times the cores) and memory, while running."""
+    if item.get("status") not in ("running", "online"):
+        return None
+    share = _number(item.get("cpu"))
+    cores = _number(item.get("maxcpu"))
+    memory = _number(item.get("mem"))
+    limit = _number(item.get("maxmem"))
+    cpus = int(cores) if cores and 0 < cores <= 4096 else None
+    return Load(
+        at=at,
+        cpu=min(share, 1.0) * cpus if share is not None and cpus else None,
+        cpus=cpus,
+        memory=int(memory) if memory is not None and memory < 2**60 else None,
+        memory_limit=int(limit) if limit and limit < 2**60 else None,
+    )
+
+
+class ProxmoxConnector(Connector):
+    kind: ClassVar[str] = "proxmox"
+    capabilities: ClassVar[frozenset[Capability]] = frozenset(
+        {Capability.SYNC_RESOURCES, Capability.GET_STATUS}
+    )
+
+    def __init__(
+        self,
+        url: str,
+        token_id: str,
+        secret: str | None,
+        clock: Clock,
+        *,
+        zone: str | None = None,
+        ca: str | None = None,
+        ttl_seconds: int = 180,
+        http_client: httpx2.AsyncClient | None = None,
+    ) -> None:
+        """``secret``: the token's secret (None: not stored yet, every read fails with
+        "auth"). ``ca``: the certificate authority in PEM to trust instead of the
+        system's. ``http_client`` is for tests."""
+        self._base = url.rstrip("/")
+        self._token_id = token_id
+        self._secret = secret
+        self._clock = clock
+        self._zone = zone
+        self._ttl = ttl_seconds
+        verify: ssl.SSLContext | bool = ssl.create_default_context(cadata=ca) if ca else True
+        self._client = http_client or httpx2.AsyncClient(
+            timeout=TIMEOUT_SECONDS, verify=verify, follow_redirects=False
+        )
+        self._load: dict[str, Load] = {}
+
+    async def _get(self, path: str) -> Any:
+        """The only request this connector makes: GET of a fixed path."""
+        if path not in (VERSION, RESOURCES):
+            raise ValueError("not a path this connector reads")
+        if not self._secret:
+            raise ProxmoxAuthError("no token stored for this source")
+        response = await self._client.get(
+            f"{self._base}{path}",
+            headers={"Authorization": f"PVEAPIToken={self._token_id}={self._secret}"},
+        )
+        response.raise_for_status()
+        try:
+            body = response.json()
+        except ValueError:
+            return None
+        return body.get("data") if isinstance(body, dict) else None
+
+    async def _items(self) -> list[Mapping[str, Any]]:
+        data = await self._get(RESOURCES)
+        items = [i for i in data if isinstance(i, dict)] if isinstance(data, list) else []
+        return [
+            i
+            for i in items[:MAX_RESOURCES]
+            if i.get("type") in _KINDS and not i.get("template") and external_id(i)
+        ]
+
+    # --- Inventory ---
+
+    async def sync_resources(self) -> InventorySnapshot:
+        items = await self._items()
+        resources: list[ResourceRecord] = []
+        relations: list[RelationRecord] = []
+        nodes = {str(i.get("node")) for i in items if i.get("type") == "node"}
+        for item in items:
+            ext = external_id(item)
+            if ext is None:
+                continue
+            kind = item["type"]
+            name = str(item.get("name") or item.get("node") or ext)[:200]
+            attributes: dict[str, AttributeValue] = {"proxmox": kind}
+            node = item.get("node")
+            if isinstance(node, str) and node:
+                attributes["node"] = node[:100]
+            if isinstance(item.get("vmid"), int):
+                attributes["vmid"] = int(item["vmid"])
+            resources.append(ResourceRecord(ext, _KINDS[kind], name, self._zone, attributes))
+            if kind != "node" and isinstance(node, str) and node in nodes:
+                relations.append(RelationRecord(ext, f"node/{node}", RelationType.RUNS_ON))
+        return InventorySnapshot(resources=resources, relations=relations)
+
+    # --- Status and load ---
+
+    async def get_status(self) -> Sequence[StatusObservation]:
+        now = self._clock.now()
+        self._load = {}  # what cannot be read shows no load
+        await self._get(VERSION)
+        observations: list[StatusObservation] = []
+        loads: dict[str, Load] = {}
+        for item in await self._items():
+            ext = external_id(item)
+            if ext is None:
+                continue
+            status, text = status_of(item)
+            observations.append(StatusObservation(ext, "state", status, now, self._ttl, text))
+            if (load := load_of(item, now)) is not None:
+                loads[ext] = load
+        self._load = loads
+        return observations
+
+    def load(self) -> Mapping[str, Load]:
+        return self._load
+
+    async def close(self) -> None:
+        await self._client.aclose()

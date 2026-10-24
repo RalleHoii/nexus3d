@@ -31,10 +31,11 @@ export type ThemeName = NonNullable<Appearance["theme_default"]>;
 export type ConsoleSettings = Schemas["SettingsView"];
 export type ProbeSource = Schemas["ProbeSourceConfig"];
 export type DockerSource = Schemas["DockerSourceConfig"];
+export type ProxmoxSource = Schemas["ProxmoxSourceConfig"];
 export type ManualSource = Schemas["ManualSourceConfig"];
 export type ManualResource = Schemas["ManualResource"];
 export type AgentSource = Schemas["AgentSourceConfig"];
-export type SourceConfig = ProbeSource | DockerSource | AgentSource | ManualSource;
+export type SourceConfig = ProbeSource | DockerSource | AgentSource | ManualSource | ProxmoxSource;
 export type AssistantUpdate = Schemas["AssistantUpdate"];
 export type ImportPreview = Schemas["ImportPreview"];
 export type ImportMode = Schemas["ImportRequest"]["mode"];
@@ -244,6 +245,8 @@ export const api = {
   setDemo: (enabled: boolean) =>
     request<ConsoleSettings>("PUT", "/api/v1/settings/demo", undefined, { enabled }),
   /** `revision` of the settings the list is based on: refused (409) if they changed since. */
+  setSourceToken: (name: string, secret: string | null) =>
+    request<ConsoleSettings>("PUT", `/api/v1/settings/sources/${id(name)}/token`, undefined, { secret }),
   setSources: (sources: SourceConfig[], revision: string) =>
     request<ConsoleSettings>("PUT", "/api/v1/settings/sources", undefined, { sources, revision }),
   setAssistant: (update: AssistantUpdate) =>

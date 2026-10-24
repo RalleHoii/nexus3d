@@ -19,6 +19,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from nexus3d.config import (
@@ -236,15 +237,53 @@ def set_api_key(session: Session, key: str | None, now: datetime, vault: Vault |
     _put(session, ASSISTANT_KEY, vault.seal(ASSISTANT_KEY, key), now)
 
 
+SOURCE_TOKEN = "source-token:"  # noqa: S105 (a row name)
+"""Prefix of the rows holding a source's token secret (ADR 0031), sealed."""
+
+
+def source_token(session: Session, vault: Vault, source: str) -> str | None:
+    row = session.get(SettingRow, SOURCE_TOKEN + source)
+    return vault.open(SOURCE_TOKEN + source, row.value) if row else None
+
+
+def source_token_version(session: Session, source: str) -> str | None:
+    """Changes with the stored token (so the source is built again); never the secret."""
+    row = session.get(SettingRow, SOURCE_TOKEN + source)
+    return hashlib.sha256(row.value.encode()).hexdigest()[:16] if row else None
+
+
+def source_tokens(session: Session) -> set[str]:
+    """The sources with a token stored."""
+    return {
+        row.key.removeprefix(SOURCE_TOKEN)
+        for row in session.scalars(
+            select(SettingRow).where(SettingRow.key.startswith(SOURCE_TOKEN))
+        )
+    }
+
+
+def set_source_token(
+    session: Session, source: str, secret: str | None, now: datetime, vault: Vault | None
+) -> None:
+    if secret is None:
+        if row := session.get(SettingRow, SOURCE_TOKEN + source):
+            session.delete(row)
+        return
+    if vault is None:
+        raise ValueError("a token is stored only encrypted")
+    _put(session, SOURCE_TOKEN + source, vault.seal(SOURCE_TOKEN + source, secret), now)
+
+
 SECRET_ROWS = (ASSISTANT_KEY,)
-"""Settings rows that hold secrets (sealed by the vault)."""
+"""Settings rows that hold secrets (sealed by the vault), beside the source tokens."""
 
 
 def reseal(session: Session, vault: Vault, now: datetime) -> int:
     """Seal plain-text secrets of older versions and secrets of an old key with the
     current one. Returns how many were written again."""
     count = 0
-    for name in SECRET_ROWS:
+    names = [*SECRET_ROWS, *(SOURCE_TOKEN + s for s in source_tokens(session))]
+    for name in names:
         row = session.get(SettingRow, name)
         if row is not None and (sealed := vault.reseal(name, row.value)) is not None:
             row.value, row.updated_at = sealed, now
