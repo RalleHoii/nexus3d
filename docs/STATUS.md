@@ -671,6 +671,36 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   `e2e/rehearsal.spec.ts` (what if → rehearse → simulated incident → stop; a scenario
   written in the editor plays).
 
+- Independent review: 2 high, 4 medium, 6 low findings, all addressed with tests that
+  fail without the fix: a rehearsal next to a real outage flagged the real incident
+  as simulated for good, so its alerts said "not a real outage" (now flagged only
+  while nothing in it really fails; this changes ADR 0009's sticky flag, recorded in
+  ADR 0028); a scoped operator could not save scenarios while any outside the area
+  existed (now only the own are sent, the others kept); scenarios and a running
+  rehearsal showed names outside the area to scoped users; Stop cancelled an
+  evaluation midway, so two ran at once (now it runs to its end under the lock; the
+  overlay is locked against the worker thread); a Stop during the start left a task
+  playing on, a failed start blocked the next; the editor rounded stored durations
+  and read an empty field as 0 seconds, and closed without asking; a what-if of a
+  removed resource kept the view dimmed; a test passed regardless of the role; a
+  scoped operator could stop a rehearsal outside the area; a natural end was not
+  audited. The overlay race is fixed without a test (not reproducible on demand).
+
+### Load in the city (ADR 0018 addendum, M7b)
+
+- The agent's one-shot stats (already in ADR 0025's operation list) give CPU (from two
+  readings a sync apart) and memory of up to 64 running containers per server, within
+  15 s a sync and never at the cost of the status; the demo reports fictional load,
+  none while a resource is down. `GET /api/v1/load` serves the readings in the user's
+  area, in memory only, none older than 3 minutes.
+- City: a column of light on each building's front shows the CPU in use of what it
+  may use (accent from 85 %); height still means what depends on it. Detail panel:
+  "CPU 0.42 of 2 cores · memory 310 MB of 2 GB (15 %)".
+- Tests: `test_load.py` (parsing untrusted stats: types, negatives, restarts, caps,
+  cgroup v1 and v2, deep nesting; bounds and timeouts through an agent; the socket
+  proxy reports none; the demo; scope and age over HTTP), `city/load.test.ts`,
+  console tests for the detail panel.
+
 ## Open (maintainer)
 
 Decided 2026-10-23: ADR 0017 and 0019–0025 accepted; stage 2e approved (changes ADR

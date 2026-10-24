@@ -90,6 +90,16 @@ export function useScenarios(enabled: boolean) {
   });
 }
 
+/** What resources use now, where a source reports it (ADR 0018); by resource id. */
+export function useLoad() {
+  return useQuery({
+    queryKey: ["load"],
+    queryFn: async ({ signal }) => new Map((await api.load(signal)).items.map((l) => [l.resource_id, l])),
+    refetchInterval: REFRESH_MS,
+    retry: false,
+  });
+}
+
 /** What depends on a resource (ADR 0028): reads only, fresh on every change. */
 export function useWhatIf(id: string | null) {
   return useQuery({
@@ -97,6 +107,7 @@ export function useWhatIf(id: string | null) {
     queryFn: () => api.whatIf(id ?? ""),
     enabled: id !== null,
     staleTime: 0,
+    retry: false, // a resource gone or out of the area: 404 at once
   });
 }
 

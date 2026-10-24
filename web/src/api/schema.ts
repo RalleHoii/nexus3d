@@ -1466,7 +1466,8 @@ export interface paths {
         };
         /**
          * Get Rehearsal
-         * @description Whether a rehearsal runs: everyone sees it (its statuses are marked simulated).
+         * @description Whether a rehearsal runs: everyone sees that it does (its statuses are marked
+         *     simulated); what it is about only where it stays in the user's area.
          */
         get: operations["getRehearsal"];
         put?: never;
@@ -1602,11 +1603,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Scenarios */
+        /**
+         * List Scenarios
+         * @description The scenarios; for a scoped user only those within the user's area.
+         */
         get: operations["listScenarios"];
         /**
          * Set Scenarios
-         * @description Replace the scenarios. A scoped operator names only resources of their area.
+         * @description Replace the scenarios the user sees. A scoped operator names only resources of
+         *     their area; the scenarios outside it stay as they are.
          */
         put: operations["setScenarios"];
         post?: never;

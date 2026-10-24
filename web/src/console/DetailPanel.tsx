@@ -1,7 +1,8 @@
 import { type ReactNode, useEffect, useRef } from "react";
 
 import type { Relation, Resource } from "../api/client";
-import { useResource } from "../api/queries";
+import { useLoad, useResource } from "../api/queries";
+import { loadParts } from "../city/load";
 import { SHARED_ZONE } from "../topology/layout";
 import { RELATION_VERB, STATUS_LABEL, TYPE_LABEL } from "../topology/vocabulary";
 import { StatusIcon } from "../ui/StatusIcon";
@@ -98,6 +99,7 @@ export function DetailPanel({ resourceId, byId, onSelect, onInvestigation, onClo
   actions?: DetailActions;
 }) {
   const { data, isError } = useResource(resourceId);
+  const load = useLoad().data?.get(resourceId);
   const heading = useRef<HTMLHeadingElement>(null);
   const focusHeading = useRef(false);
   const loaded = data?.id === resourceId;
@@ -249,6 +251,17 @@ export function DetailPanel({ resourceId, byId, onSelect, onInvestigation, onClo
               </ul>
             )}
           </Section>
+
+          {load && loadParts(load).length > 0 ? (
+            <Section title="Load">
+              <p className="text-sm">{loadParts(load).join(" · ")}</p>
+              <p className="mono-label mt-0.5 normal-case text-faint">
+                <time dateTime={load.at} title={localTime(load.at)}>
+                  measured {timeAgo(load.at)}
+                </time>
+              </p>
+            </Section>
+          ) : null}
 
           {(data.relations_out.length > 0 || data.relations_in.length > 0) && (
             <Section title="Relations">

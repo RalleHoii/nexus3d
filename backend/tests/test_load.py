@@ -54,7 +54,7 @@ def test_cpu_comes_from_two_readings_and_memory_leaves_out_the_cache(clock: Fixe
 def test_untrusted_numbers_are_dropped_not_guessed(clock: FixedClock) -> None:
     before = Reading(10, 100)
     for bad in (
-        stats(True, 200),  # type: ignore[arg-type]
+        stats(True, 200),
         stats(-5, 200),
         stats("50", 200),  # type: ignore[arg-type]
         stats(50, 100),  # no time passed on the host

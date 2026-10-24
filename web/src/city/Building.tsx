@@ -56,6 +56,7 @@ export function Building({
   animate,
   rise = null,
   shadows = false,
+  load = null,
   onSelect,
   onHover,
   onMenu,
@@ -76,6 +77,8 @@ export function Building({
   rise?: number | null;
   /** Cast and take shadows (full effects). */
   shadows?: boolean;
+  /** CPU in use, of what it may use (0 to 1); null: no source reports it. */
+  load?: number | null;
   onSelect: (id: string) => void;
   onHover: (id: string | null) => void;
   onMenu?: (id: string, at: Point2) => void;
@@ -172,6 +175,26 @@ export function Building({
         </mesh>
         );
       })}
+      {load === null ? null : (
+        // A column of light on the front: how much of its CPU it uses now.
+        <group position={[0, 0, d / 2 + 0.04]}>
+          <mesh position={[0, h / 2, 0]}>
+            <boxGeometry args={[0.16, h, 0.03]} />
+            <meshBasicMaterial color={look.edge} transparent opacity={dimmed ? 0.05 : 0.35} depthWrite={false} />
+          </mesh>
+          {/* Scaled, not rebuilt, when the load changes (every 15 s). */}
+          <mesh position={[0, (h * Math.max(load, 0.02)) / 2, 0.01]} scale={[1, h * Math.max(load, 0.02), 1]}>
+            <boxGeometry args={[0.16, 1, 0.03]} />
+            <meshBasicMaterial
+              key={dimmed ? "see-through" : "solid"}
+              color={load >= 0.85 ? ember : look.emissive}
+              transparent={dimmed}
+              opacity={dimmed ? 0.15 : 1}
+              toneMapped={false}
+            />
+          </mesh>
+        </group>
+      )}
       </group>
       {look.ring && !dimmed ? <Ring radius={radius} color={look.ring} animate={animate} /> : null}
       {selected ? (

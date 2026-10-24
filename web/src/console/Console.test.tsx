@@ -251,6 +251,7 @@ let simulation: Simulation | null = null;
 let rehearsal: Rehearsal | null = null;
 let scenarios: Scenario[] = [];
 let posted: { url: string; body: unknown }[] = [];
+let withLoad = false;
 
 const runningRehearsal: Rehearsal = {
   running: true,
@@ -275,6 +276,7 @@ beforeEach(() => {
   rehearsal = null;
   scenarios = [];
   posted = [];
+  withLoad = false;
   started = run;
   cancelled = false;
   startBody = null;
@@ -306,6 +308,11 @@ beforeEach(() => {
         return respond({ items: [statusEvent, openedEvent], next_cursor: null });
       }
       if (url === "/api/v1/simulation" && simulation) return respond(simulation);
+      if (url === "/api/v1/load" && withLoad) {
+        return respond({
+          items: [{ resource_id: "1", at: "2026-01-15T12:00:00Z", cpu: 0.5, cpus: 2, memory: 314572800, memory_limit: null }],
+        });
+      }
       if (url === "/api/v1/whatif/2" && init?.method === "POST") {
         return respond({
           resource_id: "2",
@@ -531,7 +538,8 @@ describe("Console", () => {
   });
 
   it("lets viewers ask what if, but not rehearse or stop", async () => {
-    rehearsal = runningRehearsal;
+    // None runs: the button would be offered to an operator here.
+    rehearsal = { running: false, steps: 0, done: 0 };
     const client = signedIn("viewer");
     render(
       <QueryClientProvider client={client}>
@@ -550,8 +558,46 @@ describe("Console", () => {
       expect(banner.textContent).toContain("shop-api");
     });
     expect(within(banner).queryByRole("button", { name: "Rehearse this failure" })).toBeNull();
+  });
+
+  it("shows viewers a running rehearsal without Stop", async () => {
+    rehearsal = runningRehearsal;
+    const client = signedIn("viewer");
+    render(
+      <QueryClientProvider client={client}>
+        <Console />
+      </QueryClientProvider>,
+    );
     const running = await screen.findByRole("status", { name: "Rehearsal" });
+    expect(running.textContent).toContain("postgres down");
     expect(within(running).queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
+  it("offers no Stop for a rehearsal outside the area", async () => {
+    rehearsal = { ...runningRehearsal, name: null, title: "A rehearsal", actor: null };
+    renderConsole();
+    const running = await screen.findByRole("status", { name: "Rehearsal" });
+    expect(running.textContent).toContain("Rehearsal running: A rehearsal, until");
+    expect(within(running).queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
+  it("drops the what-if of a resource that disappears", async () => {
+    rehearsal = { running: false, steps: 0, done: 0 };
+    const client = renderConsole();
+    fireEvent.contextMenu(await row("postgres"), { clientX: 40, clientY: 200 });
+    fireEvent.click(
+      within(screen.getByRole("menu", { name: "Actions for postgres" })).getByRole("menuitem", {
+        name: "What if this fails?",
+      }),
+    );
+    await screen.findByRole("status", { name: "What if" });
+    topology = { ...baseTopology, resources: [api, grafana], relations: [] };
+    act(() => {
+      void client.invalidateQueries({ queryKey: ["topology"] });
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("status", { name: "What if" })).toBeNull();
+    });
   });
 
   it("offers scenarios in the Simulate menu without demo faults", async () => {
@@ -574,6 +620,22 @@ describe("Console", () => {
     await screen.findByRole("status", { name: "Rehearsal" });
     expect(posted).toEqual([{ url: "/api/v1/rehearsal/scenarios/db-chain", body: null }]);
     expect(screen.getByRole("button", { name: "Simulate (1)" })).toBeDefined();
+  });
+
+  it("shows the load a source measured (ADR 0018)", async () => {
+    withLoad = true;
+    renderConsole();
+    fireEvent.click(await row("shop-api"));
+    const panel = await screen.findByRole("complementary", { name: "Resource details" });
+    expect((await within(panel).findByText(/CPU 0.50 of 2 cores/)).textContent).toBe("CPU 0.50 of 2 cores · memory 300 MB");
+  });
+
+  it("has no load section where no source measures load", async () => {
+    renderConsole();
+    fireEvent.click(await row("shop-api"));
+    const panel = await screen.findByRole("complementary", { name: "Resource details" });
+    await within(panel).findByText("Signals");
+    expect(within(panel).queryByText("Load")).toBeNull();
   });
 
   it("investigates a resource and shows the cited report", async () => {

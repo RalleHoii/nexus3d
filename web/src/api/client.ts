@@ -89,6 +89,7 @@ export type ServerJoin = Schemas["JoinView"];
 export type ServerInput = Schemas["ServerInput"];
 export type DiscoveryInput = Schemas["DiscoveryInput"];
 export type WhatIf = Schemas["WhatIfView"];
+export type Load = Schemas["LoadView"];
 export type Rehearsal = Schemas["RehearsalView"];
 export type Scenario = Schemas["ScenarioConfig"];
 export type ProposalOperation = Schemas["OperationView"];
@@ -199,6 +200,7 @@ export const api = {
   events: (signal?: AbortSignal) => getJson<EventPage>("/api/v1/events?limit=100", signal),
   simulation: getSimulation,
   activateFault: (name: string) => request<Simulation>("PUT", fault(name)),
+  load: (signal?: AbortSignal) => getJson<{ items: Load[] }>("/api/v1/load", signal),
   // --- what if, rehearsals and scenarios (ADR 0028) ---
   whatIf: (resourceId: string) => request<WhatIf>("POST", `/api/v1/whatif/${id(resourceId)}`),
   rehearsal: (signal?: AbortSignal) => getJson<Rehearsal>("/api/v1/rehearsal", signal),

@@ -139,3 +139,15 @@ lamps), 2328 with shadows before they were drawn only on change; Plain 3 fps (wa
 Idle cities draw nothing; a real-GPU measurement is still open, and instancing remains
 the next step if the budget is missed there.
 
+### Addendum 2026-10-24: load (M7b)
+
+Load is now reported: CPU and memory of running containers read through an agent
+(one-shot stats, ADR 0025; CPU from two readings a sync apart; at most 64 containers
+a server, at most 15 seconds a sync, never at the cost of the status), and fictional
+values in the demo. Height keeps meaning what depends on a resource, so load shows as
+a **column of light on the building's front**: the CPU in use, of the cores it may
+use, in the theme's window light, in the accent from 85 %. The detail panel lists CPU
+and memory with the time measured. Buildings without a measurement have no column,
+and the legend says when nothing reports load. Readings are kept in memory only
+(`GET /api/v1/load`, in the user's area, nothing older than 3 minutes); a socket
+proxy (ADR 0014) cannot read stats, so only agents report load.

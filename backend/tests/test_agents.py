@@ -330,8 +330,10 @@ def test_the_docker_connector_reads_through_the_agent(
             "list_networks",
             "ping",
             "list_containers",
+            "container_stats",  # the load of the running container (ADR 0018)
         ]
-        assert all("params" not in r for r in agent.requests)
+        assert all("params" not in r for r in agent.requests[:-1])
+        assert agent.requests[-1]["params"] == {"id": CID}
         await pipe.to_hub.put(None)
         await serving
         answering.cancel()

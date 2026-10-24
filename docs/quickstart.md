@@ -236,7 +236,9 @@ off per server. If it says the agent "sees only its container network", start it
 **City** (the default 3D view), **Topology**, **List** and **Audit** are in the header;
 the choice is kept in this browser. In the city, a zone is a district and a resource a
 building: its shape tells the type (the legend lists them), its light the status, and
-it stands taller the more depends on it. The legend also chooses the **effects**: Auto
+it stands taller the more depends on it. On servers with an agent (and in the demo) a
+column of light on the front shows the CPU in use; the detail panel lists CPU and
+memory. The legend also chooses the **effects**: Auto
 (shadows and glow, dropped when frames get slow), Shadows and glow, or Plain for weak
 graphics. Without WebGL the console opens the list.
 

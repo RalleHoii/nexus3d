@@ -60,6 +60,9 @@ First version for self-hosters.
   or move things and it proposes the changes as a card in the conversation, built
   from your own words and checked like a click; Apply writes them, Undo takes them
   back. It never changes the infrastructure.
+- Load (ADR 0018, M7b): servers with an agent report CPU and memory of their running
+  containers; the city shows the CPU in use as a column of light on each building,
+  the detail panel shows both. The demo has fictional load.
 - What if and rehearsals (ADR 0028): **What if this fails?** in every resource menu
   highlights everything that depends on it; **Rehearse this failure** and scenarios
   (Simulate → Edit scenarios…) let your own resources fail, simulated, step by step,

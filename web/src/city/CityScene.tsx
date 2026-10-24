@@ -3,7 +3,8 @@ import { Canvas, type ThreeEvent, useFrame, useThree } from "@react-three/fiber"
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Color, Fog, Vector3 } from "three";
 
-import type { Resource, Topology } from "../api/client";
+import type { Load, Resource, Topology } from "../api/client";
+import { useLoad } from "../api/queries";
 import { type Anchor, Animator, CameraRig, DragLine, LabelLayer, LabelProjector, TestProbe } from "../scene/common";
 import { CLICK_SLOP, type Drag, type Point2, useRightClick } from "../scene/gestures";
 import { THEMES } from "../theme/themes";
@@ -17,6 +18,7 @@ import { Building } from "./Building";
 import { DistrictBlock, StreetLamps, Streets } from "./Ground";
 import { BASE, topOf } from "./looks";
 import { cityLayout } from "./layout";
+import { cpuShare } from "./load";
 
 const Effects = lazy(() => import("./Effects"));
 
@@ -89,11 +91,14 @@ function Legend({
   effects,
   onEffects,
   slow,
+  loads,
 }: {
   light: boolean;
   effects: EffectsChoice;
   onEffects: (choice: EffectsChoice) => void;
   slow: boolean;
+  /** Whether any building shows load. */
+  loads: boolean;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -114,7 +119,10 @@ function Legend({
           <p className="mb-1 mt-2 text-fg">Lines</p>
           <p>Arcs: dependencies, lights flow towards what is needed (red where it is down). On the ground: runs on, member of.</p>
           <p className="mt-2 text-faint">
-            Height shows the type, and grows with how much depends on it; not load: no source reports load yet.
+            Height shows the type, and grows with how much depends on it.{" "}
+            {loads
+              ? "The column of light on the front: CPU in use, of what it may use (bright accent from 85 %), where an agent or the demo measures it."
+              : "No source reports load yet; with an agent, a column of light shows the CPU in use."}
           </p>
           <fieldset className="mt-3">
             <legend className="mb-1 text-fg">Effects</legend>
@@ -159,6 +167,10 @@ function Legend({
  * type and its light by status; arcs for dependencies. Same interactions as the
  * topology: select, menus, connect by dragging, focus.
  */
+function shareOf(load: Load | undefined): number | null {
+  return load ? cpuShare(load) : null;
+}
+
 export default function CityScene({
   topology,
   visibleIds,
@@ -190,6 +202,7 @@ export default function CityScene({
 }) {
   const themeId = useThemeId();
   const theme = THEMES[themeId];
+  const load = useLoad().data;
   const animate = useMemo(() => !prefersReducedMotion(), []);
   const shownIds = focusIds ?? visibleIds;
   const city = useMemo(
@@ -450,6 +463,7 @@ export default function CityScene({
               ember={theme.tokens.ember}
               animate={animate}
               shadows={full}
+              load={shareOf(load?.get(r.id))}
               rise={animate ? (intro ? ((lot.x + lot.z) / (city.width + city.depth + 1) + 0.5) * (INTRO_SECONDS - 0.9) : 0) : null}
               onSelect={select}
               onHover={setHoveredId}
@@ -482,7 +496,7 @@ export default function CityScene({
         ) : null}
       </Canvas>
       <LabelLayer anchors={anchors} elements={elements} />
-      <Legend light={theme.light} effects={effects} onEffects={setEffects} slow={slow} />
+      <Legend light={theme.light} effects={effects} onEffects={setEffects} slow={slow} loads={(load?.size ?? 0) > 0} />
     </div>
   );
 }
