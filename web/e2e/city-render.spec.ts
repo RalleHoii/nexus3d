@@ -6,7 +6,7 @@ import { apiCall } from "./helpers";
 // an orbit is no click, frames run only while something moves, a hover builds no new
 // buffers, and the invisible hit boxes are not drawn.
 
-type Stats = { frames: number; mismatched: number; hatched: number; invisible: number };
+type Stats = { frames: number; mismatched: number; hatched: number; invisible: number; shadows: boolean };
 type Probe = { project: (id: string) => { x: number; y: number } | null; stats: () => Stats };
 type Gl = { created: number };
 
@@ -124,3 +124,26 @@ test("an orbit on the ground keeps the selection, a click clears it", async ({ p
   await page.mouse.click(ground.x - 160, ground.y + 60);
   await expect(details(page)).toBeHidden();
 });
+
+test("Auto keeps shadows when frames come only now and then", async ({ page }) => {
+  // Review of the city upgrade: pauses between on-demand frames counted as slow frames.
+  await page.evaluate(() => {
+    window.localStorage.removeItem("nexus3d.city-effects");
+  });
+  await page.reload();
+  await page.waitForFunction(() => "__nexus3d" in window);
+  await page.waitForTimeout(2500);
+  const t = await topology(page);
+  const [a] = await Promise.all(t.resources.slice(0, 1).map((r) => at(page, r.id)));
+  if (!a) throw new Error("not in the city");
+  for (let i = 0; i < 14; i++) {
+    await page.mouse.move(a.x, a.y);
+    await page.waitForTimeout(300);
+    await page.mouse.move(5, 400);
+    await page.waitForTimeout(300);
+  }
+  expect((await stats(page)).shadows).toBe(true);
+  await page.getByRole("button", { name: "Legend" }).click();
+  await expect(page.getByText("Plain in this session: frames were slow here.")).toHaveCount(0);
+});
+

@@ -6,10 +6,13 @@ import type { Group, Mesh } from "three";
 import type { ResourceType, Status } from "../api/client";
 import { CLICK_SLOP, type Point2 } from "../scene/gestures";
 import type { ThemeId } from "../theme/themes";
-import type { Lot } from "./layout";
+import { LOT, type Lot } from "./layout";
 import { BASE, lookOf, type Part, partsOf } from "./looks";
 
 const RISE_SECONDS = 0.8;
+/** Largest ring radius: the selection ring (+0.38) and a pulsing "down" ring stay
+ * inside half a lot. */
+export const RING_MAX = LOT / 2 - 0.4;
 
 function Geometry({ part }: { part: Part }) {
   switch (part.kind) {
@@ -83,7 +86,8 @@ export function Building({
   const parts = useMemo(() => partsOf(type, w, d, h), [type, w, d, h]);
   const look = useMemo(() => lookOf(theme, status), [theme, status]);
   const opacity = dimmed ? Math.min(look.opacity, 0.15) : look.opacity;
-  const radius = Math.max(w, d) * 0.62;
+  // Rings stay on their own lot, also when they pulse (review of the city upgrade).
+  const radius = Math.min(Math.max(w, d) * 0.62, RING_MAX);
   const body = useRef<Group>(null);
   const born = useRef<number | null>(null);
   // Rises once when it first appears; afterwards it simply stands.
@@ -138,7 +142,7 @@ export function Building({
         // a change of either needs a new material, or the old shader stays.
         const program = `${opacity < 1 ? "see-through" : "solid"}-${map ? "map" : ""}-${emissiveMap ? "windows" : ""}`;
         return (
-        <mesh key={i} position={part.position} castShadow={shadows} receiveShadow={shadows}>
+        <mesh key={i} position={part.position} castShadow={shadows && opacity >= 1} receiveShadow={shadows}>
           <Geometry part={part} />
           <meshStandardMaterial
             key={program}

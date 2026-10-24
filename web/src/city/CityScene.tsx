@@ -1,5 +1,5 @@
-import { OrbitControls, PerformanceMonitor } from "@react-three/drei";
-import { Canvas, type ThreeEvent } from "@react-three/fiber";
+import { OrbitControls } from "@react-three/drei";
+import { Canvas, type ThreeEvent, useFrame, useThree } from "@react-three/fiber";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Color, Fog, Vector3 } from "three";
 
@@ -12,9 +12,10 @@ import { recall, remember } from "../ui/remember";
 import { StatusIcon } from "../ui/StatusIcon";
 import { type ArcColors, Arcs } from "./Arcs";
 import { classifyArcs, moving } from "./arcs";
+import { FrameJudge } from "./frames";
 import { Building } from "./Building";
 import { DistrictBlock, StreetLamps, Streets } from "./Ground";
-import { BASE } from "./looks";
+import { BASE, topOf } from "./looks";
 import { cityLayout } from "./layout";
 
 const Effects = lazy(() => import("./Effects"));
@@ -25,6 +26,31 @@ const NO_ZONES: readonly string[] = [];
 const NEAR = 30;
 /** How long the buildings take to rise on the first view, all together. */
 const INTRO_SECONDS = 2.2;
+
+/** Tells once when consecutive frames are slow (pauses of on-demand rendering ignored). */
+function SlowFrames({ onSlow }: { onSlow: () => void }) {
+  const judge = useMemo(() => new FrameJudge(), []);
+  useFrame((_, delta) => {
+    if (judge.add(delta)) onSlow();
+  });
+  return null;
+}
+
+/**
+ * Shadows are drawn again only when something that casts them changed (layout, status,
+ * filter, theme), or every frame while the buildings rise: an orbit alone redraws no
+ * shadow map.
+ */
+function ShadowUpdates({ live, version }: { live: boolean; version: readonly unknown[] }) {
+  const get = useThree((s) => s.get);
+  useEffect(() => {
+    const { gl, invalidate } = get();
+    gl.shadowMap.autoUpdate = live;
+    gl.shadowMap.needsUpdate = true;
+    invalidate();
+  }, [get, live, version]);
+  return null;
+}
 
 export type EffectsChoice = "auto" | "full" | "light";
 const CHOICES: readonly EffectsChoice[] = ["auto", "full", "light"];
@@ -107,7 +133,9 @@ function Legend({
                 </button>
               ))}
             </div>
-            {effects === "auto" && slow ? <p className="mt-1 text-faint">Plain for now: frames were slow here.</p> : null}
+            <p role="status" className="mt-1 text-faint">
+              {effects === "auto" && slow ? "Plain in this session: frames were slow here." : ""}
+            </p>
           </fieldset>
         </div>
       ) : null}
@@ -305,7 +333,7 @@ export default function CityScene({
       result.push({
         key: `resource:${r.id}`,
         x: lot.x,
-        y: BASE + lot.shape.h + 0.55 + (lot.slot % 2) * 0.45,
+        y: BASE + topOf(r.type, lot.shape.w, lot.shape.d, lot.shape.h) + 0.45 + (lot.slot % 2) * 0.45,
         z: lot.z,
         centered: true,
         dimmed: !shownIds.has(r.id),
@@ -337,6 +365,11 @@ export default function CityScene({
     [theme, scene],
   );
   const active = animate && (intro || moving(arcs, topology.resources, shownIds));
+  // A new value whenever something that casts shadows may have changed.
+  const shadowVersion = useMemo(
+    () => [city, topology.resources, shownIds, themeId, full],
+    [city, topology.resources, shownIds, themeId, full],
+  );
   const zoneMenuAt = (zone: string | null) => (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
     zoneMenu?.(zone, { x: e.nativeEvent.clientX, y: e.nativeEvent.clientY });
@@ -352,7 +385,7 @@ export default function CityScene({
       <Canvas
         frameloop={frameloop}
         camera={{ position: [0, 24, 20], fov: 38, near: 0.1, far: 5000 }}
-        shadows={full}
+        shadows={full ? "percentage" : false}
         dpr={[1, 2]}
         onPointerMissed={(event) => {
           if (event.type === "contextmenu") zoneMenu?.(null, { x: event.clientX, y: event.clientY });
@@ -379,6 +412,7 @@ export default function CityScene({
           shadow-camera-bottom={-span * 0.9}
           shadow-camera-far={span * 3}
           shadow-bias={-0.0005}
+          shadow-radius={3}
           shadow-intensity={scene.shadow}
         />
         {/* Empty streets: nothing selected (they catch clicks, so no "missed" event). */}
@@ -432,16 +466,18 @@ export default function CityScene({
         <Animator active={active} />
         <TestProbe locate={locate} candidates={candidates} />
         <LabelProjector anchors={anchors} elements={elements} always={hoveredId ? `resource:${hoveredId}` : null} />
-        {effects === "auto" ? (
-          <PerformanceMonitor
-            onDecline={() => {
+        {effects === "auto" && !slow ? (
+          <SlowFrames
+            onSlow={() => {
               setSlow(true);
             }}
           />
         ) : null}
-        {full ? (
+        {full ? <ShadowUpdates live={intro} version={shadowVersion} /> : null}
+        {/* Glow only in the night themes; light themes get their shadows without a second pass. */}
+        {full && scene.bloom > 0 ? (
           <Suspense fallback={null}>
-            <Effects bloom={scene.bloom} light={theme.light} />
+            <Effects bloom={scene.bloom} />
           </Suspense>
         ) : null}
       </Canvas>

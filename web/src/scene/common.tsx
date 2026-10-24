@@ -286,7 +286,7 @@ export function TestProbe({
             if (Boolean(material[key]) !== key in uniforms) mismatched += 1;
           }
         });
-        return { frames: frames.current, mismatched, hatched, invisible };
+        return { frames: frames.current, mismatched, hatched, invisible, shadows: gl.shadowMap.enabled };
       },
       project(id: string): { x: number; y: number } | null {
         const p = locate(id);

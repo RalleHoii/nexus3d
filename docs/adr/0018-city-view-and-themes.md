@@ -120,15 +120,22 @@ background, no shadows, a steep camera. Changed, and open to the maintainer's ve
   lamps and lanterns, and a vignette. This **reverses "no post-processing dependency"**
   above: `@react-three/postprocessing` (MIT) and `postprocessing` (Zlib) are added.
   Effects are a choice in the legend (Auto, Shadows and glow, Plain), kept per browser;
-  Auto starts with effects and drops to Plain when frames get slow (drei's
-  `PerformanceMonitor`). Plain is the first build's cost plus the blocks and lamps.
+  Auto starts with effects and drops to Plain for the session when consecutive frames
+  are slow (pauses of on-demand rendering do not count). Shadows are drawn again only
+  when layout, status, filter or theme change (every frame only while buildings rise);
+  see-through and filtered-out buildings cast none. The light themes get shadows but
+  no post-processing pass; the night themes get glow, a vignette and their tone
+  mapping (ACES) as without effects.
 - **Camera** at 30° instead of 40°, so buildings show their sides.
 - **On the first view** the buildings rise out of the ground within about two seconds
-  (not with reduced motion); later arrivals rise at once.
+  (not with reduced motion), and again when the console switches between a light and a
+  dark theme; a resource that arrives later rises in 0.8 seconds.
 - **Labels:** hosts and what needs attention from afar, the rest nearby or on hover,
   for every city size.
 
-Measured with software rendering, 300 resources: Plain 3 fps (was 4), Shadows and glow
-2 fps. Idle cities draw nothing; a real-GPU measurement is still open, and instancing
-remains the next step if the budget is missed there.
+Measured with software rendering, 300 resources (review): draw calls per frame 1025
+before the upgrade, 1385 Plain (+35 %, mostly the roof details, not the blocks and
+lamps), 2328 with shadows before they were drawn only on change; Plain 3 fps (was 4).
+Idle cities draw nothing; a real-GPU measurement is still open, and instancing remains
+the next step if the budget is missed there.
 

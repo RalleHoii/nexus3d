@@ -1,6 +1,6 @@
 import { Edges as Outline } from "@react-three/drei";
 import type { ThreeEvent } from "@react-three/fiber";
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { CanvasTexture, type InstancedMesh, Object3D, RepeatWrapping } from "three";
 
 import type { SceneLook } from "../theme/themes";
@@ -66,6 +66,12 @@ export function Streets({
     copy.needsUpdate = true;
     return copy;
   }, [scene.street, scene.edge, size]);
+  useEffect(
+    () => () => {
+      map?.dispose(); // the copy, not the shared texture it was made from
+    },
+    [map],
+  );
   return (
     <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.01, 0]} onClick={onClick} onContextMenu={onMenu} receiveShadow={shadows}>
       <planeGeometry args={[size, size]} />
@@ -141,8 +147,11 @@ export function StreetLamps({ districts, scene, glow }: { districts: readonly Di
       o.updateMatrix();
       heads.current?.setMatrixAt(i, o.matrix);
     });
-    if (posts.current) posts.current.instanceMatrix.needsUpdate = true;
-    if (heads.current) heads.current.instanceMatrix.needsUpdate = true;
+    for (const mesh of [posts.current, heads.current]) {
+      if (!mesh) continue;
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere(); // the lamps moved: culling must know where they are
+    }
   }, [points]);
   if (points.length === 0) return null;
   return (

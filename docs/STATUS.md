@@ -618,6 +618,15 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   with "Fit view" first, as a person would.
 - Software rendering, 300 resources: Plain 3 fps (was 4), full effects 2 fps. Real-GPU
   measurement still open; instancing is the next step if needed.
+- Independent review: 1 high, 3 medium, 10 low; fixed with tests: "Auto" switched
+  effects off on every machine (on-demand pauses counted as slow frames; now only
+  consecutive frames, `frames.ts`, and an E2E with sparse hovers); the composer dropped
+  the night themes' tone mapping (ACES added); filtered-out and glass buildings cast
+  shadows; the shadow map was redrawn every frame (now on change); rings reached under
+  neighbours; labels sat below antennas; lamps' bounds after moves; street texture
+  copies were not freed; the light themes ran a composer only for a vignette (dropped);
+  a removed shadow type warned in the console; the ADR's cost claim was wrong
+  (corrected with measured draw calls).
 
 ### The assistant creates (maintainer's request 2026-10-23)
 
@@ -644,6 +653,9 @@ Decided 2026-10-23: ADR 0017 and 0019–0025 accepted; stage 2e approved (change
 chooses; publishing the agent image is approved but waits for GitHub Actions;
 `main` follows `dev`.
 
+- Veto or keep: the city upgrade added `@react-three/postprocessing` (MIT) and
+  `postprocessing` (Zlib) for the glow, reversing ADR 0018's "no post-processing";
+  effects can be set to Plain in the legend either way.
 - Publish the agent image to ghcr.io (signed, with SBOM) once GitHub Actions runs again
   (end of the month); restore the triggers in `.github/workflows/ci.yml` then.
 - Measure `/?perf=300` on a real GPU (ADR 0008).

@@ -85,6 +85,25 @@ export function partsOf(type: ResourceType, w: number, d: number, h: number): Pa
   }
 }
 
+/** The highest point of a building with all its parts (antennas, beacons, crowns): its
+ * label floats above it. */
+export function topOf(type: ResourceType, w: number, d: number, h: number): number {
+  let top = h;
+  for (const part of partsOf(type, w, d, h)) {
+    const a = part.args as number[];
+    const half =
+      part.kind === "box"
+        ? (a[1] ?? 0) / 2
+        : part.kind === "sphere"
+          ? (a[0] ?? 0)
+          : part.kind === "cone"
+            ? (a[1] ?? 0) / 2
+            : (a[2] ?? 0) / 2;
+    top = Math.max(top, part.position[1] + half);
+  }
+  return top;
+}
+
 const hatches = new Map<string, CanvasTexture>();
 
 /** Diagonal stripes: "degraded" reads without colour too. */
