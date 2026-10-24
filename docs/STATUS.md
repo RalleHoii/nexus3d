@@ -628,6 +628,14 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   an address only the model wrote is dropped; earlier user messages count; no second
   model call unless asked; a used-up day is said), `ProposalCard.test.tsx`, and the
   chat E2E proposes, applies and takes back through the scripted model.
+- Independent review: no high findings; 4 medium and 6 low, all addressed with tests:
+  a clicked suggestion counted as the user's words (left out now); the proposal used
+  the account as it was when asked (now as it is then: disabled or narrowed accounts
+  get none); a proposal shown again named resources outside a narrowed area (hidden
+  now); a deleted conversation's words stayed in its proposals (removed, open ones
+  withdrawn); the proposal had no time limit of its own (60 s), a cancelled one stayed
+  "asking" (failed now, also after a restart); a long description could be cut inside
+  an address (cut between lines now); a refused Apply kept a stale card; wording.
 
 ## Open (maintainer)
 

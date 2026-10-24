@@ -3,8 +3,8 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import JSON, ForeignKey, Index, Integer, String, Text
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import JSON, ForeignKey, Index, Integer, String, Text, update
+from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from nexus3d.db import Base, UTCDateTime, str_enum
 from nexus3d.domain.ids import uuid7
@@ -49,3 +49,13 @@ class ProposalRow(Base):
 
 
 Index("ix_proposals_user_created", ProposalRow.user_id, ProposalRow.created_at)
+
+
+def recover_proposals(session: Session) -> int:
+    """Proposals left "asking" by a restart: failed (they still count for the day)."""
+    done = session.execute(
+        update(ProposalRow)
+        .where(ProposalRow.state == ProposalState.ASKING)
+        .values(state=ProposalState.FAILED)
+    )
+    return int(getattr(done, "rowcount", 0) or 0)

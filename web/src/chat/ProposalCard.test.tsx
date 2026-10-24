@@ -23,15 +23,21 @@ const open: Proposal = {
 
 let calls: { url: string; method: string }[];
 let served: Proposal;
+let refuse: boolean;
 
 beforeEach(() => {
   calls = [];
   served = open;
+  refuse = false;
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string, init?: RequestInit) => {
       const method = init?.method ?? "GET";
       calls.push({ url, method });
+      if (url.endsWith("/apply") && refuse) {
+        served = { ...open, stale: true };
+        return Promise.resolve(Response.json({ detail: "The inventory changed since the preview: ask again" }, { status: 409 }));
+      }
       if (url.endsWith("/apply")) return Promise.resolve(Response.json({ ...open, state: "applied" }));
       if (url.endsWith("/undo")) return Promise.resolve(Response.json({ ...open, state: "undone" }));
       return Promise.resolve(Response.json(served));
@@ -73,5 +79,14 @@ describe("changes the assistant proposes (ADR 0026, ADR 0024)", () => {
     await waitFor(() => {
       expect(screen.queryByRole("button", { name: /^Apply/ })).toBeNull();
     });
+  });
+
+  it("shows the proposal as it is now when applying is refused", async () => {
+    refuse = true;
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Apply 1 change" }));
+    expect(await screen.findByRole("alert")).toBeDefined();
+    expect(await screen.findByText(/The inventory changed since, or the proposal/)).toBeDefined();
+    expect(screen.queryByRole("button", { name: /^Apply/ })).toBeNull();
   });
 });

@@ -9,14 +9,14 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Response, status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from nexus3d.api import scope as area
 from nexus3d.api.assistant import require_assistant
 from nexus3d.api.context import AppContext, ContextDep
 from nexus3d.api.problems import PROBLEM_RESPONSES
-from nexus3d.api.security import CurrentUser, OperatorDep
+from nexus3d.api.security import CurrentUser, OperatorDep, refreshed
 from nexus3d.api.v1.proposals import make_proposal
 from nexus3d.audit.log import record
 from nexus3d.chat.answer import (
@@ -37,10 +37,12 @@ from nexus3d.chat.models import (
 )
 from nexus3d.chat.service import BusyError, ChatService, Question
 from nexus3d.diagnosis.views import EvidenceView
-from nexus3d.domain import AuditAction, AuditOutcome, IncidentState, Status
+from nexus3d.domain import AuditAction, AuditOutcome, IncidentState, Role, Status
 from nexus3d.incidents.queries import list_incidents
 from nexus3d.inventory.models import ResourceRow
 from nexus3d.inventory.queries import current_state
+from nexus3d.llm import LLMProvider
+from nexus3d.proposals.models import ProposalRow, ProposalState
 from nexus3d.tools.models import EvidenceRow, ToolCallRow
 from nexus3d.tools.registry import RunScope
 
@@ -212,6 +214,14 @@ def _delete(session: Session, chats: list[uuid.UUID]) -> None:
     if not chats:
         return
     runs = list(session.scalars(select(ChatMessageRow.id).where(ChatMessageRow.chat_id.in_(chats))))
+    # The conversation's words go with it: open proposals from it are withdrawn.
+    linked = select(ChatMessageRow.proposal_id).where(ChatMessageRow.id.in_(runs))
+    session.execute(
+        update(ProposalRow)
+        .where(ProposalRow.id.in_(linked), ProposalRow.state == ProposalState.OPEN)
+        .values(state=ProposalState.FAILED)
+    )
+    session.execute(update(ProposalRow).where(ProposalRow.id.in_(linked)).values(description=""))
     session.execute(delete(EvidenceRow).where(EvidenceRow.run_id.in_(runs)))
     session.execute(delete(ToolCallRow).where(ToolCallRow.run_id.in_(runs)))
     session.execute(delete(ChatMessageRow).where(ChatMessageRow.chat_id.in_(chats)))
@@ -335,8 +345,16 @@ def _claim(
         ][-MAX_HISTORY:]
         # A proposal is built from what the user typed in this conversation, never from
         # the model's words: only those can name an address (ADR 0024).
-        typed = [m.text for m in earlier if m.role is MessageRole.USER and m.text][-MAX_HISTORY:]
-        description = "\n".join([*typed, question])
+        # A suggestion of the model that the user clicked is the model's text, not theirs.
+        offered = {f.strip() for m in earlier for f in m.follow_ups if isinstance(f, str)}
+        typed = [
+            m.text
+            for m in [*earlier, None]
+            if m is not None and m.role is MessageRole.USER and m.text.strip() not in offered
+        ][-MAX_HISTORY:]
+        if question.strip() not in offered:
+            typed.append(question)
+        description = "\n".join(typed)
         incidents = _incidents(session, visible, ref_of)
         session.add(
             ChatMessageRow(
@@ -362,12 +380,18 @@ def _claim(
         _forget(session, user, keep=chat.id)
         view = _view(session, user, chat)
 
-        async def propose(text: str) -> tuple[uuid.UUID | None, str | None]:
+        async def propose(text: str, provider: LLMProvider) -> tuple[uuid.UUID | None, str | None]:
             with context.session_factory() as fresh:
+                # The account as it is now: its role and area may have changed meanwhile.
+                now_user = refreshed(fresh, user)
+                if now_user is None or not now_user.allows(Role.OPERATOR):
+                    return None, "proposals need the operator role"
+                if not text.strip():
+                    return None, "nothing you wrote describes changes"
                 try:
-                    made = await make_proposal(fresh, context, user, text)
+                    made = await make_proposal(fresh, context, now_user, text, provider=provider)
                 except HTTPException as exc:
-                    return None, str(exc.detail).rstrip(".").lower()[:120]
+                    return None, str(exc.detail).rstrip(".")[:120]
             return made.id, None
 
         q = Question(

@@ -104,9 +104,19 @@ proposals of ADR 0024, unchanged in their guarantees:
   or move things in the inventory). The chat model writes no operations itself.
 - The server then asks for a proposal exactly as "Describe (AI)" does, with the
   **user's own messages of the conversation** as the description, never the model's
-  words or anything read through tools. So an address (URL, host, port) can only come
-  from what the user typed; text read from infrastructure cannot add one. The proposal
-  model gets the same minimal context (names, types, zones under references).
+  words or anything read through tools. A suggested follow-up that the user clicked is
+  the model's text and is left out too. So an address (URL, host, port) comes only from
+  what the user typed (text the user copies from an answer and pastes in counts as
+  typed: the preview shows every address before Apply). The proposal model gets the
+  same minimal context (names, types, zones under references).
+- It is built for the account **as it is at that moment** (role, area, not disabled),
+  with the provider the answer came from, within 60 seconds of its own after the
+  answer's budget. A proposal shown again later hides operations naming resources the
+  user no longer sees. Deleting the conversation withdraws its open proposals and
+  removes its words from them. Proposals interrupted by a restart are failed.
+- The model alone decides that the user asked for changes; injected text can make it
+  propose without being asked. That costs one of the day's proposals and writes
+  nothing.
 - The proposal is checked like a click (validation, the user's area), counts against
   the 30 proposals a day, and is shown in the conversation as a card: what is
   accepted, what is refused and why, the model's notes as text. **Nothing is written

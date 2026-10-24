@@ -152,6 +152,21 @@ def _current(
     return current
 
 
+def refreshed(session: Session, user: CurrentUser) -> CurrentUser | None:
+    """The account as it is now (role, area), for work that outlives its request; None
+    if it is gone or disabled."""
+    row = session.get(UserRow, uuid.UUID(user.id))
+    if row is None or row.disabled_at is not None:
+        return None
+    return CurrentUser(
+        id=user.id,
+        username=row.username,
+        role=row.role,
+        zones=scope_of(session, row),
+        session_id=user.session_id,
+    )
+
+
 def require_user(request: Request, session: SessionDep, context: ContextDep) -> CurrentUser:
     return _current(request, session, context, setup_only=False)
 

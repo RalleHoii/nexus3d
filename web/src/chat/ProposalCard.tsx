@@ -30,8 +30,12 @@ export function ProposalCard({ proposalId }: { proposalId: string }) {
       client.setQueryData(key, next);
       settle();
     },
+    // Refused (e.g. the inventory changed): show the proposal as it is now.
+    onError: () => {
+      void client.invalidateQueries({ queryKey: key });
+    },
   });
-  const p = act.data ?? proposal.data;
+  const p = proposal.data;
   if (!p) {
     return proposal.isError ? <p className="text-xs text-down">{errorText(proposal.error)}</p> : null;
   }
@@ -49,14 +53,14 @@ export function ProposalCard({ proposalId }: { proposalId: string }) {
       {p.notes.length ? (
         <div className="mt-2 text-xs text-muted">
           <p className="mono-label text-faint">The model&apos;s notes</p>
-          {p.notes.map((n) => (
-            <p key={n} className="break-words">
+          {p.notes.map((n, i) => (
+            <p key={i} className="break-words">
               {n}
             </p>
           ))}
         </div>
       ) : null}
-      <div role="status" className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+      <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
         {p.state === "open" && !p.stale ? (
           <button
             type="button"
@@ -68,17 +72,17 @@ export function ProposalCard({ proposalId }: { proposalId: string }) {
           </button>
         ) : null}
         {p.state === "open" && p.stale ? (
-          <span className="text-muted">The inventory changed since, or the proposal is over an hour old: ask again.</span>
+          <span role="status" className="text-muted">The inventory changed since, or the proposal is over an hour old: ask again.</span>
         ) : null}
         {p.state === "applied" ? (
           <>
-            <span className="text-healthy">Applied.</span>
+            <span role="status" className="text-healthy">Applied.</span>
             <button type="button" className={small} disabled={act.isPending} onClick={() => { act.mutate("undo"); }}>
               Undo
             </button>
           </>
         ) : null}
-        {p.state === "undone" ? <span className="text-muted">Taken back.</span> : null}
+        {p.state === "undone" ? <span role="status" className="text-muted">Taken back.</span> : null}
         {p.kept.length ? <span className="text-xs text-muted">Kept: {p.kept.join(", ")} (changed since or still needed).</span> : null}
       </div>
       {act.error ? (

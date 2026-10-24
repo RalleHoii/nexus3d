@@ -33,7 +33,7 @@ from nexus3d.auth.mfa import claim
 from nexus3d.config import ManualResource, ManualSourceConfig
 from nexus3d.domain import AuditAction, AuditOutcome
 from nexus3d.inventory.models import ResourceRow, SourceRow
-from nexus3d.llm import LLMError
+from nexus3d.llm import LLMError, LLMProvider
 from nexus3d.preferences import store
 from nexus3d.preferences.store import Preferences
 from nexus3d.preferences.zones import zone_names
@@ -264,14 +264,29 @@ async def propose(
     return await make_proposal(session, context, user, body.description)
 
 
+def _fit(description: str) -> str:
+    """At most ``MAX_DESCRIPTION`` characters, cut after a line break so no word (an
+    address) is cut into another valid one."""
+    if len(description) <= MAX_DESCRIPTION:
+        return description
+    tail = description[-MAX_DESCRIPTION:]
+    return tail.split("\n", 1)[1] if "\n" in tail else ""
+
+
 async def make_proposal(
-    session: Session, context: AppContext, user: CurrentUser, description: str
+    session: Session,
+    context: AppContext,
+    user: CurrentUser,
+    description: str,
+    *,
+    provider: LLMProvider | None = None,
 ) -> ProposalView:
-    """A checked proposal from the user's own words (also for the chat, ADR 0026).
-    HTTPException when there is no assistant, the day's proposals are used up or the
-    model fails."""
-    provider = require_assistant(context)
-    description = description[-MAX_DESCRIPTION:]
+    """A checked proposal from the user's own words (also for the chat, ADR 0026, with
+    the provider its answer came from). HTTPException when there is no assistant, the
+    day's proposals are used up or the model fails."""
+    current = require_assistant(context)
+    provider = provider or current
+    description = _fit(description)
     inventory = Inventory(session, context, user)
     row = _reserve(session, context, user, description)
     try:
@@ -283,6 +298,11 @@ async def make_proposal(
         _audit(session, context, user, f"proposal failed: {exc.failure.value}")
         session.commit()
         raise HTTPException(502, f"The AI assistant failed ({exc.failure.value})") from None
+    except BaseException:
+        # Cancelled or broken: the reserved proposal must not stay "asking".
+        row.state = ProposalState.FAILED
+        session.commit()
+        raise
     row.operations = answer.operations
     row.notes = answer.notes
     row.refs = inventory.refs
@@ -319,8 +339,40 @@ def get_proposal(
         stale = fingerprint(outcome) != row.fingerprint or (
             context.clock.now() - row.created_at > VALID_FOR
         )
+    hidden = _outside(session, user, row)
+    view = _view(row, None, stale=stale)
     session.rollback()  # the check reads only
-    return _view(row, None, stale=stale)
+    for operation in view.operations:
+        if _refs_in(operation.op) & hidden:
+            # The area shrank since: names outside it are not shown again.
+            operation.label = "A change that names resources outside your area"
+            operation.op, operation.notes = {}, []
+    return view
+
+
+def _refs_in(op: Mapping[str, Any]) -> set[str]:
+    out: set[str] = set()
+    for value in op.values():
+        for item in value if isinstance(value, list) else [value]:
+            if isinstance(item, str):
+                out.add(item)
+    return out
+
+
+def _outside(session: Session, user: CurrentUser, row: ProposalRow) -> set[str]:
+    """The proposal's references to resources the user no longer sees."""
+    if user.zones is None:
+        return set()
+    visible = area.visible_ids(session, user) or set()
+    keys = {
+        f"{name}/{external}": rid
+        for name, external, rid in session.execute(
+            select(SourceRow.name, ResourceRow.external_id, ResourceRow.id).join(
+                SourceRow, SourceRow.id == ResourceRow.source_id
+            )
+        )
+    }
+    return {ref for ref, key in row.refs.items() if keys.get(key) not in visible}
 
 
 def _own(session: Session, user: CurrentUser, proposal_id: uuid.UUID) -> ProposalRow:

@@ -16,8 +16,8 @@ export function Operation({ operation }: { operation: ProposalOperation }) {
           <span className="sr-only">{operation.accepted ? " (will be applied)" : " (refused)"}</span>
         </p>
         {operation.reason && <p className="text-xs text-down">Refused: {operation.reason}</p>}
-        {operation.notes.map((note) => (
-          <p key={note} className="text-xs text-degraded">
+        {operation.notes.map((note, i) => (
+          <p key={i} className="text-xs text-degraded">
             {note}
           </p>
         ))}

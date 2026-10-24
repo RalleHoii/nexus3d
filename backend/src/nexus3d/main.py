@@ -32,6 +32,7 @@ from nexus3d.domain.clock import Clock, SystemClock
 from nexus3d.incidents.broadcast import Broadcaster
 from nexus3d.llm import LLMProvider
 from nexus3d.preferences import store
+from nexus3d.proposals.models import recover_proposals
 from nexus3d.rehearsal.player import Player
 from nexus3d.settings import Settings, get_settings
 from nexus3d.sources import ConnectorGateway, Runtime
@@ -82,6 +83,9 @@ def create_app(
         if interrupted := diagnosis.recover():
             log.warning("marked %d interrupted diagnosis run(s) as failed", interrupted)
         chats = ChatService(factory, clock, registry)
+        with transaction(factory) as session:
+            if stuck := recover_proposals(session):
+                log.warning("%d proposals were interrupted by the restart", stuck)
         if interrupted := chats.recover():
             log.warning("marked %d interrupted chat answer(s) as failed", interrupted)
         vault = load_vault(

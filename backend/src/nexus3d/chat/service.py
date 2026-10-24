@@ -46,8 +46,12 @@ class Question:
     """The user's messages in this conversation, the proposal's description."""
 
 
-Propose = Callable[[str], Awaitable[tuple[uuid.UUID | None, str | None]]]
-"""A description -> the proposal's id, or None and why not (shown with the answer)."""
+Propose = Callable[[str, LLMProvider], Awaitable[tuple[uuid.UUID | None, str | None]]]
+"""A description and the provider of the answer -> the proposal's id, or None and why
+not (shown with the answer)."""
+
+PROPOSAL_SECONDS = 60.0
+"""The proposal's own model call, after the answer's budget (ADR 0026)."""
 
 
 class ChatService:
@@ -92,21 +96,24 @@ class ChatService:
                 incidents=q.incidents,
                 **kwargs,
             )
+            proposal: uuid.UUID | None = None
+            if result.propose and result.failure is None and result.text:
+                if q.propose is None:
+                    result.text += "\n\n(No proposal: proposals are not available here.)"
+                else:
+                    try:
+                        async with asyncio.timeout(PROPOSAL_SECONDS):
+                            proposal, why = await q.propose(q.description, provider)
+                    except TimeoutError:
+                        proposal, why = None, "the AI assistant took too long"
+                    except Exception:
+                        log.exception("proposal for chat answer %s failed", q.message_id)
+                        proposal, why = None, "it could not be built"
+                    if proposal is None:
+                        result.text += f"\n\n(No proposal: {why or 'it could not be built'}.)"
         except asyncio.CancelledError:
             await asyncio.to_thread(self._store, q, ChatAnswer(failure="interrupted"))
             raise
-        proposal: uuid.UUID | None = None
-        if result.propose and result.failure is None and result.text:
-            if q.propose is None:
-                result.text += "\n\n(No proposal: proposals are not available here.)"
-            else:
-                try:
-                    proposal, why = await q.propose(q.description)
-                except Exception:
-                    log.exception("proposal for chat answer %s failed", q.message_id)
-                    proposal, why = None, "it could not be built"
-                if proposal is None:
-                    result.text += f"\n\n(No proposal: {why or 'it could not be built'}.)"
         await asyncio.to_thread(self._store, q, result, proposal)
 
     def _store(self, q: Question, result: ChatAnswer, proposal: uuid.UUID | None = None) -> None:
