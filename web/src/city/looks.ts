@@ -220,7 +220,7 @@ export function lookOf(theme: ThemeId, status: Status): Look {
         windows: null,
         edge: tokens.faint,
         // Pale, not see-through: "no data" is a fact about a real building.
-        opacity: scene.glass ? 0.45 : 0.9,
+        opacity: scene.glass ? 0.45 : 1,
         hatch: null,
         ring: null,
       };

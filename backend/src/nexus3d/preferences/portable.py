@@ -48,6 +48,8 @@ def export_text(preferences: Preferences, *, skip: Collection[str] = ()) -> str:
         settings["ai_enabled"] = False  # only then: an older server refuses the field
     if preferences.theme_default is not None:
         settings["theme_default"] = preferences.theme_default
+    if preferences.assistant_notes:
+        settings["assistant_notes"] = preferences.assistant_notes
     if preferences.demo is not None:
         settings["demo"] = preferences.demo
     a = preferences.assistant
@@ -247,6 +249,15 @@ def plan_import(
         plan.settings.append(
             f"theme: {current.theme_default or 'automatic'} → {theme or 'automatic'}"
         )
+
+    notes = (
+        exported.assistant_notes
+        if exported.assistant_notes is not None or replace
+        else current.assistant_notes
+    )
+    if notes != current.assistant_notes:
+        update["assistant_notes"] = notes
+        plan.settings.append(f"instructions for the assistant: {'set' if notes else 'removed'}")
 
     if exported.assistant is not None or replace:
         e = exported.assistant or ExportedAssistant()

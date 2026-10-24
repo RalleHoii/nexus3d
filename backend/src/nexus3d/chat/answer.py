@@ -200,9 +200,11 @@ async def answer(
     incidents: Sequence[Mapping[str, Any]] = (),
     max_seconds: float = MAX_SECONDS,
     notes: str | None = None,
+    role: str | None = None,
 ) -> ChatAnswer:
     """The answer, or a failure code in it; never raises for the model's doing.
-    ``notes``: the administrators' own instructions (Settings → AI)."""
+    ``notes``: the administrators' own instructions (Settings → AI); ``role``: the
+    asking user's role, so suggestions fit what they may do."""
     listed = {k.ref for k in known}
     references = References(names={refs[k.ref]: k.name for k in known if k.ref in refs})
     for ref, rid in refs.items():
@@ -213,7 +215,8 @@ async def answer(
     turns = 0
     try:
         async with asyncio.timeout(min(max_seconds, MAX_SECONDS)):
-            conversation = provider.start(with_notes(SYSTEM_PROMPT, notes), specs, answer_schema())
+            system = SYSTEM_PROMPT + (f"\nThe role of the person asking: {role}.\n" if role else "")
+            conversation = provider.start(with_notes(system, notes), specs, answer_schema())
             opening = _opening(
                 _clip(question, MAX_QUESTION), history, known, incidents, scope.max_calls
             )

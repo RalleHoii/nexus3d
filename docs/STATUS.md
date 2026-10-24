@@ -724,6 +724,19 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   the administrators under Settings → AI (ADR 0026 addendum). Tests: `test_guide.py`
   (the model sees both, notes after the rules, administrators only, plain text),
   `Ai.test.tsx`.
+- Independent review: 5 medium, 8 low findings, all addressed (with tests where they
+  can fail): the prompt said incidents follow three relation types (all but
+  member_of do); "simulated is not real" could make investigations dismiss the demo's
+  faults (now: a deliberate test, treat it as a failure); the scope rule would have
+  declined how-to questions about the user's own software (now only unrelated
+  requests); the console description named tabs that do not exist and did not know the
+  user's role (fixed; the chat is told the role); relation guidance contradicted the
+  domain and invited cycles; notes were not exported, allowed invisible characters and
+  the framing marks, and could reach anyone who chats (now exported, checked, and the
+  field says so); all tubes were rebuilt every 15 s (now only when the arcs move); the
+  arrowhead test did not test the arrowhead; "nearly solid" unknown buildings and
+  translucent tubes sorted badly (now solid); load colours too close to status in
+  three themes (new colours, a ΔE test); the legend did not mention arrowheads.
 
 ### Flapping (ADR 0029, approved 2026-10-24)
 

@@ -142,5 +142,11 @@ proposals of ADR 0024, unchanged in their guarantees:
 - Administrators can add notes of their own under Settings → AI ("Instructions for
   the assistant", at most 2000 characters, text and lines only, audited): naming
   conventions, what matters most. They are placed after the built-in rules, marked as
-  such, and never lift them; operators and viewers do not see them. They apply to the
-  chat and to proposals, not to investigations (whose evaluation stays comparable).
+  such, and never lift them. Only administrators see them in the settings, but the
+  assistant may repeat them to anyone who chats, so the field says: no secrets, and
+  nothing people outside a zone should not know. They are exported and imported with
+  the settings. They apply to the chat and to proposals, not to investigations.
+- The chat is told the asking user's role, so it suggests only what that role allows.
+- The investigation's prompt grew by the product part: recorded evaluation runs
+  (`make eval-llm`) are fingerprinted by their prompt and need recording again with a
+  live model (maintainer, costs money).

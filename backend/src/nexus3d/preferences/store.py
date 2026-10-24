@@ -26,6 +26,7 @@ from nexus3d.config import (
     MAX_ZONES,
     RESERVED_SOURCE_NAMES,
     ExportedBackup,
+    Notes,
     ScenarioConfig,
     SourceConfig,
     Theme,
@@ -107,9 +108,6 @@ class BackupPreference(ExportedBackup):
         return str(path)
 
 
-MAX_NOTES = 2000
-
-
 class Preferences(_Strict):
     demo: bool | None = None
     """None: the default of the installation (on)."""
@@ -126,22 +124,13 @@ class Preferences(_Strict):
     backup: BackupPreference = Field(default_factory=BackupPreference)
     ai_enabled: bool = True
     """Off: no AI anywhere in the console; the assistant's settings stay (ADR 0026)."""
-    assistant_notes: str | None = Field(default=None, max_length=MAX_NOTES)
+    assistant_notes: Notes | None = None
     """The administrators' own instructions for the assistant (conventions, context),
     after the standing ones (``nexus3d.guide``)."""
     theme_default: Theme | None = None
     """The installation's theme for accounts without their own (ADR 0018); None: Neon
     night (a light system preference only suggests a light theme)."""
     onboarding_done: bool = False
-
-    @field_validator("assistant_notes")
-    @classmethod
-    def _notes(cls, notes: str | None) -> str | None:
-        if notes is None or not notes.strip():
-            return None
-        if any((ord(c) < 32 and c not in "\n\t") or 0x7F <= ord(c) < 0xA0 for c in notes):
-            raise ValueError("notes take text, lines and tabs only")
-        return notes.strip()
 
     @model_validator(mode="after")
     def _names(self) -> Self:

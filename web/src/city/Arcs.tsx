@@ -34,8 +34,16 @@ function Lines({ curves, color, opacity }: { curves: QuadraticBezierCurve3[]; co
   );
 }
 
+/** Where the curves run, so an unchanged set keeps its geometry: the topology is
+ * fetched again every 15 s and a click changes only some kinds (review of the city). */
+function signature(curves: readonly QuadraticBezierCurve3[]): string {
+  return curves.map((c) => [c.v0, c.v1, c.v2].map((v) => `${v.x.toFixed(3)},${v.y.toFixed(3)},${v.z.toFixed(3)}`).join(" ")).join(";");
+}
+
 function Tubes({ curves, color, opacity, radius }: { curves: QuadraticBezierCurve3[]; color: string; opacity: number; radius: number }) {
-  const geometry = useMemo(() => tubes(curves, radius), [curves, radius]);
+  const key = signature(curves);
+  // Rebuilt when the curves run elsewhere, not when an equal list arrives.
+  const geometry = useMemo(() => tubes(curves, radius), [key, radius]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(
     () => () => {
       geometry?.dispose();
@@ -91,7 +99,8 @@ export function Arcs({ groups, colors, animate }: { groups: ArcGroups; colors: A
     <>
       <Lines curves={groups.ground} color={colors.ground} opacity={0.75} />
       <Lines curves={curves.dim} color={colors.dim} opacity={0.12} />
-      <Tubes curves={curves.normal} color={colors.normal} opacity={0.85} radius={0.045} />
+      {/* Solid, so they sort with the buildings (transparent ones did not). */}
+      <Tubes curves={curves.normal} color={colors.normal} opacity={1} radius={0.045} />
       <Tubes curves={curves.highlight} color={colors.highlight} opacity={1} radius={0.075} />
       <Tubes curves={curves.broken} color={colors.broken} opacity={1} radius={0.075} />
       {animate ? (

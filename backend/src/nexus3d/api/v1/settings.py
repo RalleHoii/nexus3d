@@ -19,11 +19,13 @@ from nexus3d.api.security import AdminDep, CurrentUser, UserDep
 from nexus3d.api.v1.changes import Changed, apply_change, first_error, taken_names
 from nexus3d.audit.log import record
 from nexus3d.config import (
+    MAX_NOTES,
     ManualSourceConfig,
     NexusConfig,
     ProbeSourceConfig,
     SourceConfig,
     Theme,
+    check_notes,
 )
 from nexus3d.db import transaction
 from nexus3d.domain import AuditAction, AuditOutcome, Role
@@ -38,7 +40,6 @@ from nexus3d.preferences.portable import (
     read_document,
 )
 from nexus3d.preferences.store import (
-    MAX_NOTES,
     AssistantPreference,
     Effort,
     Preferences,
@@ -512,7 +513,7 @@ async def set_ai(
     return _view(context, request)
 
 
-class NotesUpdate(_Update):
+class NotesUpdate(_Update):  # checked by check_notes
     notes: str | None = Field(default=None, max_length=MAX_NOTES)
 
 
@@ -524,15 +525,17 @@ async def set_assistant_notes(
     (names, what matters most). They come after the standing instructions and never
     lift its rules; changes are audited."""
     try:
-        Preferences.model_validate({"assistant_notes": body.notes})
-    except ValidationError as exc:
-        raise HTTPException(422, "Notes take text, lines and tabs only") from exc
+        notes = check_notes(body.notes)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
     await apply_change(
         context,
         user,
         lambda p, _: Changed(
-            p.model_copy(update={"assistant_notes": (body.notes or "").strip() or None}),
-            "assistant notes changed" if (body.notes or "").strip() else "assistant notes removed",
+            p.model_copy(update={"assistant_notes": notes}),
+            f"assistant notes set ({len(notes)} characters)"
+            if notes
+            else "assistant notes removed",
         ),
     )
     return _view(context, request)

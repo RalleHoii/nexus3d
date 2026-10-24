@@ -52,7 +52,7 @@ export interface SceneLook {
   /** How dark shadows fall (0 to 1). */
   shadow: number;
   /** The load column on buildings: in use, and from 85 % (apart from status, arcs and
-   * selection). */
+   * selection); Black and white has one shade for both (its shades tell status). */
   load: [string, string];
 }
 
@@ -101,7 +101,7 @@ export const THEMES: Record<ThemeId, Theme> = {
       side: "#08080e",
       bloom: 1.1,
       shadow: 0.65,
-      load: ["#3fe0b5", "#f0997b"],
+      load: ["#a78bfa", "#f0997b"],
     },
   },
   miniature: {
@@ -139,7 +139,7 @@ export const THEMES: Record<ThemeId, Theme> = {
       side: "#c2b59a",
       bloom: 0,
       shadow: 0.4,
-      load: ["#2e7d6b", "#9c4a2f"],
+      load: ["#6b4fa0", "#c026d3"],
     },
   },
   holo: {
@@ -177,7 +177,7 @@ export const THEMES: Record<ThemeId, Theme> = {
       side: "#020c13",
       bloom: 0.9,
       shadow: 0.3,
-      load: ["#c9a7ff", "#ffa184"],
+      load: ["#c9a7ff", "#fde68a"],
     },
   },
   mono: {
@@ -215,7 +215,7 @@ export const THEMES: Record<ThemeId, Theme> = {
       side: "#d2d2d2",
       bloom: 0,
       shadow: 0.3,
-      load: ["#6a6a6a", "#111111"],
+      load: ["#9a9a9a", "#9a9a9a"],
     },
   },
 };

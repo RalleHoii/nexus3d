@@ -518,6 +518,27 @@ def every(hours: float) -> str:
     return "off" if hours <= 0 else f"every {hours:g} h"
 
 
+MAX_NOTES = 2000
+
+
+def check_notes(notes: str | None) -> str | None:
+    """The administrators' instructions for the assistant: plain text and lines, no
+    invisible or direction-changing characters, not the marks that frame them."""
+    if notes is None or not notes.strip():
+        return None
+    for c in notes:
+        if c in "\n\t":
+            continue
+        if unicodedata.category(c) in ("Cc", "Cf", "Co", "Cs"):
+            raise ValueError("notes take text, lines and tabs only")
+    if "<<<" in notes or ">>>" in notes:
+        raise ValueError("notes cannot contain <<< or >>>")
+    return notes.strip()
+
+
+Notes = Annotated[str, Field(max_length=MAX_NOTES), AfterValidator(check_notes)]
+
+
 class ExportedSettings(_Strict):
     """Console settings in an export; never secrets (the API key is entered again)."""
 
@@ -529,6 +550,8 @@ class ExportedSettings(_Strict):
     """False: AI switched off (ADR 0026). Exported only then."""
     theme_default: Theme | None = None
     """The installation's theme (ADR 0018). Exported only when set."""
+    assistant_notes: Notes | None = None
+    """The administrators' instructions for the assistant (ADR 0026). Only when set."""
 
 
 MAX_SCENARIOS = 50

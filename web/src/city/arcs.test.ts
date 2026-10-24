@@ -61,12 +61,17 @@ describe("tubes", () => {
   it("draws every arc as a tube with an arrowhead ending at what is needed", () => {
     const curve = new QuadraticBezierCurve3(new Vector3(0, 1, 0), new Vector3(2, 5, 0), new Vector3(4, 1, 0));
     expect(tubes([], 0.05)).toBeNull();
-    const geometry = tubes([curve, curve], 0.05);
-    expect(geometry).not.toBeNull();
-    geometry?.computeBoundingBox();
-    const box = geometry?.boundingBox;
-    // The arrowhead's tip sits on the end, not past it.
-    expect(box?.max.x).toBeLessThanOrEqual(4 + 0.2);
-    expect(box?.max.x).toBeGreaterThan(3.9);
+    const geometry = tubes([curve], 0.05);
+    const position = geometry?.getAttribute("position");
+    if (!position) throw new Error("no geometry");
+    const end = curve.getPoint(1);
+    const direction = end.clone().sub(curve.getPoint(0.97)).normalize();
+    const points = Array.from({ length: position.count }, (_, i) => new Vector3().fromBufferAttribute(position, i));
+    // The cone's tip is exactly at the end (a tube has no vertex on its axis)...
+    expect(points.some((p) => p.distanceTo(end) < 1e-6)).toBe(true);
+    // ...and its base lies behind it along the arc, wider than the tube.
+    const base = end.clone().addScaledVector(direction, -0.05 * 7);
+    const ring = points.filter((p) => Math.abs(p.distanceTo(base) - 0.05 * 2.8) < 1e-4);
+    expect(ring.length).toBeGreaterThan(8);
   });
 });

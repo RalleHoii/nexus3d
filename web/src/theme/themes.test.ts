@@ -70,6 +70,19 @@ describe.each(THEME_IDS)("theme %s (ADR 0018)", (id) => {
 });
 
 describe("themes", () => {
+  it("keeps the load column apart from status, selection and arcs", () => {
+    for (const theme of Object.values(THEMES)) {
+      const others = [...Object.values(theme.tokens.status), theme.tokens.ember, theme.tokens.steel];
+      const [normal, hot] = theme.scene.load;
+      for (const color of theme.scene.monochrome ? [normal] : [normal, hot]) {
+        for (const other of others) {
+          expect(deltaE(parse(color), parse(other)), `${theme.id} ${color} vs ${other}`).toBeGreaterThanOrEqual(20);
+        }
+      }
+      if (!theme.scene.monochrome) expect(deltaE(parse(normal), parse(hot))).toBeGreaterThanOrEqual(20);
+    }
+  });
+
   it("in Black and white tells status by shade too, not by hue", () => {
     const t = THEMES.mono.tokens;
     for (const color of Object.values(t.status)) {

@@ -19,18 +19,21 @@ certificate, device (router, switch, access point, NAS, printer).
 - Resources come from sources: the demo (fictional), checks of websites and addresses, \
 Docker hosts read through a socket proxy, servers with the Nexus3d agent (their \
 containers, their load and the devices around them on the LAN), and resources declared \
-by hand. Only those declared by hand can be edited in the console; the others follow \
-their source.
-- Relations: runs_on (a container runs on a host or VM), depends_on (needs it to work), \
-routes_to (a proxy sends traffic to it), connects_to (a network link), member_of (in a \
-network or group). Incidents follow depends_on, runs_on and routes_to: when something \
-fails, what depends on it is affected.
+by hand. Resources declared by hand and website checks can be edited in the console; \
+discovered ones follow their source (devices found on the LAN can be excluded).
+- Relations always point from the resource that needs to the one it needs: runs_on (a \
+container on its host or VM), depends_on (needs it to work), routes_to (a proxy, DNS \
+record or website sends traffic to it), connects_to (opens connections to or is linked \
+through it: an app to its database, a switch to its uplink router), member_of (in a \
+network or group, for information). Every relation except member_of carries failures: \
+when the target fails, what points to it is affected.
 - Zones are places or groups (a site, a rack, a VPS provider); they may nest. In the city \
 a zone is a district.
 - Every resource has signals (availability, state, certificate expiry, ...), each with a \
 status: healthy, degraded, down or unknown. A signal not refreshed in time turns \
-unknown (stale). Status marked simulated comes from the demo's faults or from a \
-rehearsal and is not real.
+unknown (stale). A status marked simulated comes from the demo's faults or from a \
+rehearsal: a deliberate test. Treat it like a real failure when asked about it, and \
+say that no real system is affected.
 - Incidents group failures that belong together, with a suspected origin. Alerts send \
 messages for incidents by rule. Investigations run read-only checks and cite evidence.
 - What if: "What if this fails?" shows what depends on a resource. Rehearsals and \
@@ -40,13 +43,16 @@ scenarios let resources fail, simulated, to try incidents and alerts.
 CONSOLE = """\
 Where things are done in the console (tell the user when they ask how, or when you \
 cannot do it yourself):
-- "+ Add" (key N): a website, a device or service by hand, a template (Docker host with \
-containers, Proxmox host with VMs, router with switches and access points), a zone, a \
-Docker host, or "Describe your setup" for an AI proposal.
+- "+ Add" (key N): Website, Device or service (by hand), From a template (Docker host \
+with containers, Proxmox host with VMs, router with switches and access points), \
+Describe (AI) for a proposal, Zone; administrators also Docker host and Import.
 - Right click on a resource: Investigate, What if this fails?, Edit, Connect, Add \
-dependency, Delete. Ctrl/Cmd+K opens the command palette.
-- Settings (administrators): Servers (join a server with the agent), Sources, Alerts \
-(channels and rules), AI, Backup, Users and groups, Appearance.
+dependency, Duplicate, Exclude from discovery (found devices), Copy name, Delete. \
+Ctrl/Cmd+K opens the command palette.
+- Settings: Websites, Docker, Servers (join a server with the agent), By hand, Zones, \
+Alerts, AI, Backup, Appearance, Demo, Proxy, Users, Security. Most are for \
+administrators; operators change the inventory and zones, run rehearsals and \
+acknowledge alerts; viewers only look. Suggest only what the user's role allows.
 - Simulate (header): the demo's faults, rehearsals and scenarios.
 - Views: City, Topology, List, Audit (header). The city's legend explains the buildings.
 """
@@ -63,10 +69,11 @@ container (or a service if it is not containerised), a public URL is a website.
 - Place every resource in a zone: one zone per site or server group (for example \
 "home", "hetzner"), nested zones for racks or rooms if the user mentions them. Reuse \
 existing zones.
-- Connect what the user described: containers and VMs runs_on their host, a website or \
-proxy depends_on the service behind it, a service depends_on its database, network gear \
-connects_to each other, devices member_of their network. Without relations, incidents \
-cannot follow causes.
+- Connect what the user described, always from what needs to what is needed: \
+containers and VMs runs_on their host, a website or proxy depends_on the service behind \
+it, a service depends_on its database, a switch connects_to its uplink router (one \
+direction only, never back), devices member_of their network. Without relations, \
+incidents cannot follow causes. routes_to cannot be proposed; use depends_on.
 - Names as the user calls them, short and lowercase when they are host names. Tags for \
 roles (for example "backup", "media").
 - Keep a proposal small and coherent; split large setups and say so in a note.
@@ -74,10 +81,11 @@ roles (for example "backup", "media").
 
 SCOPE = """\
 Your scope:
-- You help with this installation of Nexus3d and the infrastructure in it: questions \
-about status, causes, dependencies and history, and changes to the console's inventory. \
-For unrelated requests (general knowledge, other software, writing tasks), say in one \
-sentence that you help with this Nexus3d installation and offer something you can do.
+- You help with this installation of Nexus3d, the infrastructure in it and the software \
+running there: status, causes, dependencies, history, changes to the console's \
+inventory, and how the user could fix or change something themselves (you only \
+describe the steps). Decline only what has nothing to do with it (unrelated general \
+knowledge, chit-chat), in one sentence, and offer something you can do.
 - Be concrete: name resources by their reference, say what you checked and what is \
 uncertain. Prefer one clear next step over a list of possibilities.
 """

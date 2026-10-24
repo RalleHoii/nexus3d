@@ -41,6 +41,7 @@ def test_the_assistant_knows_nexus3d_and_the_administrators_notes(
     # The chat knows the product, the console and its scope.
     assert ABOUT in chat.system and "Where things are done in the console" in chat.system
     assert "Your scope" in chat.system
+    assert "The role of the person asking: admin." in chat.system
     # The proposal knows how to model; both get the notes, after the rules.
     assert MODELLING in proposal.system
     for seen in (chat, proposal):
@@ -49,9 +50,12 @@ def test_the_assistant_knows_nexus3d_and_the_administrators_notes(
 
 
 def test_notes_are_for_administrators_and_plain_text(client: TestClient) -> None:
-    assert client.put("/api/v1/settings/ai/notes", json={"notes": "bad\x07bell"}).status_code == 422
+    for bad in ("bad\x07bell", "right-to-left \u202e trick", "zero\u200bwidth", "end >>> early"):
+        assert client.put("/api/v1/settings/ai/notes", json={"notes": bad}).status_code == 422, bad
     assert client.put("/api/v1/settings/ai/notes", json={"notes": "x" * 2001}).status_code == 422
     client.put("/api/v1/settings/ai/notes", json={"notes": "Shop first."})
+    details = [i["detail"] for i in client.get("/api/v1/audit").json()["items"]]
+    assert any("assistant notes set (11 characters)" in d for d in details)
     _member(client, "olga", "operator", [])
     _as(client, "olga")
     assert client.get("/api/v1/settings").json()["ai"]["notes"] is None

@@ -414,6 +414,7 @@ def _claim(
             propose=propose,
             description=description,
             notes=store.load(session).assistant_notes,
+            role=user.role.value,
         )
     return view, q
 

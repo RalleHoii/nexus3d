@@ -46,6 +46,8 @@ class Question:
     """The user's messages in this conversation, the proposal's description."""
     notes: str | None = None
     """The administrators' instructions for the assistant (Settings → AI)."""
+    role: str | None = None
+    """The asking user's role (viewer, operator, admin)."""
 
 
 Propose = Callable[[str, LLMProvider], Awaitable[tuple[uuid.UUID | None, str | None]]]
@@ -97,6 +99,7 @@ class ChatService:
                 refs=q.refs,
                 incidents=q.incidents,
                 notes=q.notes,
+                role=q.role,
                 **kwargs,
             )
             proposal: uuid.UUID | None = None

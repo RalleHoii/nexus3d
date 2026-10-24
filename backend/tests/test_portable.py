@@ -326,3 +326,29 @@ def test_the_command_line_reports_errors_without_a_traceback(
         assert "   add  source homelab" in capsys.readouterr().out
     finally:
         get_settings.cache_clear()
+
+
+def test_the_assistants_instructions_travel_with_an_export(
+    instance: TestClient, other: TestClient
+) -> None:
+    notes = "Host names follow site-role-number.\nThe shop matters most."
+    assert instance.put("/api/v1/settings/ai/notes", json={"notes": notes}).status_code == 200
+    text = _export(instance)
+    assert yaml.safe_load(text)["settings"]["assistant_notes"] == notes
+    imported = other.post("/api/v1/settings/import", json={"content": text, "mode": "replace"})
+    assert imported.json()["ai"]["notes"] == notes
+    # Replacing with a document without them removes them; merging keeps them.
+    merged = other.post(
+        "/api/v1/settings/import", json={"content": _without_notes(text), "mode": "merge"}
+    )
+    assert merged.json()["ai"]["notes"] == notes
+    replaced = other.post(
+        "/api/v1/settings/import", json={"content": _without_notes(text), "mode": "replace"}
+    )
+    assert replaced.json()["ai"]["notes"] is None
+
+
+def _without_notes(text: str) -> str:
+    document = yaml.safe_load(text)
+    del document["settings"]["assistant_notes"]
+    return yaml.safe_dump(document)

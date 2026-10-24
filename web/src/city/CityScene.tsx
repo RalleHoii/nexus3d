@@ -117,7 +117,10 @@ function Legend({
               : "Lit: healthy · amber, hatched: degraded · dark with a ring: down · pale: unknown."}
           </p>
           <p className="mb-1 mt-2 text-fg">Lines</p>
-          <p>Arcs: dependencies, lights flow towards what is needed (red where it is down). On the ground: runs on, member of.</p>
+          <p>
+            Arcs: dependencies, with an arrowhead at what is needed (red where it is down); lights run along those of the selection
+            and of failures. On the ground: runs on, member of.
+          </p>
           <p className="mt-2 text-faint">
             Height shows the type, and grows with how much depends on it.{" "}
             {loads
