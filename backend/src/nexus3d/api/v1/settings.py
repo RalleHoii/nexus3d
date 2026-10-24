@@ -37,7 +37,13 @@ from nexus3d.preferences.portable import (
     plan_import,
     read_document,
 )
-from nexus3d.preferences.store import AssistantPreference, Effort, Preferences, Provider
+from nexus3d.preferences.store import (
+    MAX_NOTES,
+    AssistantPreference,
+    Effort,
+    Preferences,
+    Provider,
+)
 
 router = APIRouter(
     prefix="/settings",
@@ -72,6 +78,8 @@ class AiSetting(BaseModel):
     """The console uses AI at all (ADR 0026); off, every AI element is hidden."""
     pinned: bool
     """Set by the operator (``NEXUS3D_AI_ENABLED``)."""
+    notes: str | None = None
+    """The administrators' instructions for the assistant (administrators only)."""
 
 
 class AppearanceSetting(BaseModel):
@@ -264,7 +272,9 @@ def _view(context: AppContext, request: Request, user: CurrentUser | None = None
             pinned=pinned.assistant,
             active=context.diagnosis.assistant is not None,
         ),
-        ai=AiSetting(enabled=context.live.ai_enabled, pinned=pinned.ai),
+        ai=AiSetting(
+            enabled=context.live.ai_enabled, pinned=pinned.ai, notes=preferences.assistant_notes
+        ),
         appearance=AppearanceSetting(theme_default=preferences.theme_default),
         proxy=ProxySetting(
             behind_proxy=context.live.behind_proxy,
@@ -497,6 +507,32 @@ async def set_ai(
         lambda p, _: Changed(
             p.model_copy(update={"ai_enabled": body.enabled}),
             f"AI in the console {'switched on' if body.enabled else 'switched off'}",
+        ),
+    )
+    return _view(context, request)
+
+
+class NotesUpdate(_Update):
+    notes: str | None = Field(default=None, max_length=MAX_NOTES)
+
+
+@router.put("/ai/notes", operation_id="setAssistantNotes")
+async def set_assistant_notes(
+    body: NotesUpdate, context: ContextDep, user: AdminDep, request: Request
+) -> SettingsView:
+    """The administrators' own instructions for the assistant: conventions and context
+    (names, what matters most). They come after the standing instructions and never
+    lift its rules; changes are audited."""
+    try:
+        Preferences.model_validate({"assistant_notes": body.notes})
+    except ValidationError as exc:
+        raise HTTPException(422, "Notes take text, lines and tabs only") from exc
+    await apply_change(
+        context,
+        user,
+        lambda p, _: Changed(
+            p.model_copy(update={"assistant_notes": (body.notes or "").strip() or None}),
+            "assistant notes changed" if (body.notes or "").strip() else "assistant notes removed",
         ),
     )
     return _view(context, request)

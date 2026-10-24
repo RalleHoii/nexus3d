@@ -107,3 +107,23 @@ describe("Settings → AI (ADR 0026)", () => {
     expect(screen.queryByRole("button", { name: "Test the connection" })).toBeNull();
   });
 });
+
+describe("instructions for the assistant", () => {
+  it("saves the administrators' notes, and none when emptied", async () => {
+    show({ ...settings, ai: { enabled: true, pinned: false, notes: "Shop first." } });
+    const box = screen.getByRole("textbox", { name: /Notes/ });
+    expect((box as HTMLTextAreaElement).value).toBe("Shop first.");
+    fireEvent.change(box, { target: { value: "  Host names: site-role-nn.\nShop first.  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Save instructions" }));
+    await waitFor(() => {
+      expect(calls.find((c) => c.url === "/api/v1/settings/ai/notes")?.body).toEqual({
+        notes: "Host names: site-role-nn.\nShop first.",
+      });
+    });
+    fireEvent.change(box, { target: { value: "   " } });
+    fireEvent.click(screen.getByRole("button", { name: "Save instructions" }));
+    await waitFor(() => {
+      expect(calls.filter((c) => c.url === "/api/v1/settings/ai/notes").at(-1)?.body).toEqual({ notes: null });
+    });
+  });
+});

@@ -42,6 +42,7 @@ from nexus3d.incidents.queries import list_incidents
 from nexus3d.inventory.models import ResourceRow
 from nexus3d.inventory.queries import current_state
 from nexus3d.llm import LLMProvider
+from nexus3d.preferences import store
 from nexus3d.proposals.models import ProposalRow, ProposalState
 from nexus3d.tools.models import EvidenceRow, ToolCallRow
 from nexus3d.tools.registry import RunScope
@@ -412,6 +413,7 @@ def _claim(
             ),
             propose=propose,
             description=description,
+            notes=store.load(session).assistant_notes,
         )
     return view, q
 

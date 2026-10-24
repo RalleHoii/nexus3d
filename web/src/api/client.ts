@@ -398,6 +398,8 @@ export const api = {
   setAppearance: (themeDefault: ThemeName | null) =>
     request<ConsoleSettings>("PUT", "/api/v1/settings/appearance", undefined, { theme_default: themeDefault }),
   setAi: (enabled: boolean) => request<ConsoleSettings>("PUT", "/api/v1/settings/ai", undefined, { enabled }),
+  setAssistantNotes: (notes: string | null) =>
+    request<ConsoleSettings>("PUT", "/api/v1/settings/ai/notes", undefined, { notes }),
   chats: (signal?: AbortSignal) => getJson<ChatSummary[]>("/api/v1/chats", signal),
   chat: (chat: string, signal?: AbortSignal) => getJson<Chat>(`/api/v1/chats/${id(chat)}`, signal),
   /** A new conversation (`chat` null) or the next question in one. */

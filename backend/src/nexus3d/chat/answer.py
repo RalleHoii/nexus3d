@@ -21,6 +21,7 @@ from typing import Any
 from pydantic import BaseModel, ValidationError
 
 from nexus3d.diagnosis.assist import References, tool_specs
+from nexus3d.guide import ABOUT, CONSOLE, SCOPE, with_notes
 from nexus3d.llm import LLMError, LLMFailure, LLMProvider, ToolResult, Usage, parse_json_object
 from nexus3d.tools import budget
 from nexus3d.tools.registry import RunScope, ToolRegistry
@@ -78,7 +79,9 @@ inventory; otherwise false.
 - For a cause with evidence and a citation check, suggest an investigation of the \
 resource (the console has a button for it).
 - Answer in the language of the question.
+
 """
+SYSTEM_PROMPT += f"{ABOUT}\n{CONSOLE}\n{SCOPE}"
 
 
 class _Draft(BaseModel):
@@ -196,8 +199,10 @@ async def answer(
     refs: Mapping[str, uuid.UUID],
     incidents: Sequence[Mapping[str, Any]] = (),
     max_seconds: float = MAX_SECONDS,
+    notes: str | None = None,
 ) -> ChatAnswer:
-    """The answer, or a failure code in it; never raises for the model's doing."""
+    """The answer, or a failure code in it; never raises for the model's doing.
+    ``notes``: the administrators' own instructions (Settings → AI)."""
     listed = {k.ref for k in known}
     references = References(names={refs[k.ref]: k.name for k in known if k.ref in refs})
     for ref, rid in refs.items():
@@ -208,7 +213,7 @@ async def answer(
     turns = 0
     try:
         async with asyncio.timeout(min(max_seconds, MAX_SECONDS)):
-            conversation = provider.start(SYSTEM_PROMPT, specs, answer_schema())
+            conversation = provider.start(with_notes(SYSTEM_PROMPT, notes), specs, answer_schema())
             opening = _opening(
                 _clip(question, MAX_QUESTION), history, known, incidents, scope.max_calls
             )

@@ -32,6 +32,7 @@ from nexus3d.diagnosis.workflow import (
     status_of,
 )
 from nexus3d.domain import Confidence, FindingKind, Status, Verdict
+from nexus3d.guide import ABOUT
 from nexus3d.llm import (
     LLMError,
     LLMFailure,
@@ -75,7 +76,9 @@ the most likely cause but not fully supported; "inconclusive" when the evidence 
 not support a cause, or when the target is not failing. Then say what is missing.
 - next_steps are suggestions for a human operator.
 - Be brief and concrete. Write in English.
+
 """
+SYSTEM_PROMPT += ABOUT
 
 
 class _DraftCause(BaseModel):

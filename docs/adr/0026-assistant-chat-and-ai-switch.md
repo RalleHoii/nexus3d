@@ -129,3 +129,18 @@ proposals of ADR 0024, unchanged in their guarantees:
 - `GET /api/v1/proposals/{id}` shows a proposal as its preview showed it (kept with
   the proposal) and whether it can still be applied.
 
+
+### Addendum 2026-10-24: standing instructions (maintainer's request)
+
+- The assistant gets standing instructions about Nexus3d before it reads anything
+  (`nexus3d.guide`): what the product is, the resource types, sources, relations,
+  zones, statuses, incidents, what if; where things are done in the console; its scope
+  (this installation and its infrastructure; other requests are declined in one
+  sentence). Proposals also get modelling guidance (most specific type, no duplicates,
+  relations so that incidents can follow causes, addresses only as written). The
+  investigation's AI stage gets the product part.
+- Administrators can add notes of their own under Settings → AI ("Instructions for
+  the assistant", at most 2000 characters, text and lines only, audited): naming
+  conventions, what matters most. They are placed after the built-in rules, marked as
+  such, and never lift them; operators and viewers do not see them. They apply to the
+  chat and to proposals, not to investigations (whose evaluation stays comparable).

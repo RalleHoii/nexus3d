@@ -328,7 +328,7 @@ def test_an_answer_left_waiting_by_a_restart_fails(database_url: str, clock: Fix
 def test_ai_switched_off_refuses_everything_ai(client: TestClient) -> None:
     assert client.put("/api/v1/settings/ai", json={"enabled": False}).status_code == 200
     settings = client.get("/api/v1/settings").json()
-    assert settings["ai"] == {"enabled": False, "pinned": False}
+    assert settings["ai"] == {"enabled": False, "pinned": False, "notes": None}
     info = client.get("/api/v1/diagnoses/assistant").json()
     assert info["switched_off"] and not info["enabled"]
 
@@ -363,7 +363,11 @@ def test_the_operator_can_switch_ai_off_for_good(database_url: str, clock: Fixed
     settings = make_settings(database_url, ai_enabled=False)
     with TestClient(create_app(settings, clock, assistant=provider)) as client:
         sign_in(client)
-        assert client.get("/api/v1/settings").json()["ai"] == {"enabled": False, "pinned": True}
+        assert client.get("/api/v1/settings").json()["ai"] == {
+            "enabled": False,
+            "pinned": True,
+            "notes": None,
+        }
         assert client.put("/api/v1/settings/ai", json={"enabled": True}).status_code == 409
         assert client.post("/api/v1/chats", json={"question": "hello"}).status_code == 409
     assert provider.conversations == []  # nothing ever reached the model

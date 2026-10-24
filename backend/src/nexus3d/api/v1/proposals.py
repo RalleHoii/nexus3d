@@ -288,9 +288,10 @@ async def make_proposal(
     provider = provider or current
     description = _fit(description)
     inventory = Inventory(session, context, user)
+    notes = store.load(session).assistant_notes
     row = _reserve(session, context, user, description)
     try:
-        answer = await ask(provider, description, inventory.known, inventory.zones)
+        answer = await ask(provider, description, inventory.known, inventory.zones, notes)
     except LLMError as exc:
         row.state = ProposalState.FAILED
         row.model = (exc.model or provider.disclosure.model)[:200]

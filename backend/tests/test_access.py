@@ -141,6 +141,7 @@ REQUIRED: dict[tuple[str, str], str] = {
     ("DELETE", "/api/v1/chats/{chat_id}"): "operator",
     ("GET", "/api/v1/chats/{chat_id}/evidence/{evidence_id}"): "operator",
     ("PUT", "/api/v1/settings/ai"): "admin",
+    ("PUT", "/api/v1/settings/ai/notes"): "admin",
     ("PUT", "/api/v1/settings/appearance"): "admin",
     ("PUT", "/api/v1/account/theme"): "viewer",
     ("POST", "/api/v1/settings/assistant/test"): "admin",

@@ -713,16 +713,33 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   proxy reports none; the demo; scope and age over HTTP), `city/load.test.ts`,
   console tests for the detail panel.
 
+### Maintainer's feedback 2026-10-24: clearer city, a smarter assistant
+
+- City: district tops solid and tinted by their zone, dependencies as tubes with an
+  arrowhead at what is needed, unknown buildings nearly solid, Holo blueprint denser,
+  the load column in a colour of its own (ADR 0018 addendum). E2E city tests pass;
+  `city/arcs.test.ts` checks the tubes' arrowheads.
+- Assistant: standing instructions (`nexus3d.guide`: product, modelling, console,
+  scope) for the chat and proposals, the product part for investigations; notes of
+  the administrators under Settings → AI (ADR 0026 addendum). Tests: `test_guide.py`
+  (the model sees both, notes after the rules, administrators only, plain text),
+  `Ai.test.tsx`.
+
 ## Open (maintainer)
+
+Decided 2026-10-24: the non-sticky "simulated" flag (ADR 0028) and the post-processing
+dependencies (ADR 0018) are kept; `main` may follow `dev`; flap damping, history with
+retention (evidence 90 days, audit 365 days) and a Proxmox connector are approved; the
+public status page is left out for now (the maintainer is wary of an unauthenticated
+page; Claude's call: not now).
 
 Decided 2026-10-23: ADR 0017 and 0019–0025 accepted; stage 2e approved (changes ADR
 0009); the city (M8b) and the agent's discovery are built with the defaults Claude
 chooses; publishing the agent image is approved but waits for GitHub Actions;
 `main` follows `dev`.
 
-- Veto or keep: the city upgrade added `@react-three/postprocessing` (MIT) and
-  `postprocessing` (Zlib) for the glow, reversing ADR 0018's "no post-processing";
-  effects can be set to Plain in the legend either way.
+- Fast-forward `main` to `dev`: approved, but this environment's permission check
+  refused the push; allow it, or run `git push origin dev:main` yourself.
 - Publish the agent image to ghcr.io (signed, with SBOM) once GitHub Actions runs again
   (end of the month); restore the triggers in `.github/workflows/ci.yml` then.
 - Measure `/?perf=300` on a real GPU (ADR 0008).

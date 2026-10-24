@@ -1,9 +1,46 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { api } from "../api/client";
 import { Choice, Panel, type PanelProps, Pinned, Submit } from "./kit";
 import { AssistantPanel } from "./panels";
-import { useSave } from "./save";
+import { inputClass, useSave } from "./save";
+
+const MAX_NOTES = 2000;
+
+/** The administrators' own instructions for the assistant (conventions, context). */
+export function AssistantNotes({ settings }: PanelProps) {
+  const [notes, setNotes] = useState(settings.ai.notes ?? "");
+  const save = useSave(api.setAssistantNotes);
+  const id = useId();
+  return (
+    <Panel
+      title="Instructions for the assistant"
+      intro="The assistant already knows what Nexus3d is, how the inventory is modelled and where things are in the console. Add what is particular to this installation: naming conventions, what matters most, how zones are meant. They apply to the chat and to proposals, after the built-in rules, which they cannot lift."
+    >
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          save.mutate(notes.trim() || null);
+        }}
+      >
+        <label htmlFor={id} className="mono-label text-faint">
+          Notes ({String(notes.length)} of {String(MAX_NOTES)})
+        </label>
+        <textarea
+          id={id}
+          className={`${inputClass} mt-1 min-h-32 font-mono`}
+          value={notes}
+          maxLength={MAX_NOTES}
+          placeholder={"Host names follow site-role-number, e.g. zrh-nas-01.\nThe shop (zone app-vps) matters most.\nZones are physical places, tags are roles."}
+          onChange={(event) => {
+            setNotes(event.target.value);
+          }}
+        />
+        <Submit label="Save instructions" busy={save.isPending} error={save.error} saved={save.isSuccess} />
+      </form>
+    </Panel>
+  );
+}
 
 /** Use AI in this console at all (ADR 0026). */
 export function AiSwitch({ settings, submitLabel, onSaved }: PanelProps) {
@@ -56,6 +93,7 @@ export function AiPanel(props: PanelProps) {
     <div className="space-y-10">
       <AiSwitch {...props} onSaved={undefined} />
       {props.settings.ai.enabled ? <AssistantPanel {...props} /> : null}
+      {props.settings.ai.enabled ? <AssistantNotes {...props} /> : null}
     </div>
   );
 }

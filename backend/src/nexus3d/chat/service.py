@@ -44,6 +44,8 @@ class Question:
     """Builds a proposal from the user's own words (ADR 0024); None: not offered."""
     description: str = ""
     """The user's messages in this conversation, the proposal's description."""
+    notes: str | None = None
+    """The administrators' instructions for the assistant (Settings → AI)."""
 
 
 Propose = Callable[[str, LLMProvider], Awaitable[tuple[uuid.UUID | None, str | None]]]
@@ -94,6 +96,7 @@ class ChatService:
                 known=q.known,
                 refs=q.refs,
                 incidents=q.incidents,
+                notes=q.notes,
                 **kwargs,
             )
             proposal: uuid.UUID | None = None

@@ -1662,6 +1662,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings/ai/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Assistant Notes
+         * @description The administrators' own instructions for the assistant: conventions and context
+         *     (names, what matters most). They come after the standing instructions and never
+         *     lift its rules; changes are audited.
+         */
+        put: operations["setAssistantNotes"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings/appearance": {
         parameters: {
             query?: never;
@@ -2183,6 +2205,8 @@ export interface components {
         AiSetting: {
             /** Enabled */
             enabled: boolean;
+            /** Notes */
+            notes?: string | null;
             /** Pinned */
             pinned: boolean;
         };
@@ -3365,6 +3389,11 @@ export interface components {
             source?: string | null;
             /** Url */
             url: string;
+        };
+        /** NotesUpdate */
+        NotesUpdate: {
+            /** Notes */
+            notes?: string | null;
         };
         /** OnboardingUpdate */
         OnboardingUpdate: {
@@ -9884,6 +9913,70 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AiUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsView"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    setAssistantNotes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotesUpdate"];
             };
         };
         responses: {

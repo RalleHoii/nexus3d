@@ -289,6 +289,11 @@ words and checked like a click, with what is accepted and what is refused. **App
 writes it to the inventory, **Undo** takes it back; until then nothing changes. It
 never changes the infrastructure itself, and an address is used only if you typed it.
 
+The assistant knows what Nexus3d is and how the inventory is modelled. Tell it what is
+particular to your installation under **Settings → AI → Instructions for the
+assistant**, e.g. "Host names follow site-role-number" or "The shop matters most"; the
+chat and proposals follow them within their rules.
+
 The same settings can also be fixed through `.env` (see `.env.example`), e.g.
 `NEXUS3D_DEMO=false` or `NEXUS3D_LLM_PROVIDER=anthropic` with `NEXUS3D_LLM_API_KEY`.
 The console then shows them as set by the server. Data lives in the `nexus3d-data`
