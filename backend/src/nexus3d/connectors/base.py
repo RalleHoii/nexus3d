@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import ClassVar
 
-from nexus3d.domain import AttributeValue, Capability, RelationType, ResourceType, Status
+from nexus3d.domain import AttributeValue, Capability, Load, RelationType, ResourceType, Status
 
 
 class CapabilityNotSupportedError(Exception):
@@ -93,6 +93,11 @@ class Connector(ABC):
     async def query_logs(self, external_id: str, since: datetime, limit: int) -> Sequence[LogEntry]:
         """Newest last, at most ``limit`` entries not older than ``since``."""
         raise CapabilityNotSupportedError(self.kind, Capability.QUERY_LOGS)
+
+    def load(self) -> Mapping[str, Load]:
+        """The latest load by external id, measured with the last status read; only
+        connectors whose source reports it (ADR 0018)."""
+        return {}
 
     @abstractmethod
     async def close(self) -> None:

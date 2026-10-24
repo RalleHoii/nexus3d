@@ -16,6 +16,7 @@ from nexus3d.api.v1 import (
     health,
     incidents,
     inventory,
+    load,
     manage,
     proposals,
     rehearsals,
@@ -36,6 +37,7 @@ router.include_router(agents.connect_router)
 # Everything else requires a signed-in user (and a CSRF token for changes).
 protected = APIRouter(dependencies=[Depends(require_user)])
 protected.include_router(inventory.router)
+protected.include_router(load.router)
 protected.include_router(incidents.router)
 protected.include_router(simulation.router)
 protected.include_router(rehearsals.router)

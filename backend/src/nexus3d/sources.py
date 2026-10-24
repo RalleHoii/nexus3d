@@ -27,7 +27,7 @@ from nexus3d.connectors.manual import ManualCheck, ManualConnector, ManualEntry
 from nexus3d.connectors.mock import MockConnector, load_scenario
 from nexus3d.connectors.probe import ProbeConnector, ProbeEndpoint
 from nexus3d.db import SessionFactory, transaction
-from nexus3d.domain import Capability, EventKind, SyncErrorCode
+from nexus3d.domain import Capability, EventKind, Load, SyncErrorCode
 from nexus3d.domain.clock import Clock
 from nexus3d.incidents.broadcast import Broadcaster
 from nexus3d.incidents.detection import evaluate
@@ -388,6 +388,14 @@ class Runtime:
                 select(EventRow).where(EventRow.id.in_(ids)).order_by(EventRow.id)
             )
             return event_views(session, list(rows))
+
+    def loads(self) -> dict[tuple[str, str], Load]:
+        """The latest load by source name and external id (ADR 0018)."""
+        return {
+            (s.name, external_id): load
+            for s in self.sources
+            for external_id, load in s.connector.load().items()
+        }
 
     def replace_sources(self, sources: list[ConfiguredSource]) -> None:
         """Swap the sources without waiting for a running refresh: it finishes with the

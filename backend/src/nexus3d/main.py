@@ -163,6 +163,7 @@ def create_app(
             backups=backups,
             stalled=stalled,
             metrics_token=settings.metrics_token,
+            load=runtime.loads,
             rehearsal=rehearsal,
         )
         app.state.wiring = wiring

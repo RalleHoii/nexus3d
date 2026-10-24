@@ -4,6 +4,8 @@ Pure types with no dependencies on other Nexus3d packages, so that every module,
 including connectors, can use the same terms.
 """
 
+from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 
 AttributeValue = str | int | float | bool
@@ -204,3 +206,19 @@ class FindingKind(StrEnum):
     """Observed; must cite evidence."""
     HYPOTHESIS = "hypothesis"
     """Inferred; may cite evidence that supports it."""
+
+
+@dataclass(frozen=True, slots=True)
+class Load:
+    """What a resource uses right now, as its source measured it (ADR 0018: only where
+    a source reports it, never made up)."""
+
+    at: datetime
+    cpu: float | None = None
+    """CPU cores in use (1.0: one core fully busy)."""
+    cpus: int | None = None
+    """Cores the resource may use."""
+    memory: int | None = None
+    """Bytes in use."""
+    memory_limit: int | None = None
+    """Bytes it may use."""

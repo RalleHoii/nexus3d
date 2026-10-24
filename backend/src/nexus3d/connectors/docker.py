@@ -15,7 +15,9 @@ Through an agent, the connector names operations instead of paths; the agent res
 each to the same GET, and refuses anything else.
 """
 
+import asyncio
 import json
+import logging
 import re
 import struct
 from collections import deque
@@ -33,8 +35,11 @@ from nexus3d.connectors.base import (
     ResourceRecord,
     StatusObservation,
 )
-from nexus3d.domain import AttributeValue, Capability, RelationType, ResourceType, Status
+from nexus3d.connectors.stats import Reading, parse_stats
+from nexus3d.domain import AttributeValue, Capability, Load, RelationType, ResourceType, Status
 from nexus3d.domain.clock import Clock
+
+log = logging.getLogger(__name__)
 
 API_VERSION = "v1.41"
 """Docker 20.10 and later; pinned so responses keep their shape."""
@@ -45,6 +50,10 @@ MAX_PENDING_BYTES = 256 * 1024
 KEPT_LABELS = ("com.docker.compose.project", "com.docker.compose.service")
 BUILTIN_NETWORKS = frozenset({"bridge", "host", "none"})
 HOST_ID = "host"
+MAX_MEASURED = 64
+"""Running containers whose load is read each sync (through an agent only)."""
+MEASURE_SECONDS = 15.0
+"""How long reading the load may add to a sync; what is not in by then is left out."""
 
 _LEVEL = [
     (re.compile(r"\b(panic|fatal|critical|crit|emerg)\b", re.I), "critical"),
@@ -203,6 +212,9 @@ class DockerConnector(Connector):
         """Resource external id -> current container id, from the last list."""
         self._subnets: list[str] = []
         """The subnets of the host's Docker networks, from the last sync."""
+        self._load: dict[str, Load] = {}
+        self._readings: dict[str, Reading] = {}
+        """Container id -> its last CPU reading, for the CPU in use until the next."""
 
     async def _get(self, path: str, params: Mapping[str, str] | None = None) -> httpx2.Response:
         """How this connector talks to a socket proxy: GET only (logs use the streaming
@@ -306,7 +318,8 @@ class DockerConnector(Connector):
                 HOST_ID, "daemon", Status.HEALTHY, now, self._ttl, "Docker API reachable"
             )
         ]
-        for c in await self._containers():
+        containers = await self._containers()
+        for c in containers:
             observations.append(
                 StatusObservation(
                     external_id=container_id(_name(c)),
@@ -317,7 +330,50 @@ class DockerConnector(Connector):
                     detail=str(c.get("Status") or c.get("State") or "")[:200],
                 )
             )
+        try:
+            await self._measure(containers)
+        except Exception:  # the load never costs the status
+            log.exception("reading the load failed")
+            self._load = {}
         return observations
+
+    def load(self) -> Mapping[str, Load]:
+        return self._load
+
+    async def _measure(self, containers: list[Mapping[str, Any]]) -> None:
+        """The load of the running containers, through an agent (ADR 0025's one-shot
+        stats; the socket proxy's allowlist has no stats)."""
+        ops = self._ops
+        running = [c for c in containers if c.get("State") == "running"][:MAX_MEASURED]
+        if ops is None or not running:
+            self._load, self._readings = {}, {}
+            return
+        now = self._clock.now()
+
+        async def one(c: Mapping[str, Any]) -> tuple[str, str, Load, Reading | None] | None:
+            cid = str(c.get("Id", ""))
+            status, body = await ops.call("container_stats", {"id": cid})
+            if not 200 <= status < 300:
+                return None
+            load, reading = parse_stats(body, self._readings.get(cid), now)
+            return container_id(_name(c)), cid, load, reading
+
+        tasks = [asyncio.create_task(one(c)) for c in running]
+        done, pending = await asyncio.wait(tasks, timeout=MEASURE_SECONDS)
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+        loads: dict[str, Load] = {}
+        readings: dict[str, Reading] = {}
+        for task in done:
+            result = None if task.exception() else task.result()
+            if result is None:
+                continue
+            ext, cid, load, reading = result
+            loads[ext] = load
+            if reading is not None:
+                readings[cid] = reading
+        self._load, self._readings = loads, readings
 
     async def get_status_of(self, external_id: str) -> Sequence[StatusObservation]:
         return [o for o in await self.get_status() if o.external_id == external_id]

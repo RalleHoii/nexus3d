@@ -1,4 +1,6 @@
-from collections.abc import Sequence
+import math
+import zlib
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 from typing import ClassVar
 
@@ -11,7 +13,7 @@ from nexus3d.connectors.base import (
     StatusObservation,
 )
 from nexus3d.connectors.mock.scenario import Scenario, ScenarioFault
-from nexus3d.domain import Capability
+from nexus3d.domain import Capability, Load, Status
 from nexus3d.domain.clock import Clock
 
 
@@ -31,6 +33,7 @@ class MockConnector(Connector):
         self._clock = clock
         self._faults = {f.name: f for f in scenario.faults}
         self._active: list[str] = []
+        self._load: dict[str, Load] = {}
 
     # Fault simulation. This changes only the mock's own state, never infrastructure.
 
@@ -97,7 +100,27 @@ class MockConnector(Connector):
                     detail=f.detail,
                     simulated=True,
                 )
+        down = {o.external_id for o in observations.values() if o.status is Status.DOWN}
+        self._load = {
+            r.id: Load(
+                at=now,
+                # A slow swell, different per resource, so the demo city breathes.
+                cpu=round(
+                    r.load.cpu
+                    * (1 + 0.2 * math.sin(now.timestamp() / 45 + zlib.crc32(r.id.encode()))),
+                    3,
+                ),
+                cpus=r.load.cpus,
+                memory=r.load.memory_mb << 20,
+                memory_limit=r.load.memory_limit_mb << 20 if r.load.memory_limit_mb else None,
+            )
+            for r in self._scenario.resources
+            if r.load is not None and r.id not in down
+        }
         return list(observations.values())
+
+    def load(self) -> Mapping[str, Load]:
+        return self._load
 
     async def query_logs(self, external_id: str, since: datetime, limit: int) -> Sequence[LogEntry]:
         now = self._clock.now()

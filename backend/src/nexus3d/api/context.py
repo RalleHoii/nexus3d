@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Annotated, Protocol
@@ -16,7 +16,7 @@ from nexus3d.chat.service import ChatService
 from nexus3d.config import SourceConfig
 from nexus3d.db import SessionFactory
 from nexus3d.diagnosis.service import DiagnosisService
-from nexus3d.domain import Capability
+from nexus3d.domain import Capability, Load
 from nexus3d.domain.clock import Clock
 from nexus3d.incidents.broadcast import Broadcaster
 from nexus3d.rehearsal.player import Player
@@ -106,6 +106,8 @@ class AppContext:
     """Seconds the sync loop has stalled, or None."""
     backups: BackupService | None = None
     """Automatic copies of the database (SQLite only)."""
+    load: Callable[[], Mapping[tuple[str, str], Load]] = lambda: {}
+    """The latest load by source name and external id (ADR 0018)."""
     metrics_token: SecretStr | None = None
     """``NEXUS3D_METRICS_TOKEN``: ``/api/v1/metrics`` answers only with it."""
     """``NEXUS3D_WEBAUTHN_RP_ID``; default: the host the console is served from."""

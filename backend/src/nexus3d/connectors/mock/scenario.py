@@ -28,6 +28,15 @@ class ScenarioLog(_Strict):
     age_seconds: int = Field(default=60, ge=0)
 
 
+class ScenarioLoad(_Strict):
+    """What the demo resource uses (fictional, like everything in the demo)."""
+
+    cpu: float = Field(ge=0, le=64)
+    cpus: int = Field(default=2, ge=1, le=64)
+    memory_mb: int = Field(default=0, ge=0)
+    memory_limit_mb: int | None = Field(default=None, ge=1)
+
+
 class ScenarioResource(_Strict):
     id: str = Field(min_length=1)
     type: ResourceType
@@ -36,6 +45,7 @@ class ScenarioResource(_Strict):
     attributes: dict[str, AttributeValue] = Field(default_factory=dict)
     signals: dict[str, ScenarioSignal] = Field(default_factory=dict)
     logs: list[ScenarioLog] = Field(default_factory=list)
+    load: ScenarioLoad | None = None
 
 
 class ScenarioRelation(_Strict):

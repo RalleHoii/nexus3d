@@ -15,6 +15,7 @@ resources:
     type: proxy
     name: traefik
     zone: edge-vps
+    load: { cpu: 0.18, cpus: 2, memory_mb: 64, memory_limit_mb: 512 }
     attributes: { image: "traefik:v3", ports: "80,443" }
     signals: { availability: { status: healthy } }
     logs:
@@ -23,6 +24,7 @@ resources:
     type: container
     name: status-page
     zone: edge-vps
+    load: { cpu: 0.02, cpus: 1, memory_mb: 24, memory_limit_mb: 128 }
     attributes: { image: "status-page:2.4" }
     signals: { availability: { status: healthy } }
   - id: dns-shop
@@ -73,12 +75,14 @@ resources:
     type: container
     name: shop-frontend
     zone: app-vps
+    load: { cpu: 0.35, cpus: 2, memory_mb: 180, memory_limit_mb: 512 }
     attributes: { image: "shop-frontend:1.8.2" }
     signals: { availability: { status: healthy } }
   - id: shop-api
     type: service
     name: shop-api
     zone: app-vps
+    load: { cpu: 1.4, cpus: 4, memory_mb: 620, memory_limit_mb: 1024 }
     attributes: { image: "shop-api:1.8.2", port: 8080 }
     signals: { availability: { status: healthy }, latency: { status: healthy, detail: "p95 140 ms" } }
     logs:
@@ -88,12 +92,14 @@ resources:
     type: container
     name: shop-worker
     zone: app-vps
+    load: { cpu: 0.8, cpus: 2, memory_mb: 300, memory_limit_mb: 1024 }
     attributes: { image: "shop-worker:1.8.2" }
     signals: { availability: { status: healthy } }
   - id: redis
     type: database
     name: redis
     zone: app-vps
+    load: { cpu: 0.12, cpus: 1, memory_mb: 210, memory_limit_mb: 256 }
     attributes: { image: "redis:8", engine: redis }
     signals: { availability: { status: healthy } }
 
@@ -114,12 +120,14 @@ resources:
     type: proxy
     name: caddy
     zone: homeserver
+    load: { cpu: 0.05, cpus: 2, memory_mb: 40, memory_limit_mb: 256 }
     attributes: { image: "caddy:2" }
     signals: { availability: { status: healthy } }
   - id: postgres
     type: database
     name: postgres
     zone: homeserver
+    load: { cpu: 0.9, cpus: 4, memory_mb: 1400, memory_limit_mb: 4096 }
     attributes: { image: "postgres:17", engine: postgresql }
     signals: { availability: { status: healthy }, connections: { status: healthy, detail: "42 of 200" } }
     logs:
@@ -129,12 +137,14 @@ resources:
     type: container
     name: nextcloud
     zone: homeserver
+    load: { cpu: 0.6, cpus: 4, memory_mb: 900, memory_limit_mb: 2048 }
     attributes: { image: "nextcloud:31" }
     signals: { availability: { status: healthy } }
   - id: backup
     type: container
     name: backup
     zone: homeserver
+    load: { cpu: 0.04, cpus: 2, memory_mb: 60, memory_limit_mb: 512 }
     attributes: { image: "restic-backup:0.17" }
     signals:
       availability: { status: healthy }
@@ -145,12 +155,14 @@ resources:
     type: service
     name: prometheus
     zone: homeserver
+    load: { cpu: 0.3, cpus: 2, memory_mb: 700, memory_limit_mb: 2048 }
     attributes: { image: "prometheus:v3" }
     signals: { availability: { status: healthy } }
   - id: grafana
     type: service
     name: grafana
     zone: homeserver
+    load: { cpu: 0.08, cpus: 1, memory_mb: 150, memory_limit_mb: 512 }
     attributes: { image: "grafana:12" }
     # Last report is older than its TTL: must be served as unknown/stale.
     signals: { availability: { status: healthy, age_seconds: 900 } }
