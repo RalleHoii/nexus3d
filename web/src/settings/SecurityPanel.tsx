@@ -4,6 +4,7 @@ import { useSecondFactors } from "../account/factors";
 import { api } from "../api/client";
 import { Choice, Panel, type PanelProps, Pinned, Submit } from "./kit";
 import { useSave } from "./save";
+import { UpdatesSection } from "./Updates";
 
 /** Require a second factor of administrators (ADR 0021). */
 export function SecurityPanel({ settings, submitLabel, onSaved }: PanelProps) {
@@ -55,6 +56,7 @@ export function SecurityPanel({ settings, submitLabel, onSaved }: PanelProps) {
           />
         </form>
       )}
+      <UpdatesSection />
     </Panel>
   );
 }

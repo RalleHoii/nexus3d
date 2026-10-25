@@ -80,6 +80,9 @@ class Settings(BaseSettings):
     """Hosts (``name`` or ``name:port``) of Slack-compatible servers on the operator's
     own network (Mattermost, Rocket.Chat) that alert channels may send to, also over
     plain HTTP (ADR 0023). Discord, Slack and Telegram need nothing here."""
+    update_check: bool | None = None
+    """Ask GitHub once a day for a newer release (ADR 0032). Set, it fixes the console's
+    switch; unset, administrators choose (default off)."""
     public_url: str | None = None
     """The console's address as people open it (``https://nexus.example``): alert
     messages then link to the incident. Set by the operator only; nothing from the

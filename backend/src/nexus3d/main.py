@@ -48,6 +48,7 @@ from nexus3d.settings import Settings, get_settings
 from nexus3d.sources import ConnectorGateway, Runtime
 from nexus3d.tools.builtin import BUILTIN_TOOLS
 from nexus3d.tools.registry import ToolEnv, ToolRegistry
+from nexus3d.updates import UpdateChecker
 from nexus3d.vault import Vault, load_vault
 from nexus3d.wiring import Wiring
 
@@ -126,6 +127,7 @@ def create_app(
         await asyncio.to_thread(run_migrations, engine)
         factory = create_session_factory(engine)
         runtime = Runtime([], factory, clock, Broadcaster())
+        updates = UpdateChecker(factory, clock, pinned=settings.update_check)
         registry = ToolRegistry(ToolEnv(factory, ConnectorGateway(lambda: runtime.sources), clock))
         for tool in BUILTIN_TOOLS:
             registry.register(tool)
@@ -243,6 +245,7 @@ def create_app(
             # A reading is kept for four sync rounds, at least 3 minutes.
             load_max_age=max(180.0, 4.0 * settings.sync_interval_seconds),
             rehearsal=rehearsal,
+            updates=updates,
         )
         app.state.wiring = wiring
         await runtime.refresh()
@@ -251,6 +254,7 @@ def create_app(
         copying = asyncio.create_task(backups.run_forever()) if backups else None
         keep = Keep(settings.retention_investigations_days, settings.retention_audit_days)
         pruning = asyncio.create_task(prune_daily(factory, clock, keep))
+        checking = asyncio.create_task(updates.run_forever())
         try:
             yield
         finally:
@@ -259,6 +263,9 @@ def create_app(
             pruning.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await pruning
+            checking.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await checking
             if copying is not None:
                 copying.cancel()
                 # Copies never stop the rest of the shutdown.

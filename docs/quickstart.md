@@ -433,7 +433,9 @@ rewrites the `Host` header, add the public address to `NEXUS3D_ALLOWED_ORIGINS`
 
 ## Updating, backups
 
-`git pull && docker compose up -d --build`; migrations run at start. Before they change
+`git pull && docker compose up -d --build`; migrations run at start. To hear about new
+versions, switch on **Settings → Security → Updates** (once a day it asks GitHub for
+the latest release; nothing about your installation is sent). Before they change
 the database, Nexus3d copies it to `nexus3d-before-upgrade-<schema>-<time>.db` in the
 backup folder; these copies are never removed automatically (delete them yourself once
 the new version runs well). To go back, start the older version and restore that copy

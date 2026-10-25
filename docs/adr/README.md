@@ -37,3 +37,4 @@ To change a decision, add a new ADR that supersedes the old one.
 | [0029](0029-flapping.md) | Flapping: reopened incidents and a flapping mark | accepted |
 | [0030](0030-history-and-retention.md) | History and retention | accepted |
 | [0031](0031-proxmox-connector.md) | Proxmox connector | accepted |
+| [0032](0032-update-notice.md) | Update notice | accepted |

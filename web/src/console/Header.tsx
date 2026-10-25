@@ -5,6 +5,7 @@ import { useSources } from "../api/queries";
 import { ROLE_LABEL, useCan, useSession } from "../auth/session";
 import { MOD } from "../ui/keys";
 import { AlertBell } from "../alerts/AlertBell";
+import { UpdateNote } from "../settings/Updates";
 import { SimulationMenu } from "./Simulation";
 import { timeAgo } from "../ui/time";
 import { syncHint } from "../ui/syncError";
@@ -177,6 +178,7 @@ export function Header({ view, onView, canRender3d, onAdd, onPalette, onSettings
       <SimulationMenu />
       <AlertBell onSettings={onAlertSettings} />
       <div className="ml-auto flex items-center gap-4">
+        {can.admin ? <UpdateNote /> : null}
         <div className="hidden min-w-0 lg:block">
           <SourcesStatus />
         </div>

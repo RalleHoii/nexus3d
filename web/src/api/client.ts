@@ -82,6 +82,7 @@ export type ChannelTest = Schemas["TestResult"];
 export type Proposal = Schemas["ProposalView"];
 export type Server = Schemas["ServerView"];
 export type BackupStatus = Schemas["BackupStatus"];
+export type UpdateStatus = Schemas["UpdateView"];
 export type BackupUpdate = Schemas["BackupUpdate"];
 export type Chat = Schemas["ChatView"];
 export type ChatSummary = Schemas["ChatSummary"];
@@ -400,6 +401,8 @@ export const api = {
   deleteAlertRule: (ruleId: string) => request<undefined>("DELETE", `/api/v1/alerts/rules/${id(ruleId)}`),
   // --- database copies ---
   backups: (signal?: AbortSignal) => getJson<BackupStatus>("/api/v1/backups", signal),
+  updates: (signal?: AbortSignal) => getJson<UpdateStatus>("/api/v1/updates", signal),
+  setUpdates: (enabled: boolean) => request<UpdateStatus>("PUT", "/api/v1/updates", undefined, { enabled }),
   setBackups: (update: BackupUpdate) => request<BackupStatus>("PUT", "/api/v1/backups/settings", undefined, update),
   copyDatabase: () => request<BackupStatus>("POST", "/api/v1/backups"),
   testAssistant: () => request<AssistantTest>("POST", "/api/v1/settings/assistant/test"),

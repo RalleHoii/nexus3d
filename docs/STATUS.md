@@ -870,6 +870,14 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
 - Not done from the list: keyboard flows beyond the existing shortcuts, fewer
   refreshes (polling next to the live stream stays for now).
 
+### Update notice (ADR 0032, maintainer's approval 2026-10-25)
+
+- Opt-in (Settings → Security → Updates, or `NEXUS3D_UPDATE_CHECK`): once a day one GET
+  of GitHub's latest-release API, nothing about the installation sent; only a version
+  and a release page of this repository taken from the answer; "0.2.0 is out" in the
+  header for administrators. Own module with an import contract.
+- Tests: `test_updates.py`, `Updates.test.tsx`, routes in `test_access.py`.
+
 ## Open (maintainer)
 
 Decided 2026-10-25: `main` fast-forwarded to `dev` (6405e76) after a security pass of

@@ -132,6 +132,8 @@ class Preferences(_Strict):
     theme_default: Theme | None = None
     """The installation's theme for accounts without their own (ADR 0018); None: Neon
     night (a light system preference only suggests a light theme)."""
+    update_check: bool = False
+    """Ask GitHub once a day whether a newer release exists (ADR 0032); opt-in."""
     onboarding_done: bool = False
 
     @model_validator(mode="after")
