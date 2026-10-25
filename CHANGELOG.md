@@ -63,6 +63,9 @@ First version for self-hosters.
 - Everyday use: a copy of the database before every upgrade; how long something has
   failed ("down 12 min"); search by tag and address; failures in the browser tab's
   title; sync failures say what to check; reverse proxy and troubleshooting guide.
+- ntfy and Gotify as alert channels (ADR 0023 addendum).
+- Links: the address bar links to what is selected, **Copy link**, and alert messages
+  link to their incident (`NEXUS3D_PUBLIC_URL`).
 - Proxmox VE (ADR 0031): nodes, VMs and containers with status and load through the API
   with a read-only token, stored encrypted (Settings → Proxmox).
 - History (ADR 0030): availability over a day, a week and a month, a status strip of

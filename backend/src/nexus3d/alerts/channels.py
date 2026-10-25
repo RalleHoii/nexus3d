@@ -38,6 +38,10 @@ DISCORD_HOSTS = frozenset(
 )
 SLACK_HOST = "hooks.slack.com"
 TELEGRAM_API = "https://api.telegram.org"
+NTFY_HOST = "ntfy.sh"
+TOPIC = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+PUSH_TOKEN = re.compile(r"^[A-Za-z0-9._-]{8,128}$")
+SUBPATH = re.compile(r"^(/[A-Za-z0-9._~-]+)*/?$")
 TIMEOUT_SECONDS = 10.0
 
 
@@ -95,12 +99,53 @@ def _address(value: str) -> str:
     return value
 
 
-def check_settings(kind: ChannelKind, settings: Mapping[str, Any]) -> dict[str, Any]:
+class PushSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    url: str = Field(min_length=1, max_length=300)
+
+
+def push_url(kind: ChannelKind, url: str, webhook_hosts: Collection[str] = ()) -> str:
+    """The address of an ntfy topic (``https://ntfy.sh/<topic>``) or a Gotify server:
+    ntfy.sh over HTTPS, any other host only when the operator allowed it in
+    ``NEXUS3D_ALERT_WEBHOOK_HOSTS`` (as for Slack-compatible servers, ADR 0023)."""
+    url = url.strip()
+    if any(ord(c) <= 0x20 or ord(c) >= 0x7F for c in url):
+        raise ValueError("the address must not contain spaces, control or non-ASCII characters")
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower()
+    if parts.username or parts.password or "@" in parts.netloc:
+        raise ValueError("the address must not contain credentials")
+    if parts.query or parts.fragment or not host:
+        raise ValueError("an address like https://ntfy.sh/your-topic, without ? or #")
+    own = parts.netloc.lower() in webhook_hosts or host in webhook_hosts
+    public = kind is ChannelKind.NTFY and host == NTFY_HOST and not parts.port
+    if not (public and parts.scheme == "https") and not (own and parts.scheme in ("http", "https")):
+        raise ValueError(
+            ("ntfy.sh over https, or " if kind is ChannelKind.NTFY else "")
+            + "a server listed in NEXUS3D_ALERT_WEBHOOK_HOSTS"
+        )
+    if kind is ChannelKind.NTFY:
+        topic = parts.path.removeprefix("/")
+        if not TOPIC.fullmatch(topic):
+            raise ValueError("an ntfy address ends with its topic: https://ntfy.sh/your-topic")
+        return url
+    if not SUBPATH.fullmatch(parts.path):
+        raise ValueError("a Gotify address is the server, e.g. https://gotify.example")
+    return url.rstrip("/")
+
+
+def check_settings(
+    kind: ChannelKind, settings: Mapping[str, Any], webhook_hosts: Collection[str] = ()
+) -> dict[str, Any]:
     """The settings of a channel, validated (ValueError otherwise)."""
     if kind is ChannelKind.EMAIL:
         return EmailSettings.model_validate(settings).model_dump()
     if kind is ChannelKind.TELEGRAM:
         return TelegramSettings.model_validate(settings).model_dump()
+    if kind in (ChannelKind.NTFY, ChannelKind.GOTIFY):
+        given = PushSettings.model_validate(settings)
+        return {"url": push_url(kind, given.url, webhook_hosts)}
     if settings:
         raise ValueError(f"a {kind.value} channel has no settings besides its webhook URL")
     return {}
@@ -126,6 +171,10 @@ def check_secret(
             raise ValueError("the password must have 1 to 256 characters")
         if any(ord(c) < 0x20 or ord(c) == 0x7F for c in secret):
             raise ValueError("the password must not contain control characters")
+        return secret
+    if kind in (ChannelKind.NTFY, ChannelKind.GOTIFY):
+        if not PUSH_TOKEN.fullmatch(secret):
+            raise ValueError("not an access token (8 to 128 letters, digits, . _ -)")
         return secret
     if kind is ChannelKind.TELEGRAM:
         if not BOT_TOKEN.fullmatch(secret):
@@ -183,10 +232,35 @@ def clean(text: str, limit: int = 200) -> str:
 class Message:
     subject: str
     lines: tuple[str, ...]
+    link: str | None = None
+    """Into the console; built from the operator's address and an id only."""
+    urgent: bool = False
+    """Something fails (not a resolved or test message): a higher push priority."""
 
     @property
     def text(self) -> str:
-        return "\n".join((self.subject, *self.lines))
+        return "\n".join((self.subject, *self.lines, *self.link_lines))
+
+    @property
+    def link_lines(self) -> tuple[str, ...]:
+        return (f"Open: {self.link}",) if self.link else ()
+
+
+_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+_LINKED = {"incident": "incident", "certificate": "resource"}
+
+
+def link(public_url: str | None, key: str) -> str | None:
+    """The console's page of what an alert is about: its incident, the resource of a
+    certificate; the settings for a source; None without an address."""
+    if not public_url:
+        return None
+    kind, _, ident = key.partition(":")
+    if kind == "source":
+        return f"{public_url}/"
+    if kind in _LINKED and _ID.fullmatch(ident):
+        return f"{public_url}/#/{_LINKED[kind]}/{ident}"
+    return None
 
 
 def compose(
@@ -198,6 +272,7 @@ def compose(
     zones: list[str] | None,
     since: datetime | None,
     simulated: bool,
+    link: str | None = None,
 ) -> Message:
     subject = f"[Nexus3d] {_LABEL[kind]}: {clean(title, 150)}"
     lines = [f"Rule: {clean(rule, 64)}"]
@@ -209,7 +284,8 @@ def compose(
         lines.append(f"Since: {since.strftime('%Y-%m-%d %H:%M UTC')}")
     if simulated:
         lines.append("[simulated] A rehearsal or a simulation of the demo, not a real outage.")
-    return Message(subject=subject, lines=tuple(lines))
+    urgent = kind in (MessageKind.FIRING, MessageKind.WORSE, MessageKind.REPEAT)
+    return Message(subject=subject, lines=tuple(lines), link=link, urgent=urgent)
 
 
 _DISCORD_MARKUP = re.compile(r"([\\*_~`|>#\-\[\]()<:])")
@@ -217,8 +293,10 @@ _DISCORD_MARKUP = re.compile(r"([\\*_~`|>#\-\[\]()<:])")
 
 def discord_text(message: Message) -> str:
     """Markdown and mention syntax escaped (mentions are also never resolved)."""
-    escaped = _DISCORD_MARKUP.sub(r"\\\1", message.text).replace("@", "@​")
-    return escaped[:1900]
+    plain = "\n".join((message.subject, *message.lines))
+    escaped = _DISCORD_MARKUP.sub(r"\\\1", plain).replace("@", "@​")[:1800]
+    # The link is the operator's address and an id: left as is, so it stays a link.
+    return "\n".join((escaped, *message.link_lines))
 
 
 def slack_text(message: Message) -> str:
@@ -251,6 +329,9 @@ async def send(
     if kind is ChannelKind.EMAIL:
         await asyncio.to_thread(_send_mail, EmailSettings.model_validate(settings), secret, message)
         return
+    if kind is ChannelKind.NTFY:  # a token only for topics with access control
+        await _post(http, *ntfy_request(str(settings.get("url", "")), secret, message))
+        return
     if not secret:
         raise DeliveryError("no_secret")
     if kind is ChannelKind.DISCORD:
@@ -276,11 +357,56 @@ async def send(
             "link_preview_options": {"is_disabled": True},
         }
         await _post(http, f"{TELEGRAM_API}/bot{secret}/sendMessage", body)
+    elif kind is ChannelKind.GOTIFY:
+        await _post(http, *gotify_request(str(settings.get("url", "")), secret, message))
 
 
-async def _post(http: httpx.AsyncClient, url: str, body: dict[str, Any]) -> None:
+def _body(message: Message) -> str:
+    """Plain text: neither ntfy (without its markdown flag) nor Gotify (with text/plain)
+    renders markup in it."""
+    return "\n".join((*message.lines, *message.link_lines))[:4000]
+
+
+def ntfy_request(
+    url: str, token: str | None, message: Message
+) -> tuple[str, dict[str, Any], dict[str, str]]:
+    """JSON publishing to the server's root, so names in the title need no header
+    encoding; the link opens the console when the notification is tapped."""
+    base, _, topic = url.rpartition("/")
+    body: dict[str, Any] = {
+        "topic": topic,
+        "title": clean(message.subject, 250),
+        "message": _body(message),
+        "priority": 4 if message.urgent else 3,
+    }
+    if message.link:
+        body["click"] = message.link
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    return f"{base}/", body, headers
+
+
+def gotify_request(
+    url: str, token: str | None, message: Message
+) -> tuple[str, dict[str, Any], dict[str, str]]:
+    if not token:
+        raise DeliveryError("no_secret")
+    extras: dict[str, Any] = {"client::display": {"contentType": "text/plain"}}
+    if message.link:
+        extras["client::notification"] = {"click": {"url": message.link}}
+    body = {
+        "title": clean(message.subject, 250),
+        "message": _body(message),
+        "priority": 8 if message.urgent else 4,
+        "extras": extras,
+    }
+    return f"{url}/message", body, {"X-Gotify-Key": token}
+
+
+async def _post(
+    http: httpx.AsyncClient, url: str, body: dict[str, Any], headers: dict[str, str] | None = None
+) -> None:
     try:
-        response = await http.post(url, json=body, timeout=TIMEOUT_SECONDS)
+        response = await http.post(url, json=body, headers=headers, timeout=TIMEOUT_SECONDS)
     except httpx.TimeoutException:
         raise DeliveryError("timeout") from None
     except httpx.InvalidURL:
@@ -298,7 +424,7 @@ def _send_mail(settings: EmailSettings, password: str | None, message: Message) 
     mail["To"] = ", ".join(settings.recipients)
     mail["Date"] = formatdate(localtime=False)
     mail["Message-ID"] = make_msgid(domain="nexus3d.invalid")
-    mail.set_content("\n".join(message.lines) + "\n")
+    mail.set_content("\n".join((*message.lines, *message.link_lines)) + "\n")
     context = ssl.create_default_context()
     try:
         if settings.tls == "tls":

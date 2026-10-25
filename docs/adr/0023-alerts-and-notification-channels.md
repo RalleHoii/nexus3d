@@ -86,3 +86,21 @@ suppression of follow-up alerts.
   plan).
 - Delivery state lives in the database; a restart loses no alert, but at most one
   attempt that was running.
+
+## Addendum 2026-10-25: ntfy, Gotify and links (approved by the maintainer)
+
+- **ntfy**: the topic's address is a setting (`https://ntfy.sh/<topic>`, shown to
+  administrators), an access token is optional and sealed like every channel secret.
+  On ntfy.sh anyone who knows a topic reads it; the form says so. Sent as JSON to the
+  server's root (so names in the title need no header encoding), without ntfy's
+  markdown flag: plain text.
+- **Gotify**: the server's address is a setting, the app token is required, sealed and
+  sent in `X-Gotify-Key` (never in the URL); `contentType: text/plain`.
+- **Where they may send**: ntfy.sh over HTTPS; any other host only when the operator
+  lists it in `NEXUS3D_ALERT_WEBHOOK_HOSTS` (then also plain HTTP), as for
+  Slack-compatible servers. No credentials, query or fragment in the address. A stored
+  token goes only to the address it was entered for: a new address needs it again.
+- **Links**: with `NEXUS3D_PUBLIC_URL` set by the operator, a message ends with a link
+  to its incident (or the resource of a certificate) in the console. Built from that
+  address and an id only, nothing from the infrastructure; ntfy and Gotify open it
+  when the notification is tapped. The console checks access as for any visit.

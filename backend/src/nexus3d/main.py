@@ -169,6 +169,7 @@ def create_app(
             parents=lambda session: {z.name: z.parent for z in store.load(session).zones},
             webhook_hosts=settings.alert_webhook_hosts,
             stalled=stalled,
+            public_url=settings.public_url,
         )
         runtime.listeners.append(alerts.kick)
         agents = AgentHub(factory, clock, on_change=runtime.refresh)

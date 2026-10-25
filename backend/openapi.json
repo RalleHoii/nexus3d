@@ -1374,7 +1374,9 @@
           "email",
           "discord",
           "slack",
-          "telegram"
+          "telegram",
+          "ntfy",
+          "gotify"
         ],
         "title": "ChannelKind",
         "type": "string"

@@ -96,6 +96,7 @@ export function buildCommands({ resources, zones = [], selected, actions, intent
       });
     }
     commands.push({ id: "sel-copy", group: "Selected", label: `Copy the name ${selected.name}`, run: () => { actions.copyName(selected); } });
+    commands.push({ id: "sel-link", group: "Selected", label: `Copy the link to ${selected.name}`, run: () => { actions.copyLink(selected); } });
   }
   commands.push(
     { id: "add-website", group: "Actions", label: "Add website", hint: "N", keywords: "new url http probe", run: () => { intents.add({ kind: "website" }); } },

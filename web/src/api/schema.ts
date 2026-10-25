@@ -2613,7 +2613,7 @@ export interface components {
          * ChannelKind
          * @enum {string}
          */
-        ChannelKind: "email" | "discord" | "slack" | "telegram";
+        ChannelKind: "email" | "discord" | "slack" | "telegram" | "ntfy" | "gotify";
         /** ChannelView */
         ChannelView: {
             /** Enabled */

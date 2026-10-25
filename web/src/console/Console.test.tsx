@@ -411,6 +411,28 @@ describe("Console", () => {
     expect(within(panel).getByRole("button", { name: /postgres/ })).toBeDefined();
   });
 
+  it("puts the selection in the address and opens what a link points at", async () => {
+    window.history.replaceState(null, "", "/");
+    renderConsole();
+    fireEvent.click(await row("shop-api"));
+    await screen.findByRole("complementary", { name: "Resource details" });
+    expect(window.location.hash).toBe("#/resource/1");
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => {
+      expect(window.location.hash).toBe("");
+    });
+    const linked = "01a172b1-3f56-70ca-b327-c993632a9d99";
+    act(() => {
+      window.location.hash = `#/incident/${linked}`;
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    await waitFor(() => {
+      const urls = vi.mocked(fetch).mock.calls.map((call) => (typeof call[0] === "string" ? call[0] : ""));
+      expect(urls).toContain(`/api/v1/incidents/${linked}`);
+    });
+    window.history.replaceState(null, "", "/");
+  });
+
   it("renders untrusted attribute values as text, not HTML", async () => {
     renderConsole();
     fireEvent.click(await row("shop-api"));

@@ -533,3 +533,54 @@ def test_no_resolved_message_when_none_was_wanted_or_nothing_was_sent(
     _tick(client)
     subjects = [s.split(":")[0] for s in _subjects(sink)]
     assert subjects.count("[Nexus3d] RESOLVED") == 1  # the second rule's first alert only
+
+
+def test_a_message_links_to_the_console_when_its_address_is_set(
+    database_url: str, clock: FixedClock, sink: SmtpSink
+) -> None:
+    """Product review: a message said what fails, but not where to look."""
+    settings = make_settings(
+        database_url, alert_interval_seconds=300, public_url="https://nexus.example/"
+    )
+    with TestClient(create_app(settings, clock)) as client:
+        sign_in(client)
+        _rule(client, [_email(client, sink)], delay_seconds=0)
+        _fault(client, "certificate-expired")
+        _tick(client)
+        _tick(client)
+        alert = client.get("/api/v1/alerts").json()[0]
+    assert len(sink.messages) == 1
+    links = re.findall(r"Open: (\S+)", sink.messages[0].body)
+    assert len(links) == 1
+    assert alert["incident_id"] is not None
+    assert links == [f"https://nexus.example/#/incident/{alert['incident_id']}"]
+
+
+def test_links_are_built_from_the_address_and_an_id_only() -> None:
+    ident = "01a172b1-3f56-70ca-b327-c993632a9d99"
+    assert ch.link(None, f"incident:{ident}") is None
+    assert ch.link("https://nexus.example", f"incident:{ident}") == (
+        f"https://nexus.example/#/incident/{ident}"
+    )
+    assert ch.link("https://nexus.example", f"certificate:{ident}") == (
+        f"https://nexus.example/#/resource/{ident}"
+    )
+    assert ch.link("https://nexus.example", "source:x") == "https://nexus.example/"
+    assert ch.link("https://nexus.example", "incident:../../evil") is None
+    message = ch.compose(
+        MessageKind.FIRING, rule="r", title="t_[x](y)", status="down", zones=None,
+        since=None, simulated=False, link=f"https://nexus.example/#/incident/{ident}",
+    )  # fmt: skip
+    discord = ch.discord_text(message)
+    assert discord.endswith(f"\nOpen: https://nexus.example/#/incident/{ident}")
+    assert "t\\_\\[x\\]\\(y\\)" in discord  # the rest still escaped
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["ftp://nexus.example", "https://user:pw@nexus.example", "https://nexus.example/?a=1",
+     "https://nexus.example/#x", "nexus.example", "https://nexus.example/a b"],
+)  # fmt: skip
+def test_the_console_address_is_checked(url: str) -> None:
+    with pytest.raises(ValueError, match="NEXUS3D_PUBLIC_URL"):
+        make_settings("sqlite://", public_url=url)

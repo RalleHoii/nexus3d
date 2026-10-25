@@ -80,6 +80,10 @@ class Settings(BaseSettings):
     """Hosts (``name`` or ``name:port``) of Slack-compatible servers on the operator's
     own network (Mattermost, Rocket.Chat) that alert channels may send to, also over
     plain HTTP (ADR 0023). Discord, Slack and Telegram need nothing here."""
+    public_url: str | None = None
+    """The console's address as people open it (``https://nexus.example``): alert
+    messages then link to the incident. Set by the operator only; nothing from the
+    infrastructure becomes part of a link."""
     alert_interval_seconds: float = Field(default=15, ge=0.2, le=300)
     """How often alerts are evaluated besides after every sync."""
     cookie_secure: bool = False
@@ -110,6 +114,27 @@ class Settings(BaseSettings):
     llm_max_seconds: float = Field(default=180, gt=0, le=240)
     """Time for the AI stage of one investigation (hard limit 240 s)."""
     llm_max_output_tokens: int = Field(default=16000, ge=1024, le=32000)
+
+    @model_validator(mode="after")
+    def _check_public_url(self) -> Self:
+        if self.public_url is None:
+            return self
+        parts = urlsplit(self.public_url.strip())
+        if (
+            parts.scheme not in ("http", "https")
+            or not parts.hostname
+            or parts.username
+            or parts.password
+            or parts.query
+            or parts.fragment
+            or any(ord(c) <= 0x20 or ord(c) >= 0x7F for c in self.public_url.strip())
+        ):
+            raise ValueError(
+                "NEXUS3D_PUBLIC_URL must be an http(s) address without credentials, query "
+                "or fragment, e.g. https://nexus.example"
+            )
+        self.public_url = self.public_url.strip().rstrip("/")
+        return self
 
     @model_validator(mode="after")
     def _check_llm(self) -> Self:

@@ -826,6 +826,26 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   12 min" did not move on (now a minute clock); the date was missing for older
   failures; availability rounded 0.29 to "28.9 %".
 
+### Links (maintainer's approval 2026-10-25)
+
+- The address bar follows the selection (`#/resource/<id>`, `#/incident/<id>`,
+  `#/investigation/<id>`); opening such a link selects it (only ids of that form are
+  read; the server checks access as for any selection). **Copy link** in the resource
+  menu and the palette.
+- `NEXUS3D_PUBLIC_URL`: alert messages end with "Open: <link>" to the incident (or the
+  resource of a certificate); built from the operator's address and an id only, left
+  unescaped in Discord so it stays a link, everything else still escaped.
+- Tests: `link.test.ts`, a Console test, three in `test_alerts.py`.
+
+### ntfy and Gotify (maintainer's approval 2026-10-25; ADR 0023 addendum)
+
+- Two channel kinds: ntfy (topic address, optional access token) and Gotify (server,
+  app token in a header); plain text, the console link opens on tap, a higher priority
+  while something fails. Own servers only through `NEXUS3D_ALERT_WEBHOOK_HOSTS`; a token
+  is dropped from use when the address changes (must be entered again).
+- Tests: `test_alerts_push.py` (where they may send, what they send, the console's
+  API), `AlertsPanel.test.tsx`.
+
 ## Open (maintainer)
 
 Decided 2026-10-25: `main` fast-forwarded to `dev` (6405e76) after a security pass of

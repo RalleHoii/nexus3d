@@ -39,6 +39,7 @@ import { DiagnosisPanel } from "./DiagnosisPanel";
 import { FilterBar } from "./FilterBar";
 import { Header, type View } from "./Header";
 import { IncidentList } from "./IncidentList";
+import { linkFor, parseLink } from "./link";
 import { IncidentPanel } from "./IncidentPanel";
 import { InventoryTable } from "./InventoryTable";
 import { ResourceList } from "./ResourceList";
@@ -180,7 +181,8 @@ function ConsoleView() {
     if (next !== "audit") remember("view", next);
   }, []);
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
-  const [selection, setSelection] = useState<Selection>(null);
+  // A link to a resource, incident or investigation opens it (product review).
+  const [selection, setSelection] = useState<Selection>(() => parseLink(window.location.hash));
   // What if a resource fails (ADR 0028): it and everything that depends on it.
   const [whatIfId, setWhatIfId] = useState<string | null>(null);
   const [fitToken, setFitToken] = useState(0);
@@ -221,6 +223,23 @@ function ConsoleView() {
       document.title = "Nexus3d";
     };
   }, [failing.down, failing.degraded]);
+  // The address follows the selection, so it can be shared; a link opened selects.
+  useEffect(() => {
+    const next = linkFor(selection);
+    if (window.location.hash !== next) {
+      window.history.replaceState(null, "", next || `${window.location.pathname}${window.location.search}`);
+    }
+  }, [selection]);
+  useEffect(() => {
+    const opened = () => {
+      const linked = parseLink(window.location.hash);
+      if (linked) setSelection(linked);
+    };
+    window.addEventListener("hashchange", opened);
+    return () => {
+      window.removeEventListener("hashchange", opened);
+    };
+  }, []);
   const byId = useMemo(() => new Map(resources.map((r) => [r.id, r])), [resources]);
   const sourceById = useMemo(() => new Map((sourcesQuery.data ?? []).map((s) => [s.id, s])), [sourcesQuery.data]);
   const visible = useMemo(

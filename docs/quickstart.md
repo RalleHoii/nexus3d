@@ -81,8 +81,10 @@ Passkeys belong to the host name the console is opened under; set
 **Settings → Alerts** sends a message when something fails and when it is over
 (ADR 0023):
 
-1. **New channel**: e-mail (SMTP), Discord or Slack (an incoming webhook URL), or
-   Telegram (a bot token from @BotFather and the chat id). **Send test** checks it.
+1. **New channel**: e-mail (SMTP), Discord or Slack (an incoming webhook URL),
+   Telegram (a bot token from @BotFather and the chat id), ntfy (a topic on ntfy.sh,
+   long and random, since anyone who knows it reads it) or Gotify (your server and an
+   app token). **Send test** checks it.
    The webhook URL, token or password is stored encrypted and never shown again.
 2. **New rule**: when (an incident, a source that cannot be read, a certificate that
    expires), for what (everything, zones, resources or tags), where to send it, how
@@ -102,7 +104,13 @@ later the NAS slows down") are scenarios: **Simulate → Edit scenarios…**, th
 one from the same menu. `NEXUS3D_SIMULATION=false` turns all simulation off.
 
 Mattermost or Rocket.Chat on your own network: choose Slack and list the host in
-`NEXUS3D_ALERT_WEBHOOK_HOSTS`.
+`NEXUS3D_ALERT_WEBHOOK_HOSTS`. The same for your own ntfy or Gotify server.
+
+**Links:** set `NEXUS3D_PUBLIC_URL` to the address people open the console at (e.g.
+`https://nexus.example`) and every message ends with a link to its incident. The
+console's address bar does the same: it always shows a link to what is selected
+(`#/resource/…`, `#/incident/…`), and **Copy link** in a resource's menu copies it.
+A link opens only what the person signing in may see.
 
 ## 2. Watch your own endpoints
 

@@ -411,21 +411,24 @@ def _checked(
 ) -> tuple[dict[str, Any], str | Literal[False] | None]:
     """Settings and the secret to store (False: keep the stored one)."""
     try:
-        settings = ch.check_settings(body.kind, body.settings)
+        hosts = _service(context).webhook_hosts
+        settings = ch.check_settings(body.kind, body.settings, hosts)
         secret: str | Literal[False] | None = False
         given = body.secret.get_secret_value() if body.secret is not None else None
         if given is not None and given.strip():
-            secret = ch.check_secret(body.kind, given, settings, _service(context).webhook_hosts)
+            secret = ch.check_secret(body.kind, given, settings, hosts)
         elif given is not None or current is None or current.secret is None:  # empty: remove
-            if body.kind is not ChannelKind.EMAIL:
-                raise ValueError("this channel needs its webhook URL or bot token")
+            if body.kind not in (ChannelKind.EMAIL, ChannelKind.NTFY):
+                raise ValueError("this channel needs its webhook URL or token")
             secret = None
         moved = current is not None and any(
-            settings.get(k) != current.settings.get(k) for k in ("host", "port", "tls", "username")
+            settings.get(k) != current.settings.get(k)
+            for k in ("host", "port", "tls", "username", "url")
         )
         if secret is False and moved and current is not None and current.secret is not None:
-            # A stored password goes only to the server it was entered for.
-            raise ValueError("the server or user changed: enter the password again")
+            # A stored password or token goes only to the server it was entered for.
+            what = "password" if body.kind is ChannelKind.EMAIL else "token"
+            raise ValueError(f"the server or user changed: enter the {what} again")
         if body.kind is ChannelKind.EMAIL and settings.get("tls") == "none":
             keeps = secret is False and current is not None and current.secret is not None
             if isinstance(secret, str) or keeps:

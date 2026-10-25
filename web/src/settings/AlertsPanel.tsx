@@ -24,18 +24,28 @@ const KIND_LABEL: Record<Kind, string> = {
   discord: "Discord",
   slack: "Slack (or Mattermost)",
   telegram: "Telegram",
+  ntfy: "ntfy",
+  gotify: "Gotify",
 };
 const SECRET_LABEL: Record<Kind, string> = {
   email: "Password (optional)",
   discord: "Webhook URL",
   slack: "Webhook URL",
   telegram: "Bot token",
+  ntfy: "Access token (optional)",
+  gotify: "App token",
 };
 const SECRET_HINT: Record<Kind, string> = {
   email: "Only with TLS. Stored encrypted; never shown again.",
   discord: "Server settings → Integrations → Webhooks → Copy Webhook URL. Stored encrypted; never shown again.",
   slack: "An incoming webhook (https://hooks.slack.com/services/…). Stored encrypted; never shown again.",
   telegram: "From @BotFather. Stored encrypted; never shown again.",
+  ntfy: "Only for a topic with access control (tk_…). Stored encrypted; never shown again.",
+  gotify: "Apps → Create application → its token. Stored encrypted; never shown again.",
+};
+const URL_HINT: Partial<Record<Kind, string>> = {
+  ntfy: "https://ntfy.sh/your-topic: on ntfy.sh anyone who knows the topic reads it, so make it long and random. Your own server: list its host in NEXUS3D_ALERT_WEBHOOK_HOSTS.",
+  gotify: "Your Gotify server, e.g. https://gotify.example; list its host in NEXUS3D_ALERT_WEBHOOK_HOSTS.",
 };
 const TRIGGER_LABEL: Record<Trigger, string> = {
   incident: "An incident (one message per outage)",
@@ -93,6 +103,8 @@ interface ChannelDraft {
   recipients: string;
   username: string;
   chatId: string;
+  /** ntfy topic or Gotify server. */
+  url: string;
   secret: string;
   /** Remove the stored SMTP password. */
   clear: boolean;
@@ -115,6 +127,7 @@ function draftOf(channel: AlertChannel | null): ChannelDraft {
     recipients: Array.isArray(s.recipients) ? (s.recipients as string[]).join(", ") : "",
     username: text("username"),
     chatId: text("chat_id"),
+    url: text("url"),
     secret: "",
     clear: false,
   };
@@ -133,7 +146,9 @@ function inputOf(draft: ChannelDraft): AlertChannelInput {
         }
       : draft.kind === "telegram"
         ? { chat_id: draft.chatId.trim() }
-        : {};
+        : draft.kind === "ntfy" || draft.kind === "gotify"
+          ? { url: draft.url.trim() }
+          : {};
   // On a change, an empty secret field keeps the stored one.
   const secret = draft.secret.trim() ? { secret: draft.secret.trim() } : draft.clear ? { secret: "" } : {};
   return { name: draft.name.trim(), kind: draft.kind, enabled: draft.enabled, settings, ...secret };
@@ -205,29 +220,36 @@ function ChannelForm({ channel, onDone }: { channel: AlertChannel | null; onDone
           <input required value={draft.chatId} onChange={(e) => { set("chatId", e.target.value); }} className={`mt-1 ${inputClass}`} />
         </Field>
       ) : null}
+      {URL_HINT[draft.kind] ? (
+        <Field label={draft.kind === "ntfy" ? "Topic address" : "Server address"} hint={URL_HINT[draft.kind]}>
+          <input required type="url" value={draft.url} placeholder={draft.kind === "ntfy" ? "https://ntfy.sh/…" : "https://gotify.example"} onChange={(e) => { set("url", e.target.value); }} className={`mt-1 ${inputClass}`} />
+        </Field>
+      ) : null}
       <Field
         label={SECRET_LABEL[draft.kind]}
         hint={
           channel?.secret_set
             ? draft.kind === "email"
               ? "Set. Leave empty to keep it; a new server, port, encryption or user needs it again."
-              : "Set. Leave empty to keep it."
+              : draft.kind === "ntfy" || draft.kind === "gotify"
+                ? "Set. Leave empty to keep it; a new address needs it again."
+                : "Set. Leave empty to keep it."
             : SECRET_HINT[draft.kind]
         }
       >
         <input
           type="password"
           autoComplete="off"
-          required={!channel && draft.kind !== "email"}
+          required={!channel && draft.kind !== "email" && draft.kind !== "ntfy"}
           value={draft.secret}
           onChange={(e) => { set("secret", e.target.value); }}
           className={`mt-1 ${inputClass}`}
         />
       </Field>
-      {channel?.secret_set && draft.kind === "email" && !draft.secret ? (
+      {channel?.secret_set && (draft.kind === "email" || draft.kind === "ntfy") && !draft.secret ? (
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={draft.clear} onChange={(e) => { set("clear", e.target.checked); }} className="accent-[var(--ember)]" />
-          Remove the stored password
+          Remove the stored {draft.kind === "email" ? "password" : "token"}
         </label>
       ) : null}
       <label className="flex items-center gap-2 text-sm">
@@ -547,7 +569,7 @@ export function AlertsPanel() {
   return (
     <Panel
       title="Alerts"
-      intro="Messages by e-mail, Discord, Slack or Telegram when something fails, and when it is over. Open alerts are under the bell in the header."
+      intro="Messages by e-mail, Discord, Slack, Telegram, ntfy or Gotify when something fails, and when it is over. Open alerts are under the bell in the header."
     >
       <div className="space-y-8">
         <Channels channels={channels.data ?? []} />

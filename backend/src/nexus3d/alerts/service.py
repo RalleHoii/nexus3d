@@ -61,9 +61,11 @@ class AlertService:
         webhook_hosts: Collection[str] = (),
         http: Callable[[], httpx.AsyncClient] | None = None,
         stalled: Callable[[], float | None] = lambda: None,
+        public_url: str | None = None,
     ) -> None:
         """``parents``: zone -> parent zone, as the console's settings declare them;
         ``stalled``: seconds the sync loop has stalled, or None."""
+        self._public_url = public_url
         self._parents = parents
         self._stalled = stalled
         self._factory = factory
@@ -178,6 +180,7 @@ class AlertService:
                 zones=alert.zones,
                 since=alert.fired_at or alert.started_at,
                 simulated=alert.simulated,
+                link=ch.link(self._public_url, alert.key),
             )
             return channel.kind, dict(channel.settings), secret, message
 

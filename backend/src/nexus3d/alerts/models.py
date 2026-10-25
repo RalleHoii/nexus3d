@@ -17,6 +17,8 @@ class ChannelKind(StrEnum):
     DISCORD = "discord"
     SLACK = "slack"
     TELEGRAM = "telegram"
+    NTFY = "ntfy"
+    GOTIFY = "gotify"
 
 
 class Trigger(StrEnum):

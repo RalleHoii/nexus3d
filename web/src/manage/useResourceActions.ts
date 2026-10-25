@@ -12,6 +12,7 @@ import {
   type Resource,
   type Source,
 } from "../api/client";
+import { absoluteLink } from "../console/link";
 import { errorText } from "../settings/save";
 import { discovered, type Handle, locked, type Managed, managedOf, READ_ONLY } from "./managed";
 import { type HandRelation, RELATION_LABEL, targetOf } from "./relations";
@@ -35,6 +36,8 @@ export interface ResourceActions {
   remove: (resource: Resource) => void;
   duplicate: (resource: Resource) => void;
   copyName: (resource: Resource) => void;
+  /** The address of its details, to share. */
+  copyLink: (resource: Resource) => void;
   /** Whether this person may hide a discovered device (administrators). */
   canExclude: (resource: Resource) => boolean;
   /** Hide a discovered device for good (ADR 0027). */
@@ -82,6 +85,21 @@ export function useResourceActions(
 ): ResourceActions {
   const client = useQueryClient();
   const toasts = useToasts();
+  const copy = useCallback((text: string, done: string) => {
+    const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
+    if (!clipboard) {
+      toasts.show({ message: "Copying is not available in this browser.", tone: "error" });
+      return;
+    }
+    clipboard.writeText(text).then(
+      () => {
+        toasts.show({ message: done });
+      },
+      () => {
+        toasts.show({ message: "The browser did not allow copying.", tone: "error" });
+      },
+    );
+  }, [toasts]);
 
   const settle = useCallback(() => {
     const refresh = () => {
@@ -332,19 +350,10 @@ export function useResourceActions(
         );
       },
       copyName: (r) => {
-        const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
-        if (!clipboard) {
-          toasts.show({ message: "Copying is not available in this browser.", tone: "error" });
-          return;
-        }
-        clipboard.writeText(r.name).then(
-          () => {
-            toasts.show({ message: `Copied “${r.name}”` });
-          },
-          () => {
-            toasts.show({ message: "The browser did not allow copying.", tone: "error" });
-          },
-        );
+        copy(r.name, `Copied “${r.name}”`);
+      },
+      copyLink: (r) => {
+        copy(absoluteLink({ kind: "resource", id: r.id }), `Copied the link to “${r.name}”`);
       },
       addManual: async (resource) => {
         const result = await api.addManual(resource);
@@ -381,7 +390,7 @@ export function useResourceActions(
         settle();
       },
     };
-  }, [sourceById, settings, readOnly, admin, toasts, view, settle]);
+  }, [sourceById, settings, readOnly, admin, toasts, view, settle, copy]);
 }
 
 /** Resolve a `Target` once the topology contains it. */
