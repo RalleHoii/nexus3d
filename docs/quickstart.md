@@ -363,6 +363,56 @@ docker run -d --name nexus3d -p 127.0.0.1:8000:8000 -v nexus3d-data:/data \
 Reading a Docker host needs the socket proxy of section 3 beside it, with the same
 allowlist, on a network only Nexus3d shares.
 
+## Behind a reverse proxy
+
+Nexus3d speaks plain HTTP on port 8000; let a reverse proxy add TLS. Three things must
+pass through it: the live updates (`/api/v1/events/stream`, Server-Sent Events, must
+not be buffered), the agents' connection (`/api/v1/agents/connect`, a WebSocket) and
+the original host and scheme (`Host`, `X-Forwarded-Proto`, `X-Forwarded-For`).
+
+Caddy does all of it by itself:
+
+```
+nexus.example {
+    reverse_proxy 127.0.0.1:8000
+}
+```
+
+nginx needs the WebSocket upgrade and long reads spelled out:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name nexus.example;
+    # ssl_certificate ...; ssl_certificate_key ...;
+
+    location / {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_buffering off;        # live updates arrive at once
+        proxy_read_timeout 1h;      # the stream and the agents stay connected
+    }
+}
+
+# in the http block:
+map $http_upgrade $connection_upgrade { default upgrade; "" close; }
+```
+
+Traefik and most platform proxies (Coolify, Portainer, a PaaS) need nothing extra.
+
+Then tell Nexus3d about the proxy: answer yes in the setup assistant (or **Settings →
+Proxy**; this trusts proxies in private networks), or set
+`NEXUS3D_FORWARDED_ALLOW_IPS` to the proxy's exact address. Without it, sign-in
+throttling sees every person as the proxy, and one person's wrong passwords slow down
+everyone. With HTTPS in front, also set `NEXUS3D_COOKIE_SECURE=true`. If the proxy
+rewrites the `Host` header, add the public address to `NEXUS3D_ALLOWED_ORIGINS`
+(e.g. `["https://nexus.example"]`), or every change is refused.
+
 ## Updating, backups
 
 `git pull && docker compose up -d --build`; migrations run at start. Before they change
@@ -415,3 +465,23 @@ changed.
   be entered again and two-factor accounts need `nexus3d reset-2fa`. To change the
   key, start once with the new one in `NEXUS3D_SECRET_KEY` and the old one in
   `NEXUS3D_SECRET_KEY_OLD`.
+
+## Troubleshooting
+
+The console shows short reasons; the details (with addresses and answers, which the
+console never shows) are in the log: `docker compose logs nexus3d`.
+
+| You see | Check |
+|---|---|
+| A source: *sync failed: unreachable* | The address and port, that the service runs, and that the Nexus3d container can reach it (a container's `localhost` is not the host's) |
+| *timeout* | The same, and whether a firewall drops instead of refusing |
+| *auth* | The token or credentials and their rights (Proxmox: a token with `PVEAuditor`, privilege separation as in section 3a) |
+| *invalid data* | It answered, but not like the API: the address points at a login page, a proxy or the web interface instead of the API |
+| *unsupported* | The version or kind; please report it with the version |
+| Every change fails with "Cross-origin request refused" | Behind a proxy that rewrites `Host`: `NEXUS3D_ALLOWED_ORIGINS` (above) |
+| The view does not update by itself | The proxy buffers the live stream (`proxy_buffering off`, above) |
+| An agent never connects | The proxy does not pass the WebSocket upgrade (above); `wss://` needs a valid certificate |
+| Everyone is slowed down at sign-in | The proxy is not trusted: **Settings → Proxy** or `NEXUS3D_FORWARDED_ALLOW_IPS` |
+| It does not start: "from a newer Nexus3d" | The database was upgraded by a newer version: start that one, or restore a copy made before the upgrade |
+| It does not start: "No copy of the database could be made" | The backup folder is full or not writable: free space or set `NEXUS3D_BACKUP_DIR`. The database was not changed |
+| Locked out with a lost phone | `nexus3d reset-2fa <name>` on the host (section "Accounts") |

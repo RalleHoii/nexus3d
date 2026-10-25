@@ -275,7 +275,7 @@ def main(argv: Sequence[str] | None = None, *, serve: object = None) -> int:
     settings = get_settings()
     try:
         return _run(args, settings, serve)
-    except NewerDatabaseError as exc:
+    except (NewerDatabaseError, BackupError) as exc:
         return _fail(str(exc))
 
 

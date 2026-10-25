@@ -8,6 +8,7 @@ import {
   type ProbeSource,
   type SourceConfig,
 } from "../api/client";
+import { syncHint } from "../ui/syncError";
 import { timeAgo } from "../ui/time";
 import { ConnectionCheck } from "./ConnectionCheck";
 import { Choice, Panel, type PanelProps, Pinned, Submit, TextField } from "./kit";
@@ -80,7 +81,8 @@ export function SourceCheck({ name }: { name: string }) {
   }
   return source.last_sync_error ? (
     <p className="text-sm text-down">
-      {name}: could not be read ({source.last_sync_error.replace("_", " ")}).
+      {name}: could not be read ({source.last_sync_error.replace("_", " ")}):{" "}
+      {syncHint(source.last_sync_error)}.
     </p>
   ) : (
     <p className="text-sm text-healthy">{name}: read {timeAgo(source.last_sync_at ?? "")}.</p>

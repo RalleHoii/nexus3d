@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { History } from "../api/client";
-import { downTime, duration, failingFor, percent } from "./historyText";
+import { downTime, duration, failingFor, failingSinceText, percent } from "./historyText";
 
 describe("history texts", () => {
   it("rounds availability without claiming 100 % too early", () => {
@@ -13,6 +13,9 @@ describe("history texts", () => {
     expect(percent(0.99999)).toBe("99.99 %");
     expect(percent(0.987)).toBe("98.7 %");
     expect(percent(0)).toBe("0 %");
+    // Binary fractions: 0.29 * 1000 is 289.99999999999994, which read "28.9 %".
+    expect(percent(0.29)).toBe("29.0 %");
+    expect(percent(0.57)).toBe("57.0 %");
   });
 
   it("says durations in words and counts only real time down", () => {
@@ -40,5 +43,15 @@ describe("failing for", () => {
     expect(failingFor("degraded", "2026-01-15T10:00:00Z", now)).toBe("degraded 2 h 12 min");
     expect(failingFor("healthy", "2026-01-15T12:00:00Z", now)).toBeNull();
     expect(failingFor("down", null, now)).toBeNull();
+  });
+});
+
+describe("failing since", () => {
+  it("adds the date once the failure is not from the last hours", () => {
+    const now = new Date("2026-01-15T12:12:00Z");
+    expect(failingSinceText("2026-01-15T12:00:00Z", now, "UTC")).toBe("since 12:00:00 (12 min)");
+    const old = failingSinceText("2026-01-14T09:00:00Z", now, "UTC");
+    expect(old).toMatch(/^since .*14.* 09:00:00 \(27 h 12 min\)$/);
+    expect(old).toMatch(/Jan/);
   });
 });

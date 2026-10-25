@@ -812,8 +812,19 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   the palette.
 - The browser tab says what fails: "(2 down) Nexus3d".
 - Availability is rounded down: only a day without any downtime shows "100 %".
-- Tests: `test_daily_use.py`, `title.test.ts`, more in `historyText.test.ts` and
-  `filters.test.ts`.
+- Sync failures say what to check (header tooltip, settings), and the quickstart has
+  a reverse proxy section (Caddy, nginx: stream, WebSocket, forwarded headers) and a
+  troubleshooting table.
+- Tests: `test_daily_use.py`, `title.test.ts`, `syncError.test.tsx`, more in
+  `historyText.test.ts`, `filters.test.ts` and `ResourceList.test.tsx`.
+- Independent review: 0 high, 3 medium-ish, 5 low; fixed with tests: the scoped event
+  scan ran queries per event (2016 for one page, now under 60); the copy before an
+  upgrade was skipped silently when the database could not be read (e.g. a "#" in the
+  path) and a failed copy crashed with a traceback (now refused with the reason, the
+  database unchanged); it could overwrite a rotating copy of the same second (now its
+  own name, under the copy lock); no test for incidents scoped before the limit; "down
+  12 min" did not move on (now a minute clock); the date was missing for older
+  failures; availability rounded 0.29 to "28.9 %".
 
 ## Open (maintainer)
 

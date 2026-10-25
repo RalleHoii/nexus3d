@@ -4,6 +4,7 @@ import { TYPE_LABEL } from "../topology/vocabulary";
 import { menuPoint } from "../ui/point";
 import { StatusIcon } from "../ui/StatusIcon";
 import { failingFor } from "./historyText";
+import { useNow } from "../ui/useNow";
 
 export function ResourceList({ resources, selectedId, onSelect, onMenu, wide = false, empty }: {
   resources: readonly Resource[];
@@ -15,6 +16,7 @@ export function ResourceList({ resources, selectedId, onSelect, onMenu, wide = f
   /** Shown when nothing matches, e.g. how to add the first resource. */
   empty?: React.ReactNode;
 }) {
+  const now = useNow();
   if (resources.length === 0) {
     return <div className="p-4 text-sm text-muted">{empty ?? "No resources match the filters."}</div>;
   }
@@ -45,9 +47,9 @@ export function ResourceList({ resources, selectedId, onSelect, onMenu, wide = f
               </span>
             </span>
             {r.stale && <span className="mono-label text-unknown">stale</span>}
-            {failingFor(r.status, r.failing_since) ? (
+            {failingFor(r.status, r.failing_since, now) ? (
               <span className={`mono-label ${r.status === "down" ? "text-down" : "text-degraded"}`}>
-                {failingFor(r.status, r.failing_since)}
+                {failingFor(r.status, r.failing_since, now)}
               </span>
             ) : null}
             {r.flapping && (

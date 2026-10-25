@@ -7,6 +7,7 @@ import { MOD } from "../ui/keys";
 import { AlertBell } from "../alerts/AlertBell";
 import { SimulationMenu } from "./Simulation";
 import { timeAgo } from "../ui/time";
+import { syncHint } from "../ui/syncError";
 
 function Wordmark() {
   return (
@@ -35,7 +36,7 @@ function SourcesStatus() {
           key={source.id}
           title={
             source.last_sync_error
-              ? `${source.name}: sync failed`
+              ? `${source.name}: ${syncHint(source.last_sync_error)}`
               : source.last_sync_at
                 ? `${source.name}: synced ${timeAgo(source.last_sync_at)}`
                 : `${source.name}: never synced`
@@ -48,7 +49,7 @@ function SourcesStatus() {
           />
           <span className="text-fg normal-case">{source.name}</span>
           {source.last_sync_error ? (
-            <span className="text-down">sync failed: {source.last_sync_error}</span>
+            <span className="text-down">sync failed: {source.last_sync_error.replace("_", " ")}</span>
           ) : source.last_sync_at ? (
             <span className="hidden 2xl:inline">synced {timeAgo(source.last_sync_at)}</span>
           ) : (

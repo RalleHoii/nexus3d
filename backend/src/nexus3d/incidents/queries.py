@@ -164,13 +164,15 @@ def list_events(
         rows = list(session.scalars(query))
         if not rows:
             return out, None
-        for row in rows:
-            scanned += 1
-            last = row.id
-            views = event_views(session, [row], scope)
-            out.extend(views)
-            if len(out) == limit:
-                break
+        scanned += len(rows)
+        views = event_views(session, rows, scope)  # one set of queries per batch
+        if len(out) + len(views) >= limit:
+            out.extend(views[: limit - len(out)])
+            return out, str(out[-1].id)
+        out.extend(views)
+        last = rows[-1].id
+        if len(rows) < SCAN_BATCH:
+            return out, None
     return out, str(last) if last is not None else None
 
 

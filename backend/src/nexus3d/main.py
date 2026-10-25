@@ -26,7 +26,7 @@ from nexus3d.api.problems import install_problem_handlers
 from nexus3d.audit.log import record
 from nexus3d.auth.mfa import reseal_totp
 from nexus3d.auth.service import SETUP_WINDOW_SECONDS, LoginThrottle, SetupToken, has_users
-from nexus3d.backup import backup_service, before_upgrade
+from nexus3d.backup import BackupError, NewerDatabaseError, backup_service, before_upgrade
 from nexus3d.chat.service import ChatService
 from nexus3d.db import (
     SessionFactory,
@@ -113,9 +113,13 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        copy = await asyncio.to_thread(
-            before_upgrade, settings.database_url, settings.backup_dir, clock.now()
-        )
+        try:
+            copy = await asyncio.to_thread(
+                before_upgrade, settings.database_url, settings.backup_dir, clock.now()
+            )
+        except (BackupError, NewerDatabaseError) as exc:
+            log.critical("not starting: %s", exc)  # the reason, not only a traceback
+            raise
         if copy is not None:
             log.warning("copied the database to %s before changing its schema", copy)
         engine = create_db_engine(settings.database_url)

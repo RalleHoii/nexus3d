@@ -6,10 +6,11 @@ import { loadParts } from "../city/load";
 import { SHARED_ZONE } from "../topology/layout";
 import { RELATION_VERB, STATUS_LABEL, TYPE_LABEL } from "../topology/vocabulary";
 import { StatusIcon } from "../ui/StatusIcon";
-import { localTime, timeAgo, timeOfDay } from "../ui/time";
+import { localTime, timeAgo } from "../ui/time";
 import { useEscape } from "../ui/useEscape";
+import { useNow } from "../ui/useNow";
 import { HistorySection } from "./HistorySection";
-import { failingFor } from "./historyText";
+import { failingSinceText } from "./historyText";
 import { InvestigateSection } from "./Investigate";
 import { Section } from "./Section";
 import { SimBadge } from "./SimBadge";
@@ -100,6 +101,7 @@ export function DetailPanel({ resourceId, byId, onSelect, onInvestigation, onClo
   onClose: () => void;
   actions?: DetailActions;
 }) {
+  const now = useNow();
   const { data, isError } = useResource(resourceId);
   const load = useLoad().data?.find((l) => l.resource_id === resourceId);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -153,7 +155,7 @@ export function DetailPanel({ resourceId, byId, onSelect, onInvestigation, onClo
               {STATUS_LABEL[data.status]}
               {data.failing_since && (data.status === "down" || data.status === "degraded") ? (
                 <span className="text-muted" title={localTime(data.failing_since)}>
-                  since {timeOfDay(data.failing_since)} ({failingFor(data.status, data.failing_since)?.split(" ").slice(1).join(" ")})
+                  {failingSinceText(data.failing_since, now)}
                 </span>
               ) : null}
               {data.stale && (

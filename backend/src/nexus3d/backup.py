@@ -23,6 +23,7 @@ import threading
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from urllib.parse import quote
 
 from nexus3d.config import ExportedBackup
 from nexus3d.db import head_revision, known_revisions
@@ -51,7 +52,8 @@ def database_file(database_url: str) -> Path | None:
 
 
 def _read_only(path: Path) -> sqlite3.Connection:
-    return sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    # Quoted: a "#" or "?" in the path would end the file name of the URI.
+    return sqlite3.connect(f"file:{quote(str(path))}?mode=ro", uri=True)
 
 
 def _new_private(path: Path) -> None:
@@ -94,8 +96,9 @@ def _check_copy(path: Path) -> None:
         )
 
 
-def backup(database: Path, directory: Path, now: datetime) -> Path:
-    """One consistent, checked copy of ``database`` in ``directory``."""
+def backup(database: Path, directory: Path, now: datetime, name: str | None = None) -> Path:
+    """One consistent, checked copy of ``database`` in ``directory``; ``name``: another
+    file name than the rotating copies' one."""
     # Nexus3d's own folders are private: the default one next to the database, and one
     # it creates. A folder chosen in the console that exists already (a share, a mount)
     # keeps its permissions; the copies in it are 0600 anyway.
@@ -104,7 +107,7 @@ def backup(database: Path, directory: Path, now: datetime) -> Path:
         os.chmod(directory, 0o700)
     elif directory == database.parent / "backups":
         os.chmod(directory, 0o700)
-    target = directory / f"{PREFIX}{now.astimezone(UTC).strftime(STAMP)}.db"
+    target = directory / (name or f"{PREFIX}{now.astimezone(UTC).strftime(STAMP)}.db")
     part = target.with_suffix(".part")
     part.unlink(missing_ok=True)
     _new_private(part)
@@ -383,7 +386,8 @@ class NewerDatabaseError(RuntimeError):
 def before_upgrade(database_url: str, directory: Path | None, now: datetime) -> Path | None:
     """Before the schema changes: a checked copy of the database, kept apart from the
     rotating copies (product review: upgrades were not reversible). A database from a
-    newer release is refused with a clear message instead of a migration traceback.
+    newer release is refused with a clear message instead of a migration traceback, and
+    so is an upgrade without a copy (BackupError saying why).
     Returns the copy, or None when nothing changes (new database, already current)."""
     database = database_file(database_url)
     if database is None or not database.exists() or database.stat().st_size == 0:
@@ -394,8 +398,15 @@ def before_upgrade(database_url: str, directory: Path | None, now: datetime) -> 
             row = connection.execute("SELECT version_num FROM alembic_version").fetchone()
         finally:
             connection.close()
-    except sqlite3.DatabaseError:
-        return None  # no schema yet
+    except sqlite3.OperationalError as exc:
+        if "no such table" in str(exc):
+            return None  # no schema yet
+        raise BackupError(
+            f"The database {database} could not be read before upgrading it ({exc}); "
+            "it was not changed."
+        ) from exc
+    except sqlite3.DatabaseError as exc:
+        raise BackupError(f"{database} is not a readable database ({exc})") from exc
     if row is None or row[0] == head_revision():
         return None
     if row[0] not in known_revisions():
@@ -404,9 +415,13 @@ def before_upgrade(database_url: str, directory: Path | None, now: datetime) -> 
             "version again, or restore a copy made for this one (nexus3d restore)."
         )
     target_dir = directory or database.parent / "backups"
-    copy = backup(database, target_dir, now)
-    kept = copy.with_name(
-        f"nexus3d-before-upgrade-{row[0]}-{now.astimezone(UTC).strftime(STAMP)}.db"
-    )
-    copy.rename(kept)
-    return kept
+    name = f"nexus3d-before-upgrade-{row[0]}-{now.astimezone(UTC).strftime(STAMP)}.db"
+    try:
+        with _one_copy_at_a_time(database):
+            return backup(database, target_dir, now, name)
+    except (BackupError, OSError, sqlite3.Error) as exc:
+        raise BackupError(
+            f"No copy of the database could be made in {target_dir} before upgrading it "
+            f"({failure_reason(exc)}), so it was not changed. Free some space, or choose "
+            "a writable folder with NEXUS3D_BACKUP_DIR."
+        ) from exc

@@ -9,6 +9,7 @@ import { menuPoint } from "../ui/point";
 import { type SortKey, sortResources } from "./sortResources";
 import { StatusIcon } from "../ui/StatusIcon";
 import { failingFor } from "./historyText";
+import { useNow } from "../ui/useNow";
 
 const COLUMNS: { key: SortKey; label: string }[] = [
   { key: "status", label: "Status" },
@@ -155,6 +156,7 @@ export function InventoryTable({ resources, sourceById, selectedId, onSelect, on
   zones: string[];
   empty?: ReactNode;
 }) {
+  const now = useNow();
   const [sort, setSort] = useState<{ key: SortKey; ascending: boolean }>({ key: "status", ascending: true });
   const [checked, setChecked] = useState<ReadonlySet<string>>(() => new Set());
   const anchor = useRef<string | null>(null);
@@ -284,9 +286,9 @@ export function InventoryTable({ resources, sourceById, selectedId, onSelect, on
                   <span className="flex items-center gap-1.5">
                     <StatusIcon status={r.status} />
                     {r.stale ? <span className="mono-label text-unknown">stale</span> : null}
-                    {failingFor(r.status, r.failing_since) ? (
+                    {failingFor(r.status, r.failing_since, now) ? (
                       <span className={`mono-label ${r.status === "down" ? "text-down" : "text-degraded"}`}>
-                        {failingFor(r.status, r.failing_since)}
+                        {failingFor(r.status, r.failing_since, now)}
                       </span>
                     ) : null}
                     {r.flapping ? (
