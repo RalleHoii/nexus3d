@@ -57,6 +57,16 @@ export function useOpenIncidents() {
   });
 }
 
+/** Resolved incidents, newest first, only while they are asked for. */
+export function useResolvedIncidents(enabled: boolean) {
+  return useQuery({
+    queryKey: ["incidents", "resolved"],
+    queryFn: ({ signal }) => api.resolvedIncidents(signal),
+    refetchInterval: REFRESH_MS,
+    enabled,
+  });
+}
+
 export function useIncident(id: string | null) {
   return useQuery({
     queryKey: ["incident", id],

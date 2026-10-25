@@ -371,3 +371,23 @@ def test_the_operator_can_switch_ai_off_for_good(database_url: str, clock: Fixed
         assert client.put("/api/v1/settings/ai", json={"enabled": True}).status_code == 409
         assert client.post("/api/v1/chats", json={"question": "hello"}).status_code == 409
     assert provider.conversations == []  # nothing ever reached the model
+
+
+def test_an_answer_can_be_stopped(database_url: str, clock: FixedClock) -> None:
+    """Product review: a long answer could only be waited for."""
+    provider = ScriptedProvider(lambda seen: reply("Fine.", [], [], []), delay=5)
+    with TestClient(create_app(make_settings(database_url), clock, assistant=provider)) as client:
+        sign_in(client)
+        chat = _ask(client, "a long question")["id"]
+        assert client.get(f"/api/v1/chats/{chat}").json()["thinking"] is True
+        stopped = client.post(f"/api/v1/chats/{chat}/stop")
+        assert stopped.status_code == 200, stopped.text
+        view = _answered(client, chat)
+        assert view["messages"][-1]["state"] == "failed"
+        assert view["messages"][-1]["failure"] == "stopped"
+        assert client.post(f"/api/v1/chats/{chat}/stop").status_code == 200  # nothing left
+        # The account can ask again at once.
+        assert (
+            client.post(f"/api/v1/chats/{chat}/messages", json={"question": "next"}).status_code
+            == 201
+        )

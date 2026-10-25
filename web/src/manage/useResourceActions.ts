@@ -38,6 +38,9 @@ export interface ResourceActions {
   copyName: (resource: Resource) => void;
   /** The address of its details, to share. */
   copyLink: (resource: Resource) => void;
+  /** Operators and administrators hold its alert messages for an hour (maintenance). */
+  canMute: boolean;
+  mute: (resource: Resource) => void;
   /** Whether this person may hide a discovered device (administrators). */
   canExclude: (resource: Resource) => boolean;
   /** Hide a discovered device for good (ADR 0027). */
@@ -124,6 +127,9 @@ export function useResourceActions(
         ?.endpoints.find((e) => e.name === h.name);
     const failed = (error: unknown) => {
       toasts.show({ message: errorText(error), tone: "error" });
+    };
+    const muted = () => {
+      for (const key of ["silences", "alerts", "audit"]) void client.invalidateQueries({ queryKey: [key] });
     };
 
     const remove = (r: Resource) => {
@@ -335,6 +341,19 @@ export function useResourceActions(
       websiteOf,
       remove,
       duplicate,
+      canMute: !readOnly,
+      mute: (r) => {
+        api.addSilence({ resource_id: r.id, minutes: 60, reason: "Muted from the console" }).then(
+          (silence) => {
+            toasts.show({
+              message: `Alerts about ${r.name} are muted for an hour; they still show under the bell.`,
+              action: { label: "Undo", run: () => api.endSilence(silence.id).then(muted) },
+            });
+            muted();
+          },
+          failed,
+        );
+      },
       canExclude: (r) => admin && discovered(r),
       exclude: (r) => {
         view.hide(r.id);
@@ -390,7 +409,7 @@ export function useResourceActions(
         settle();
       },
     };
-  }, [sourceById, settings, readOnly, admin, toasts, view, settle, copy]);
+  }, [sourceById, settings, readOnly, admin, toasts, view, settle, copy, client]);
 }
 
 /** Resolve a `Target` once the topology contains it. */

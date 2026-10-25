@@ -9,7 +9,8 @@ import { StatusIcon } from "../ui/StatusIcon";
 import { Glyph, NODE_Y } from "./Glyph";
 import { THEMES } from "../theme/themes";
 import { useThemeId } from "../theme/useTheme";
-import { type Anchor, Animator, CameraRig, DragLine, LabelLayer, LabelProjector, TestProbe } from "./common";
+import { type Anchor, Animator, CameraRig,
+  FocusRig, DragLine, LabelLayer, LabelProjector, TestProbe } from "./common";
 import { CLICK_SLOP, type Drag, type Point2, useRightClick } from "./gestures";
 import { type Palette, paletteOf } from "./palette";
 
@@ -190,6 +191,7 @@ export default function TopologyScene({
     },
     [layout],
   );
+  const selectedAt = useMemo(() => (selectedId ? locate(selectedId) : null), [selectedId, locate]);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const rightClick = useRightClick();
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -358,6 +360,7 @@ export default function TopologyScene({
           minDistance={6}
         />
         <CameraRig bounds={bounds} fitToken={fitToken} />
+        <FocusRig target={selectedAt} animate={animate} />
         <Animator active={animate && topology.resources.some((r) => r.status === "down")} />
         <TestProbe locate={locate} />
         <LabelProjector anchors={anchors} elements={elements} />

@@ -846,6 +846,30 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
 - Tests: `test_alerts_push.py` (where they may send, what they send, the console's
   API), `AlertsPanel.test.tsx`.
 
+### Console polish (product review list, maintainer's approval 2026-10-25)
+
+- Timeline: a line per day, **Load older** (cursor pages kept below the live page),
+  source reads can be hidden (remembered per browser).
+- Incidents: **Open / Resolved**; alerts in the bell open their incident or resource.
+- **Mute alerts for an hour** per resource (operators; the existing silences), with Undo.
+- **Export CSV** of the rows shown; values starting with = + - @ get an apostrophe
+  (CSV injection).
+- 3D: a selection outside the picture (from the list, the palette, a link) is panned
+  to, keeping zoom and angle; one in view leaves the camera alone.
+- **Getting started** for administrators (own source, alerts, database copies, demo
+  off), hideable.
+- The assistant's answer can be stopped (`POST /chats/{id}/stop`, operators, own
+  conversation; stored as failed "stopped").
+- Browser notifications for new incidents while the tab is in the background (opt-in
+  per browser in the bell; nothing leaves the browser).
+- Phone: one column, panels over the whole screen, the header wraps, the list first;
+  e2e `phone.spec.ts` checks nothing is wider than the screen.
+- Tests: `Timeline.test.tsx`, `Console.test.tsx` (resolved, mute, CSV, links),
+  `Alerts.test.tsx`, `csv.test.ts`, `inView.test.ts`, `GettingStarted.test.tsx`,
+  `notify.test.tsx`, `Chat.test.tsx`, `test_chat.py`, `phone.spec.ts`.
+- Not done from the list: keyboard flows beyond the existing shortcuts, fewer
+  refreshes (polling next to the live stream stays for now).
+
 ## Open (maintainer)
 
 Decided 2026-10-25: `main` fast-forwarded to `dev` (6405e76) after a security pass of

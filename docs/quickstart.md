@@ -28,6 +28,16 @@ Everything you watch is added, changed and deleted where you see it:
 | Delete the selected resource | **Delete**, or `Del`; then **Undo** or `Ctrl/⌘+Z` |
 | Find anything or run any action | `Ctrl/⌘+K` |
 | See all shortcuts | `?` |
+| Share what you look at | The address bar, or **Copy link** in a resource's menu |
+| Hold alerts about one resource for an hour | **Mute alerts for an hour** in its menu |
+| Look back | **Resolved** above the incidents; **Load older** in the timeline |
+| Take the list elsewhere | **Export CSV** above the table |
+| Hear about a new incident while the tab is in the background | The bell → **Notify me in this browser** |
+| Stop the assistant's answer | **Stop** under the question |
+
+On a phone the console is one column (the list first, the city a tap away) and details
+open over the whole screen. A new installation shows administrators a short
+**Getting started** list until it is done or hidden.
 
 What the console cannot change (the demo, `nexus.yaml`, what Docker discovers) stays
 visible in the menus, greyed out, with the reason. **Settings** holds the sources as

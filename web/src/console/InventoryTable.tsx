@@ -8,6 +8,8 @@ import { TYPE_LABEL } from "../topology/vocabulary";
 import { menuPoint } from "../ui/point";
 import { type SortKey, sortResources } from "./sortResources";
 import { StatusIcon } from "../ui/StatusIcon";
+import { download } from "../ui/download";
+import { resourcesCsv } from "./csv";
 import { failingFor } from "./historyText";
 import { useNow } from "../ui/useNow";
 
@@ -214,7 +216,19 @@ export function InventoryTable({ resources, sourceById, selectedId, onSelect, on
             if (!keep) setChecked(new Set());
           }}
         />
-      ) : null}
+      ) : (
+        <div className="flex justify-end border-b border-line px-4 py-1">
+          <button
+            type="button"
+            onClick={() => {
+              download(resourcesCsv(rows, sourceName), "nexus3d-resources.csv", "text/csv");
+            }}
+            className="mono-label rounded-md border border-line px-2 py-0.5 text-muted hover:border-line-strong hover:text-fg"
+          >
+            Export CSV
+          </button>
+        </div>
+      )}
       <div className="min-h-0 flex-1 overflow-auto">
         <table aria-label="Resources" className="w-full border-collapse text-sm">
           <thead className="sticky top-0 z-10 bg-bg">

@@ -303,7 +303,14 @@ beforeEach(() => {
       if (url === "/api/v1/topology") return respond(topology);
       if (url === "/api/v1/sources") return respond(sources);
       if (url === "/api/v1/resources/1") return respond({ ...apiDetail, flapping: topology.resources[0]?.flapping ?? false });
+      if (url === "/api/v1/alerts/silences" && init?.method === "POST") {
+        posted.push({ url, body: init.body ? JSON.parse(init.body as string) : null });
+        return Promise.resolve(Response.json({ id: "s1" }, { status: 201 }));
+      }
       if (url === "/api/v1/incidents?state=open") return respond([incident]);
+      if (url === "/api/v1/incidents?state=resolved&limit=30") {
+        return respond([{ ...incident, id: "i0", title: "redis down", state: "resolved", resolved_at: "2026-01-15T10:00:00Z" }]);
+      }
       if (url === "/api/v1/incidents/i1") return respond(incident);
       if (url === "/api/v1/events?limit=100") {
         return respond({ items: [statusEvent, openedEvent], next_cursor: null });
@@ -493,6 +500,16 @@ describe("Console", () => {
     expect(within(panel).getByRole("button", { name: /shop-api/ })).toBeDefined();
   });
 
+  it("shows resolved incidents on request", async () => {
+    renderConsole();
+    const open = await screen.findByRole("region", { name: "Open incidents" });
+    expect(within(open).queryByText("redis down")).toBeNull();
+    fireEvent.click(within(open).getByRole("button", { name: "Resolved" }));
+    const resolved = await screen.findByRole("region", { name: "Resolved incidents" });
+    expect(await within(resolved).findByText("redis down")).toBeDefined();
+    expect(within(resolved).getByText(/^resolved /)).toBeDefined();
+  });
+
   it("shows the timeline and opens the incident of an event", async () => {
     renderConsole();
     const timeline = await screen.findByRole("region", { name: "Timeline" });
@@ -543,6 +560,37 @@ describe("Console", () => {
     expect(screen.queryByRole("button", { name: /Database outage/ })).toBeNull();
     expect(details()).not.toBeNull();
     expect(document.activeElement).toBe(trigger);
+  });
+
+  it("exports the rows shown as CSV", async () => {
+    const blobs: Blob[] = [];
+    vi.stubGlobal("URL", Object.assign(URL, {
+      createObjectURL: (blob: Blob) => {
+        blobs.push(blob);
+        return "blob:x";
+      },
+      revokeObjectURL: () => undefined,
+    }));
+    renderConsole();
+    await row("shop-api");
+    fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+    expect(blobs).toHaveLength(1);
+    const text = await (blobs[0] as Blob).text();
+    expect(text.split("\r\n")[0]).toBe("name,type,status,failing_since,zone,source,tags,address");
+    expect(text).toContain("shop-api,service,healthy,,app-vps,demo,,");
+  });
+
+  it("mutes the alerts of one resource for an hour", async () => {
+    renderConsole();
+    fireEvent.contextMenu(await row("postgres"), { clientX: 40, clientY: 200 });
+    const menu = screen.getByRole("menu", { name: "Actions for postgres" });
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Mute alerts for an hour" }));
+    await waitFor(() => {
+      expect(posted).toEqual([
+        { url: "/api/v1/alerts/silences", body: { resource_id: "2", minutes: 60, reason: "Muted from the console" } },
+      ]);
+    });
+    expect(await screen.findByText(/Alerts about postgres are muted for an hour/)).toBeDefined();
   });
 
   it("shows what depends on a resource and rehearses its failure (ADR 0028)", async () => {

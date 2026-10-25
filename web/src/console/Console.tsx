@@ -38,6 +38,7 @@ import { DetailPanel } from "./DetailPanel";
 import { DiagnosisPanel } from "./DiagnosisPanel";
 import { FilterBar } from "./FilterBar";
 import { Header, type View } from "./Header";
+import { GettingStarted } from "./GettingStarted";
 import { IncidentList } from "./IncidentList";
 import { linkFor, parseLink } from "./link";
 import { IncidentPanel } from "./IncidentPanel";
@@ -56,7 +57,9 @@ const VIEWS: readonly View[] = ["city", "3d", "list"];
 /** The view this browser used last; the city for a first visit (ADR 0018). */
 function initialView(canRender3d: boolean): View {
   const kept = recall("view");
-  const view = VIEWS.find((v) => v === kept) ?? "city";
+  // A phone starts with the list; the city is a tap away (product review).
+  const phone = typeof window !== "undefined" && window.innerWidth < 768;
+  const view = VIEWS.find((v) => v === kept) ?? (phone ? "list" : "city");
   return !canRender3d && (view === "city" || view === "3d") ? "list" : view;
 }
 
@@ -582,16 +585,26 @@ function ConsoleView() {
         </p>
       )}
       <div className="flex min-h-0 flex-1">
+      {/* A phone stacks the columns and scrolls; from md on they stand side by side. */}
       {view === "audit" ? (
         <main tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 focus:outline-none">
           <AuditLog />
         </main>
       ) : (
-        <main tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 focus:outline-none">
+        <main tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto focus:outline-none md:flex-row md:overflow-visible">
           <section
             aria-label="Inventory"
-            className={`flex flex-col border-r border-line ${show3d ? "w-[320px] shrink-0" : "min-w-0 flex-1"}`}
+            className={`flex shrink-0 flex-col border-b border-line md:border-b-0 md:border-r ${show3d ? "md:w-[320px]" : "min-w-0 md:flex-1 md:shrink"}`}
           >
+            {can.admin ? (
+              <GettingStarted
+                sources={sourcesQuery.data ?? []}
+                onAdd={() => {
+                  setAdding({});
+                }}
+                onSettings={setSettingsTab}
+              />
+            ) : null}
             <IncidentList selectedId={selectedIncident} onSelect={selectIncident} />
             <FilterBar
               filters={filters}
@@ -604,7 +617,7 @@ function ConsoleView() {
                 ? `${String(visible.length)} of ${String(resources.length)} resources`
                 : `${String(resources.length)} resources`}
             </p>
-            <div className={`min-h-0 flex-1 ${show3d ? "overflow-y-auto" : "flex flex-col"}`}>
+            <div className={`min-h-0 flex-1 ${show3d ? "max-h-[45vh] overflow-y-auto md:max-h-none" : "flex flex-col"}`}>
               {topology && !show3d ? (
                 <InventoryTable
                   resources={visible}
@@ -635,9 +648,9 @@ function ConsoleView() {
               )}
             </div>
           </section>
-          <div className={`flex flex-col ${show3d ? "min-w-0 flex-1" : "w-[360px] shrink-0"}`}>
+          <div className={`flex shrink-0 flex-col ${show3d ? "min-w-0 md:flex-1 md:shrink" : "md:w-[360px]"}`}>
             {show3d && (
-              <section className="relative min-h-0 flex-1" aria-label={view === "city" ? "City" : "Topology"}>
+              <section className="relative h-[60vh] min-h-0 md:h-auto md:flex-1" aria-label={view === "city" ? "City" : "Topology"}>
                 {topology && (
                   <Suspense fallback={<p className="p-4 text-sm text-muted">Loading 3D view…</p>}>
                     <Scene
@@ -691,7 +704,7 @@ function ConsoleView() {
             <Timeline
               onSelectResource={selectResource}
               onSelectIncident={selectIncident}
-              className={show3d ? "h-44 shrink-0 border-t border-line" : "min-h-0 flex-1"}
+              className={show3d ? "h-44 shrink-0 border-t border-line" : "h-80 min-h-0 md:h-auto md:flex-1"}
             />
           </div>
           {selectedResource && selected && (

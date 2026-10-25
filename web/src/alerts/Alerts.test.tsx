@@ -91,6 +91,8 @@ describe("the bell", () => {
     fireEvent.click(bell);
     const panel = screen.getByRole("dialog", { name: "Alerts" });
     expect(within(panel).getByText("cert-shop down")).toBeDefined();
+    // The alert opens its incident in the console.
+    expect(within(panel).getByRole("link", { name: "cert-shop down" }).getAttribute("href")).toBe("#/incident/i1");
     expect(within(panel).getByText(/Not delivered: mail \(smtp_auth\)/)).toBeDefined();
     fireEvent.click(within(panel).getByRole("button", { name: "Acknowledge" }));
     await waitFor(() => {

@@ -24,7 +24,7 @@ export function IncidentPanel({ incidentId, byId, onSelectResource, onInvestigat
   return (
     <aside
       aria-label="Incident details"
-      className="flex w-[380px] shrink-0 flex-col overflow-y-auto border-l border-line bg-raised"
+      className="fixed inset-0 z-30 flex flex-col overflow-y-auto bg-raised md:static md:z-auto md:w-[380px] md:shrink-0 md:border-l md:border-line"
     >
       <div className="flex items-start justify-between gap-3 p-4">
         {data ? (

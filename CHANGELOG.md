@@ -63,6 +63,9 @@ First version for self-hosters.
 - Everyday use: a copy of the database before every upgrade; how long something has
   failed ("down 12 min"); search by tag and address; failures in the browser tab's
   title; sync failures say what to check; reverse proxy and troubleshooting guide.
+- Console: resolved incidents, a timeline by day with older events, mute one
+  resource, CSV export, the 3D view follows the selection, getting started, stop the
+  assistant, browser notifications, a phone layout.
 - ntfy and Gotify as alert channels (ADR 0023 addendum).
 - Links: the address bar links to what is selected, **Copy link**, and alert messages
   link to their incident (`NEXUS3D_PUBLIC_URL`).

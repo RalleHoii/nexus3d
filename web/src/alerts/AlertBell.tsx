@@ -2,10 +2,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
 import { type Alert, api, type Silence } from "../api/client";
-import { useZones } from "../api/queries";
+import { useOpenIncidents, useZones } from "../api/queries";
 import { reload } from "../api/refresh";
 import { useCan } from "../auth/session";
 import { errorText, inputClass } from "../settings/save";
+import { linkFor } from "../console/link";
+import { useIncidentNotifications, useNotifySetting } from "./notify";
 import { StatusIcon } from "../ui/StatusIcon";
 import { localTime, timeAgo } from "../ui/time";
 
@@ -38,12 +40,25 @@ function AlertItem({ alert, canAct }: { alert: Alert; canAct: boolean }) {
     },
   });
   const label = stateLabel(alert);
+  // Its incident, or the one resource it is about, opens in the console.
+  const only = alert.resource_ids.length === 1 ? alert.resource_ids[0] : undefined;
+  const target = alert.incident_id
+    ? ({ kind: "incident", id: alert.incident_id } as const)
+    : only
+      ? ({ kind: "resource", id: only } as const)
+      : null;
   return (
     <li className="space-y-1 rounded-md px-2 py-2 hover:bg-elev">
       <div className="flex items-start gap-2 text-sm">
         <StatusIcon status={alert.state === "resolved" ? "healthy" : alert.severity} className="mt-1 h-2.5 w-2.5" />
         <span className="min-w-0 flex-1">
-          <span className="block text-fg">{alert.title}</span>
+          {target ? (
+            <a href={linkFor(target)} className="block text-fg underline-offset-2 hover:underline">
+              {alert.title}
+            </a>
+          ) : (
+            <span className="block text-fg">{alert.title}</span>
+          )}
           <span className="block text-xs text-faint">
             {alert.rule}
             {alert.zones?.length ? ` · ${alert.zones.join(", ")}` : ""} ·{" "}
@@ -192,6 +207,9 @@ function Silences({ zones, canAct }: { zones: string[]; canAct: boolean }) {
 /** The bell in the header: open alerts, acknowledge, history, maintenance windows. */
 export function AlertBell({ onSettings }: { onSettings: (() => void) | null }) {
   const can = useCan();
+  // Notifications of this browser for new incidents, while the console is open.
+  const notify = useNotifySetting();
+  useIncidentNotifications(useOpenIncidents().data, notify.on);
   const zones = (useZones().data ?? []).map((z) => z.name);
   const open = useAlerts("open").data ?? [];
   const [shown, setShown] = useState(false);
@@ -249,7 +267,7 @@ export function AlertBell({ onSettings }: { onSettings: (() => void) | null }) {
           id="alert-panel"
           role="dialog"
           aria-label="Alerts"
-          className="absolute right-0 top-full z-30 mt-2 max-h-[70svh] w-[26rem] overflow-y-auto rounded-lg border border-line-strong bg-raised p-2 shadow-[0_20px_60px_-20px_rgb(0_0_0/0.9)]"
+          className="fixed inset-x-4 top-14 z-30 max-h-[70svh] overflow-y-auto md:absolute md:inset-x-auto md:right-0 md:top-full md:mt-2 md:w-[26rem] rounded-lg border border-line-strong bg-raised p-2 shadow-[0_20px_60px_-20px_rgb(0_0_0/0.9)]"
         >
           <div className="flex items-center justify-between px-2 pb-2 pt-1">
             <div role="group" aria-label="Which alerts" className="flex rounded-md border border-line p-0.5">
@@ -292,6 +310,20 @@ export function AlertBell({ onSettings }: { onSettings: (() => void) | null }) {
             </ul>
           )}
           <Silences zones={zones} canAct={can.change} />
+          {notify.supported ? (
+            <label className="flex items-center gap-2 border-t border-line px-2 pb-1 pt-3 text-sm text-muted">
+              <input
+                type="checkbox"
+                checked={notify.on}
+                onChange={(e) => {
+                  notify.set(e.target.checked);
+                }}
+                className="accent-[var(--ember)]"
+              />
+              Notify me in this browser when an incident opens
+              {notify.denied ? <span className="text-xs text-down">(blocked in the browser's site settings)</span> : null}
+            </label>
+          ) : null}
         </div>
       ) : null}
     </div>

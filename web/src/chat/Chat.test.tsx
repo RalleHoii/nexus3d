@@ -19,6 +19,11 @@ const assistant: AssistantInfo = {
   switched_off: false,
 };
 
+function stoppedChat(): Chat {
+  const asked = chat(false);
+  return { ...asked, messages: [asked.messages[0] as ChatMessage, message({ id: "a1", state: "failed", failure: "stopped" })] };
+}
+
 function message(over: Partial<ChatMessage>): ChatMessage {
   return {
     id: "m",
@@ -66,6 +71,9 @@ type Call = { url: string; method: string; body: unknown };
 let calls: Call[];
 let info: AssistantInfo;
 let polls: number;
+/** The answer keeps thinking until it is stopped. */
+let slow = false;
+let stopped = false;
 
 function chat(thinking: boolean): Chat {
   const question = message({ id: "q1", role: "user", text: "Why is the shop slow?" });
@@ -81,6 +89,8 @@ beforeEach(() => {
   calls = [];
   info = assistant;
   polls = 0;
+  slow = false;
+  stopped = false;
   window.localStorage.clear();
   vi.stubGlobal(
     "fetch",
@@ -94,9 +104,14 @@ beforeEach(() => {
       if (url === "/api/v1/chats" && method === "POST") return json(chat(true), 201);
       if (url === "/api/v1/chats/c1") {
         polls += 1;
-        return json(chat(polls < 2));
+        if (stopped) return json(stoppedChat());
+        return json(chat(slow || polls < 2));
       }
       if (url === "/api/v1/chats/c1/evidence/ev-1") return json(evidence);
+      if (url === "/api/v1/chats/c1/stop" && method === "POST") {
+        stopped = true;
+        return json(stoppedChat());
+      }
       return json({}, 404);
     }),
   );
@@ -132,6 +147,20 @@ describe("the assistant panel (ADR 0026)", () => {
     expect(await screen.findByText(/api\.anthropic\.com/)).toBeDefined();
     expect(screen.getByText(/names, types, zones and status of the resources you can see/)).toBeDefined();
     expect(calls.filter((c) => c.method === "POST")).toEqual([]);
+  });
+
+  it("stops an answer in progress", async () => {
+    slow = true;
+    show();
+    const input = await screen.findByLabelText("Question");
+    fireEvent.change(input, { target: { value: "Why is the shop slow?" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
+    await waitFor(() => {
+      expect(calls.some((c) => c.url === "/api/v1/chats/c1/stop" && c.method === "POST")).toBe(true);
+    });
+    expect(await screen.findByText(/you stopped it/)).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
   });
 
   it("asks, waits, and shows the answer with links, evidence and suggestions", async () => {

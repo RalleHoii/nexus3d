@@ -17,6 +17,8 @@ import {
   Vector3,
 } from "three";
 
+import { inView } from "./inView";
+
 /** A DOM label pinned to a point in the scene. */
 export interface Anchor {
   key: string;
@@ -174,6 +176,52 @@ export function CameraRig({ bounds, fitToken }: { bounds: Bounds; fitToken: numb
     invalidate();
   }, [camera, get, size, bounds, empty, fitToken, invalidate]);
 
+  return null;
+}
+
+/**
+ * Brings the selection into view (product review): a resource chosen in the list, the
+ * palette or a link that is outside the picture is panned to, keeping the zoom and the
+ * angle. One already in view (e.g. just clicked in 3D) leaves the camera alone.
+ */
+export function FocusRig({ target, animate }: { target: Vector3 | null; animate: boolean }) {
+  const camera = useThree((s) => s.camera) as PerspectiveCamera;
+  const get = useThree((s) => s.get);
+  const invalidate = useThree((s) => s.invalidate);
+  const glide = useRef<{ from: Vector3; to: Vector3; t: number } | null>(null);
+  const key = target ? `${target.x.toFixed(2)},${target.y.toFixed(2)},${target.z.toFixed(2)}` : "";
+
+  useEffect(() => {
+    glide.current = null;
+    if (!target) return;
+    const controls = get().controls as { target: Vector3; update: () => void } | null;
+    if (!controls || inView(camera, target)) return;
+    const to = new Vector3(target.x, controls.target.y, target.z);
+    if (!animate) {
+      camera.position.add(to.clone().sub(controls.target));
+      controls.target.copy(to);
+      controls.update();
+      invalidate();
+      return;
+    }
+    glide.current = { from: controls.target.clone(), to, t: 0 };
+    invalidate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new position moves the camera
+  }, [key]);
+
+  useFrame((_, delta) => {
+    const g = glide.current;
+    const controls = get().controls as { target: Vector3; update: () => void } | null;
+    if (!g || !controls) return;
+    g.t = Math.min(1, g.t + delta / 0.45);
+    const eased = 1 - (1 - g.t) ** 3;
+    const next = g.from.clone().lerp(g.to, eased);
+    camera.position.add(next.clone().sub(controls.target));
+    controls.target.copy(next);
+    controls.update();
+    if (g.t >= 1) glide.current = null;
+    invalidate();
+  });
   return null;
 }
 

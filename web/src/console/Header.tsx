@@ -136,7 +136,8 @@ export function Header({ view, onView, canRender3d, onAdd, onPalette, onSettings
 }) {
   const can = useCan();
   return (
-    <header className="flex h-12 shrink-0 items-center gap-6 border-b border-line px-4">
+    // A phone wraps the header into rows (scrolling it would cut off its menus).
+    <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-4 py-2 md:h-12 md:flex-nowrap md:gap-6 md:py-0">
       <Wordmark />
       <div role="group" aria-label="View" className="flex rounded-md border border-line p-0.5">
         {(["city", "3d", "list", "audit"] as const).map((v) => (
@@ -168,15 +169,17 @@ export function Header({ view, onView, canRender3d, onAdd, onPalette, onSettings
         type="button"
         onClick={onPalette}
         aria-keyshortcuts="Control+K Meta+K"
-        className="flex w-56 items-center gap-2 rounded-md border border-line px-2.5 py-1 text-left text-sm text-faint hover:border-line-strong hover:text-muted"
+        className="flex items-center gap-2 rounded-md border border-line px-2.5 py-1 text-left text-sm text-faint hover:border-line-strong hover:text-muted md:w-56"
       >
-        <span className="flex-1">Search or run…</span>
-        <kbd className="font-mono text-[11px]">{MOD}K</kbd>
+        <span className="flex-1">Search<span className="hidden md:inline"> or run…</span></span>
+        <kbd className="hidden font-mono text-[11px] md:inline">{MOD}K</kbd>
       </button>
       <SimulationMenu />
       <AlertBell onSettings={onAlertSettings} />
       <div className="ml-auto flex items-center gap-4">
-        <SourcesStatus />
+        <div className="hidden min-w-0 lg:block">
+          <SourcesStatus />
+        </div>
         {assistant ? (
           <button
             type="button"

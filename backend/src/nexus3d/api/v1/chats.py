@@ -484,6 +484,24 @@ async def ask_in_chat(
     return await _ask(context, user, chat_id, body.question)
 
 
+@router.post("/{chat_id}/stop", operation_id="stopAnswer")
+def stop_answer(chat_id: uuid.UUID, context: ContextDep, user: OperatorDep) -> ChatView:
+    """Stop the answer in progress: no more model or tool calls; what it read so far
+    stays in the audit log. Nothing to stop is not an error."""
+    with context.session_factory() as session:
+        chat = _own(session, user, chat_id)
+        waiting = [m.id for m in _messages(session, chat.id) if m.state is MessageState.THINKING]
+    for message_id in waiting:
+        if not _service(context).stop(message_id):
+            # Not running here (a restart left it): end it so the account can ask again.
+            with context.session_factory() as session, session.begin():
+                row = session.get(ChatMessageRow, message_id)
+                if row is not None and row.state is MessageState.THINKING:
+                    row.state, row.failure = MessageState.FAILED, "stopped"
+    with context.session_factory() as session:
+        return _view(session, user, _own(session, user, chat_id))
+
+
 @router.delete("/{chat_id}", operation_id="deleteChat", status_code=status.HTTP_204_NO_CONTENT)
 def delete_chat(chat_id: uuid.UUID, context: ContextDep, user: OperatorDep) -> Response:
     """The conversation, its answers' tool calls and evidence. The audit entries stay."""

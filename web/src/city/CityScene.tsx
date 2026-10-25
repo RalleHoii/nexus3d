@@ -5,7 +5,8 @@ import { Color, Fog, Vector3 } from "three";
 
 import type { Load, Resource, Topology } from "../api/client";
 import { useLoad } from "../api/queries";
-import { type Anchor, Animator, CameraRig, DragLine, LabelLayer, LabelProjector, TestProbe } from "../scene/common";
+import { type Anchor, Animator, CameraRig,
+  FocusRig, DragLine, LabelLayer, LabelProjector, TestProbe } from "../scene/common";
 import { CLICK_SLOP, type Drag, type Point2, useRightClick } from "../scene/gestures";
 import { THEMES } from "../theme/themes";
 import { useThemeId } from "../theme/useTheme";
@@ -240,6 +241,7 @@ export default function CityScene({
     },
     [city],
   );
+  const selectedAt = useMemo(() => (selectedId ? locate(selectedId) : null), [selectedId, locate]);
   /** Points on a building, from its middle up: the probe takes the first one in sight. */
   const candidates = useCallback(
     (id: string) => {
@@ -481,6 +483,7 @@ export default function CityScene({
         })}
         <OrbitControls ref={controlsRef as never} makeDefault enableDamping maxPolarAngle={Math.PI / 2.25} minDistance={6} />
         <CameraRig bounds={bounds} fitToken={fitToken} />
+        <FocusRig target={selectedAt} animate={animate} />
         {/* Frames only while something moves: the ring around a failure that is not
             dimmed, lights on the arcs of the selection, the focus or a failure. */}
         <Animator active={active} />

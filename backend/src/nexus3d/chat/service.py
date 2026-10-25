@@ -74,6 +74,8 @@ class ChatService:
         self._max_running = max_running
         self._max_seconds = max_seconds
         self._tasks: set[asyncio.Task[None]] = set()
+        self._running: dict[uuid.UUID, asyncio.Task[None]] = {}
+        self._stopped: set[uuid.UUID] = set()
 
     @property
     def busy(self) -> bool:
@@ -84,7 +86,24 @@ class ChatService:
             raise BusyError
         task = asyncio.create_task(self._run(provider, question))
         self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
+        self._running[question.message_id] = task
+
+        def done(finished: asyncio.Task[None]) -> None:
+            self._tasks.discard(finished)
+            self._running.pop(question.message_id, None)
+            self._stopped.discard(question.message_id)
+
+        task.add_done_callback(done)
+
+    def stop(self, message_id: uuid.UUID) -> bool:
+        """Stop an answer in progress (the person asked): no more model or tool calls;
+        stored as failed with "stopped". False if it is not running here."""
+        task = self._running.get(message_id)
+        if task is None or task.done():
+            return False
+        self._stopped.add(message_id)
+        task.cancel()
+        return True
 
     async def _run(self, provider: LLMProvider, q: Question) -> None:
         try:
@@ -118,7 +137,8 @@ class ChatService:
                     if proposal is None:
                         result.text += f"\n\n(No proposal: {why or 'it could not be built'}.)"
         except asyncio.CancelledError:
-            await asyncio.to_thread(self._store, q, ChatAnswer(failure="interrupted"))
+            why = "stopped" if q.message_id in self._stopped else "interrupted"
+            await asyncio.to_thread(self._store, q, ChatAnswer(failure=why))
             raise
         await asyncio.to_thread(self._store, q, result, proposal)
 

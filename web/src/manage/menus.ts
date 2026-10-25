@@ -55,6 +55,7 @@ export function resourceMenu(
       "separator",
       { id: "copy", label: "Copy name", onSelect: () => { actions.copyName(resource); } },
       { id: "copylink", label: "Copy link", onSelect: () => { actions.copyLink(resource); } },
+      { id: "mute", label: "Mute alerts for an hour", disabled: !actions.canMute, onSelect: () => { actions.mute(resource); } },
       {
         id: "delete",
         label: "Delete",

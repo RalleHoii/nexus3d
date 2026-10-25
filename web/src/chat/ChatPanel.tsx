@@ -210,6 +210,12 @@ export function ChatPanel({
       void client.invalidateQueries({ queryKey: ["chats"] });
     },
   });
+  const stop = useMutation({
+    mutationFn: (id: string) => api.stopAnswer(id),
+    onSuccess: (next: Chat) => {
+      client.setQueryData(["chat", next.id], next);
+    },
+  });
   const remove = useMutation({
     mutationFn: (id: string) => api.deleteChat(id),
     onSuccess: () => {
@@ -370,13 +376,26 @@ export function ChatPanel({
           />
           <div className="mt-2 flex items-center justify-between gap-2">
             <span className="mono-label text-faint">Read-only · Enter to ask, Shift+Enter for a new line</span>
-            <button
-              type="submit"
-              disabled={!draft.trim() || ask.isPending || thinking}
-              className="rounded-md bg-ember px-3 py-1 text-sm font-medium text-bg disabled:opacity-50"
-            >
-              Ask
-            </button>
+            {thinking && chatId ? (
+              <button
+                type="button"
+                disabled={stop.isPending}
+                onClick={() => {
+                  stop.mutate(chatId);
+                }}
+                className="rounded-md border border-line px-3 py-1 text-sm text-muted hover:border-line-strong hover:text-fg disabled:opacity-50"
+              >
+                Stop
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={!draft.trim() || ask.isPending || thinking}
+                className="rounded-md bg-ember px-3 py-1 text-sm font-medium text-bg disabled:opacity-50"
+              >
+                Ask
+              </button>
+            )}
           </div>
           {ask.error ? (
             <p role="alert" className="mt-2 text-sm text-down">

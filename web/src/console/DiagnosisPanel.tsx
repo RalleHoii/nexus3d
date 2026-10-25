@@ -106,7 +106,7 @@ export function DiagnosisPanel({ runId, byId, onSelectResource, onClose }: {
     <aside
       aria-label="Investigation"
       aria-busy={active}
-      className="flex w-[420px] shrink-0 flex-col overflow-y-auto border-l border-line bg-raised"
+      className="fixed inset-0 z-30 flex flex-col overflow-y-auto bg-raised md:static md:z-auto md:w-[420px] md:shrink-0 md:border-l md:border-line"
     >
       <div className="flex items-start justify-between gap-3 p-4">
         <div className="min-w-0">

@@ -197,9 +197,14 @@ export const api = {
     getJson<ResourceDetail>(`/api/v1/resources/${encodeURIComponent(id)}`, signal),
   openIncidents: (signal?: AbortSignal) =>
     getJson<Incident[]>("/api/v1/incidents?state=open", signal),
+  resolvedIncidents: (signal?: AbortSignal) =>
+    getJson<Incident[]>("/api/v1/incidents?state=resolved&limit=30", signal),
   incident: (id: string, signal?: AbortSignal) =>
     getJson<IncidentDetail>(`/api/v1/incidents/${encodeURIComponent(id)}`, signal),
   events: (signal?: AbortSignal) => getJson<EventPage>("/api/v1/events?limit=100", signal),
+  /** The page before `cursor` (a page's `next_cursor`). */
+  olderEvents: (cursor: string, signal?: AbortSignal) =>
+    getJson<EventPage>(`/api/v1/events?limit=100&cursor=${encodeURIComponent(cursor)}`, signal),
   simulation: getSimulation,
   activateFault: (name: string) => request<Simulation>("PUT", fault(name)),
   load: (signal?: AbortSignal) => getJson<{ items: Load[] }>("/api/v1/load", signal),
@@ -414,6 +419,8 @@ export const api = {
       ? request<Chat>("POST", "/api/v1/chats", undefined, { question })
       : request<Chat>("POST", `/api/v1/chats/${id(chat)}/messages`, undefined, { question }),
   deleteChat: (chat: string) => request<undefined>("DELETE", `/api/v1/chats/${id(chat)}`),
+  /** Stop the answer in progress. */
+  stopAnswer: (chat: string) => request<Chat>("POST", `/api/v1/chats/${id(chat)}/stop`),
   chatEvidence: (chat: string, evidence: string, signal?: AbortSignal) =>
     getJson<Evidence>(`/api/v1/chats/${id(chat)}/evidence/${id(evidence)}`, signal),
   // --- servers with an agent (ADR 0025) ---

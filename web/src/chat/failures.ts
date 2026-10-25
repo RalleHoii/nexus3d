@@ -13,6 +13,7 @@ const FAILURES: Record<string, string> = {
   invalid_output: "the model's answer was not usable",
   turn_limit: "it needed too many steps; ask something narrower",
   interrupted: "the server restarted meanwhile",
+  stopped: "you stopped it",
   busy: "the assistant was busy; ask again",
   empty_answer: "the model gave an empty answer",
   internal_error: "something went wrong on the server",
