@@ -37,7 +37,7 @@ def test_only_a_version_and_a_link_of_this_repository_are_taken() -> None:
 def _checker(clock: FixedClock, handler: object) -> UpdateChecker:
     transport = httpx.MockTransport(handler)  # type: ignore[arg-type]
     return UpdateChecker(
-        lambda: None,  # type: ignore[arg-type,return-value]
+        lambda: None,  # type: ignore[arg-type]
         clock,
         pinned=True,
         http=lambda: httpx.AsyncClient(transport=transport),
