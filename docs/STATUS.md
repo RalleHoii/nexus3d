@@ -828,6 +828,13 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
 
 ## Open (maintainer)
 
+Decided 2026-10-25: `main` fast-forwarded to `dev` (6405e76) after a security pass of
+the range (gitleaks clean, no real addresses or hosts, no new open routes, no weaker
+import contracts, new dependencies Zlib/MIT). Approved for building: alert links into
+the console, ntfy and Gotify channels, OIDC / forward auth sign-in, an update notice
+and browser push notifications, plus the rest of the review list. The live AI
+evaluation is postponed by the maintainer.
+
 Decided 2026-10-24: the non-sticky "simulated" flag (ADR 0028) and the post-processing
 dependencies (ADR 0018) are kept; `main` may follow `dev`; flap damping, history with
 retention (evidence 90 days, audit 365 days) and a Proxmox connector are approved; the
@@ -839,12 +846,11 @@ Decided 2026-10-23: ADR 0017 and 0019–0025 accepted; stage 2e approved (change
 chooses; publishing the agent image is approved but waits for GitHub Actions;
 `main` follows `dev`.
 
-- Fast-forward `main` to `dev`: approved, but this environment's permission check
-  refused the push; allow it, or run `git push origin dev:main` yourself.
 - Publish the agent image to ghcr.io (signed, with SBOM) once GitHub Actions runs again
   (end of the month); restore the triggers in `.github/workflows/ci.yml` then.
 - Measure `/?perf=300` on a real GPU (ADR 0008).
-- Live evaluation of the AI assistant with your key (`make eval-llm`, costs money).
+- Live evaluation of the AI assistant with your key (`make eval-llm`, costs money);
+  re-record after the prompt changes of 2026-10-24 (postponed by the maintainer).
 - Before v0.1: contact address in `CODE_OF_CONDUCT.md`; make the repository public when
   ready (then the tag `v0.1.0`).
 
