@@ -12,6 +12,8 @@ Everything in the answer is untrusted: only expected fields are taken, typed and
 bounded; names are cut and shown as text.
 """
 
+import json
+import math
 import ssl
 from collections.abc import Mapping, Sequence
 from typing import Any, ClassVar
@@ -20,6 +22,7 @@ import httpx2
 
 from nexus3d.connectors.base import (
     Connector,
+    ConnectorDataError,
     InventorySnapshot,
     RelationRecord,
     ResourceRecord,
@@ -30,6 +33,9 @@ from nexus3d.domain.clock import Clock
 
 TIMEOUT_SECONDS = 10.0
 MAX_RESOURCES = 2000
+MAX_BYTES = 16 * 1024 * 1024
+"""Largest answer read; a bigger one fails the sync instead of filling memory."""
+MAX_NAME = 100
 VERSION = "/api2/json/version"
 RESOURCES = "/api2/json/cluster/resources"
 
@@ -44,7 +50,7 @@ def external_id(item: Mapping[str, Any]) -> str | None:
     kind = item.get("type")
     if kind == "node":
         node = item.get("node")
-        return f"node/{node}" if isinstance(node, str) and node else None
+        return f"node/{node}" if isinstance(node, str) and 0 < len(node) <= MAX_NAME else None
     vmid = item.get("vmid")
     if kind in ("qemu", "lxc") and isinstance(vmid, int) and not isinstance(vmid, bool):
         return f"{kind}/{vmid}"
@@ -72,7 +78,9 @@ def status_of(item: Mapping[str, Any]) -> tuple[Status, str]:
 
 
 def _number(value: Any) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, int | float) or value < 0:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    if not math.isfinite(value) or value < 0:  # JSON from Python may carry NaN
         return None
     return float(value)
 
@@ -123,8 +131,10 @@ class ProxmoxConnector(Connector):
         self._zone = zone
         self._ttl = ttl_seconds
         verify: ssl.SSLContext | bool = ssl.create_default_context(cadata=ca) if ca else True
+        # No proxy or certificate settings from the environment: the token goes only
+        # to the address configured, verified as configured.
         self._client = http_client or httpx2.AsyncClient(
-            timeout=TIMEOUT_SECONDS, verify=verify, follow_redirects=False
+            timeout=TIMEOUT_SECONDS, verify=verify, follow_redirects=False, trust_env=False
         )
         self._load: dict[str, Load] = {}
 
@@ -134,25 +144,45 @@ class ProxmoxConnector(Connector):
             raise ValueError("not a path this connector reads")
         if not self._secret:
             raise ProxmoxAuthError("no token stored for this source")
-        response = await self._client.get(
+        async with self._client.stream(
+            "GET",
             f"{self._base}{path}",
             headers={"Authorization": f"PVEAPIToken={self._token_id}={self._secret}"},
-        )
-        response.raise_for_status()
+        ) as response:
+            response.raise_for_status()
+            chunks: list[bytes] = []
+            size = 0
+            async for chunk in response.aiter_bytes():
+                size += len(chunk)
+                if size > MAX_BYTES:
+                    raise ConnectorDataError("answer too large")
+                chunks.append(chunk)
         try:
-            body = response.json()
-        except ValueError:
-            return None
-        return body.get("data") if isinstance(body, dict) else None
+            body = json.loads(b"".join(chunks))
+        except (ValueError, RecursionError):
+            raise ConnectorDataError("not JSON") from None
+        if not isinstance(body, dict) or "data" not in body:
+            raise ConnectorDataError("not an answer of the Proxmox API")
+        return body["data"]
 
     async def _items(self) -> list[Mapping[str, Any]]:
         data = await self._get(RESOURCES)
-        items = [i for i in data if isinstance(i, dict)] if isinstance(data, list) else []
-        return [
-            i
-            for i in items[:MAX_RESOURCES]
-            if i.get("type") in _KINDS and not i.get("template") and external_id(i)
-        ]
+        if not isinstance(data, list):
+            # An empty cluster is an empty list; anything else is not an answer.
+            raise ConnectorDataError("the cluster's resources are not a list")
+        out: list[Mapping[str, Any]] = []
+        seen: set[str] = set()
+        for item in data[:MAX_RESOURCES]:
+            if not isinstance(item, dict) or not isinstance(item.get("type"), str):
+                continue
+            if item["type"] not in _KINDS or item.get("template"):
+                continue
+            ext = external_id(item)
+            if ext is None or ext in seen:
+                continue
+            seen.add(ext)
+            out.append(item)
+        return out
 
     # --- Inventory ---
 

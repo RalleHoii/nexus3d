@@ -14,6 +14,11 @@ from typing import ClassVar
 from nexus3d.domain import AttributeValue, Capability, Load, RelationType, ResourceType, Status
 
 
+class ConnectorDataError(ValueError):
+    """The source answered with something unusable (not what its API returns): the
+    sync fails instead of taking it for "nothing there"."""
+
+
 class CapabilityNotSupportedError(Exception):
     def __init__(self, kind: str, capability: Capability) -> None:
         super().__init__(f"Connector {kind!r} does not support {capability.value!r}")

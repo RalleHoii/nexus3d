@@ -17,17 +17,23 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from nexus3d.config import ProxmoxSourceConfig
+from nexus3d.connectors import proxmox
+from nexus3d.connectors.base import ConnectorDataError
 from nexus3d.connectors.proxmox import ProxmoxAuthError, ProxmoxConnector
 from nexus3d.domain import RelationType, ResourceType, Status, SyncErrorCode
 from nexus3d.domain.clock import FixedClock
 from nexus3d.main import create_app
 from nexus3d.preferences import store
 from nexus3d.preferences.models import SettingRow
-from nexus3d.sources import classify_error
+from nexus3d.sources import classify_error, file_sources
+from nexus3d.vault import Vault
 from tests.support import make_settings, sign_in
 from tests.test_access import _as, _member
 
 TOKEN_ID = "nexus@pve!read"
+PVE = ProxmoxSourceConfig(
+    kind="proxmox", name="pve", url="https://pve.example:8006", token_id=TOKEN_ID
+)
 SECRET = "secret-for-tests-only"
 
 RESOURCES: list[Any] = [
@@ -135,10 +141,73 @@ def test_without_a_token_or_with_a_refused_one_the_sync_says_auth(clock: FixedCl
     assert classify_error(refused.value) is SyncErrorCode.AUTH
 
 
-def test_an_odd_answer_shows_nothing(clock: FixedClock) -> None:
-    for odd in ({"no": "list"}, None, [1, 2], [{"type": "node"}]):
-        snapshot = asyncio.run(Fake(resources=odd).connector(clock).sync_resources())
-        assert snapshot.resources == []
+def test_entries_that_make_no_sense_are_left_out(clock: FixedClock) -> None:
+    odd: list[Any] = [
+        1,
+        {"type": "node"},
+        {"type": ["node"], "node": "x"},  # not a string: left out, not an error
+        {"type": "node", "node": "n" * 101},
+        {"type": "node", "node": "pve1", "status": "online"},
+        {"type": "node", "node": "pve1", "status": "offline"},  # the same twice: once
+    ]
+    snapshot = asyncio.run(Fake(resources=odd).connector(clock).sync_resources())
+    assert [r.external_id for r in snapshot.resources] == ["node/pve1"]
+
+
+def test_an_answer_that_is_not_the_api_fails_instead_of_emptying_the_inventory(
+    clock: FixedClock,
+) -> None:
+    """Review of ADR 0031: a login page in front of Proxmox answered 200 with HTML and
+    every resource was taken as removed."""
+
+    def answer(body: bytes) -> ProxmoxConnector:
+        client = httpx2.AsyncClient(
+            transport=httpx2.MockTransport(lambda _: httpx2.Response(200, content=body))
+        )
+        return ProxmoxConnector(
+            "https://pve.example:8006", TOKEN_ID, SECRET, clock, http_client=client
+        )
+
+    for body in (
+        b"<html>sign in</html>",
+        b'{"data": {"not": "a list"}}',
+        b'{"no": "data"}',
+        b"[" * 100_000,
+    ):
+        with pytest.raises(ConnectorDataError) as failed:
+            asyncio.run(answer(body).sync_resources())
+        assert classify_error(failed.value) is SyncErrorCode.INVALID_DATA
+    assert asyncio.run(answer(b'{"data": []}').sync_resources()).resources == []  # empty is fine
+
+
+def test_a_huge_answer_is_not_read_into_memory(
+    clock: FixedClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(proxmox, "MAX_BYTES", 1000)
+    with pytest.raises(ConnectorDataError):
+        asyncio.run(
+            Fake(resources=[{"type": "node", "node": "x" * 50}] * 100)
+            .connector(clock)
+            .sync_resources()
+        )
+
+
+def test_numbers_that_are_not_numbers_give_no_load(clock: FixedClock) -> None:
+    """Review of ADR 0031: NaN from the API broke the load history of every source."""
+    item = {"type": "qemu", "vmid": 7, "node": "pve1", "status": "running", "cpu": float("nan"),
+            "maxcpu": 2, "mem": float("inf"), "maxmem": 1 << 30}  # fmt: skip
+    body = json.dumps({"data": [RESOURCES[0], item]}).encode()  # Python writes NaN
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, content=body)
+
+    client = httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
+    connector = ProxmoxConnector(
+        "https://pve.example:8006", TOKEN_ID, SECRET, clock, http_client=client
+    )
+    asyncio.run(connector.get_status())
+    load = connector.load()["qemu/7"]
+    assert load.cpu is None and load.memory is None and load.memory_limit == 1 << 30
 
 
 def test_the_configuration_is_checked() -> None:
@@ -217,6 +286,8 @@ def test_the_given_ca_is_trusted_and_no_other(
     assert asyncio.run(read(ca)) == 3
     with pytest.raises(httpx2.ConnectError):
         asyncio.run(read(None))  # the system's CAs do not know it
+    with pytest.raises(httpx2.ConnectError):
+        asyncio.run(read(trustme.CA().cert_pem.bytes().decode()))  # nor does another CA
 
 
 # --- in the console ---
@@ -247,7 +318,7 @@ def test_the_token_is_stored_encrypted_and_never_shown(client: TestClient) -> No
     with context.session_factory() as session:
         row = session.get(SettingRow, store.SOURCE_TOKEN + "pve")
         assert row is not None and SECRET not in row.value  # sealed
-        assert store.source_token(session, context.vault, "pve") == SECRET
+        assert store.source_token(session, context.vault, PVE) == SECRET
     # The source is built with it.
     runtime = client.app.state.wiring._runtime  # type: ignore[attr-defined]
     connector = next(s.connector for s in runtime.sources if s.name == "pve")
@@ -286,7 +357,7 @@ def test_the_token_goes_with_its_source(client: TestClient) -> None:
     assert client.put("/api/v1/settings/sources", json={"sources": []}).status_code == 200
     context = client.app.state.context  # type: ignore[attr-defined]
     with context.session_factory() as session:
-        assert store.source_tokens(session) == set()
+        assert session.get(SettingRow, store.SOURCE_TOKEN + "pve") is None
 
 
 def test_tokens_are_sealed_again_with_a_new_key(client: TestClient) -> None:
@@ -302,3 +373,66 @@ def test_tokens_are_sealed_again_with_a_new_key(client: TestClient) -> None:
         session.commit()
         sealed = session.get(SettingRow, store.SOURCE_TOKEN + "pve")
         assert sealed is not None and SECRET not in sealed.value
+
+
+def test_the_token_is_never_sent_elsewhere(client: TestClient) -> None:
+    """Review of ADR 0031: changing the address kept the token, so it went to the new
+    address with the first sync."""
+    _add(client)
+    client.put("/api/v1/settings/sources/pve/token", json={"secret": SECRET})
+    moved = {"kind": "proxmox", "name": "pve", "url": "https://elsewhere.example:8006",
+             "token_id": TOKEN_ID}  # fmt: skip
+    saved = client.put("/api/v1/settings/sources", json={"sources": [moved]})
+    assert saved.json()["tokens"] == []
+    runtime = client.app.state.wiring._runtime  # type: ignore[attr-defined]
+    connector = next(s.connector for s in runtime.sources if s.name == "pve")
+    assert isinstance(connector, ProxmoxConnector) and connector._secret is None
+    # Nor through an import, nor kept for a later source of that name.
+    _add(client)
+    client.put("/api/v1/settings/sources/pve/token", json={"secret": SECRET})
+    document = yaml.safe_load(client.get("/api/v1/settings/export").text)
+    document["sources"][0]["url"] = "https://elsewhere.example:8006"
+    merged = client.post(
+        "/api/v1/settings/import", json={"content": yaml.safe_dump(document), "mode": "merge"}
+    )
+    assert merged.status_code == 200, merged.text
+    assert merged.json()["tokens"] == []
+    _add(client)
+    client.put("/api/v1/settings/sources/pve/token", json={"secret": SECRET})
+    empty = client.post(
+        "/api/v1/settings/import", json={"content": "version: 1\nsources: []\n", "mode": "replace"}
+    )
+    assert empty.status_code == 200, empty.text
+    _add(client)
+    assert client.get("/api/v1/settings").json()["tokens"] == []
+
+
+def test_viewers_cannot_set_a_token(client: TestClient) -> None:
+    _add(client)
+    _member(client, "vic", "viewer", [])
+    _as(client, "vic")
+    assert (
+        client.put("/api/v1/settings/sources/pve/token", json={"secret": SECRET}).status_code == 403
+    )
+
+
+def test_tokens_survive_a_key_rotation(session_factory: Any, clock: FixedClock) -> None:
+    old, new = Vault(b"o" * 32), Vault(b"n" * 32, old=[b"o" * 32])
+    with session_factory() as session:
+        store.save(session, store.Preferences(sources=[PVE]), clock.now())
+        store.set_source_token(session, PVE, SECRET, clock.now(), old)
+        session.commit()
+        assert store.reseal(session, new, clock.now()) == 1
+        session.commit()
+        assert store.source_token(session, new, PVE) == SECRET
+        assert store.source_token(session, Vault(b"n" * 32), PVE) == SECRET  # no old key needed
+
+
+def test_proxmox_is_added_in_the_console_not_in_nexus_yaml(tmp_path: Any) -> None:
+    config = tmp_path / "nexus.yaml"
+    config.write_text(
+        "version: 1\nsources:\n  - kind: proxmox\n    name: pve\n"
+        "    url: https://pve.example:8006\n    token_id: nexus@pve!read\n"
+    )
+    with pytest.raises(ValueError, match="added in the console"):
+        file_sources(make_settings("sqlite://", config=config))

@@ -22,7 +22,7 @@ from nexus3d.config import (
     load_config,
 )
 from nexus3d.connectors.agent import AgentConnector
-from nexus3d.connectors.base import CapabilityNotSupportedError, Connector
+from nexus3d.connectors.base import CapabilityNotSupportedError, Connector, ConnectorDataError
 from nexus3d.connectors.discovery import Neighbourhood
 from nexus3d.connectors.docker import DockerConnector
 from nexus3d.connectors.manual import ManualCheck, ManualConnector, ManualEntry
@@ -79,7 +79,16 @@ def demo_source(settings: Settings, clock: Clock) -> ConfiguredSource:
 
 def file_sources(settings: Settings) -> list[SourceConfig]:
     """Sources declared in ``nexus.yaml`` (``NEXUS3D_CONFIG``)."""
-    return [] if settings.config is None else list(load_config(settings.config).sources)
+    if settings.config is None:
+        return []
+    sources = list(load_config(settings.config).sources)
+    if proxmox := [s.name for s in sources if isinstance(s, ProxmoxSourceConfig)]:
+        # Its token is entered and kept in the console, bound to its configuration.
+        raise ValueError(
+            f"{settings.config}: Proxmox sources are added in the console "
+            f"(Settings → Proxmox), not in this file: {', '.join(proxmox)}"
+        )
+    return sources
 
 
 def source_ttl(settings: Settings) -> int:
@@ -198,7 +207,7 @@ def classify_error(exc: BaseException) -> SyncErrorCode:
             return SyncErrorCode.UNREACHABLE
         case CapabilityNotSupportedError():
             return SyncErrorCode.UNSUPPORTED
-        case InvalidConnectorDataError():
+        case InvalidConnectorDataError() | ConnectorDataError():
             return SyncErrorCode.INVALID_DATA
         case _:
             return SyncErrorCode.INTERNAL

@@ -221,7 +221,8 @@ class Load:
     cpu: float | None = None
     """CPU cores in use (1.0: one core fully busy)."""
     cpus: int | None = None
-    """Cores of the host it runs on (a container's own CPU limit is not reported)."""
+    """Cores it may use, as its source tells: a Docker container's host (Docker's stats
+    carry no limit of its own), a Proxmox guest's own vCPUs, a node's cores."""
     memory: int | None = None
     """Bytes in use."""
     memory_limit: int | None = None

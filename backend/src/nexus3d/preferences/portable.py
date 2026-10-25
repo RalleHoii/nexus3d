@@ -27,7 +27,8 @@ from nexus3d.preferences.store import AssistantPreference, Preferences
 FORMAT_VERSION = 1
 HEADER = """\
 # Nexus3d configuration (format version 1).
-# No secrets are exported. After importing, enter again: the AI provider's API key.
+# No secrets are exported. After importing, enter again: the AI provider's API key and
+# the Proxmox token secrets.
 # Also usable as nexus.yaml; there, only `sources` apply.
 """
 

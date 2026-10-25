@@ -28,6 +28,7 @@ from nexus3d.config import (
     RESERVED_SOURCE_NAMES,
     ExportedBackup,
     Notes,
+    ProxmoxSourceConfig,
     ScenarioConfig,
     SourceConfig,
     Theme,
@@ -214,6 +215,8 @@ def save(session: Session, preferences: Preferences, now: datetime) -> None:
             log.warning("keeping the unreadable console settings as %r", UNREADABLE)
             _put(session, UNREADABLE, row.value, now)
     _put(session, PREFERENCES, preferences.model_dump_json(), now)
+    session.flush()
+    prune_tokens(session, preferences)
 
 
 def has_api_key(session: Session) -> bool:
@@ -239,11 +242,25 @@ def set_api_key(session: Session, key: str | None, now: datetime, vault: Vault |
 
 SOURCE_TOKEN = "source-token:"  # noqa: S105 (a row name)
 """Prefix of the rows holding a source's token secret (ADR 0031), sealed."""
+TOKEN_BINDING = "source-token-for:"  # noqa: S105 (a row name)
+"""Prefix of the rows holding what a token was entered for (not secret): a token is
+used only for the address, token ID and certificate it was entered with."""
 
 
-def source_token(session: Session, vault: Vault, source: str) -> str | None:
-    row = session.get(SettingRow, SOURCE_TOKEN + source)
-    return vault.open(SOURCE_TOKEN + source, row.value) if row else None
+def binding(source: ProxmoxSourceConfig) -> str:
+    """What a token belongs to: changing the address, the token ID or the trusted
+    certificate drops the stored secret, so it can never be sent elsewhere."""
+    text = f"{source.url}\n{source.token_id}\n{source.ca or ''}"
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def source_token(session: Session, vault: Vault, source: ProxmoxSourceConfig) -> str | None:
+    """The secret, opened, only for the configuration it was entered for."""
+    row = session.get(SettingRow, SOURCE_TOKEN + source.name)
+    bound = session.get(SettingRow, TOKEN_BINDING + source.name)
+    if row is None or bound is None or bound.value != binding(source):
+        return None
+    return vault.open(SOURCE_TOKEN + source.name, row.value)
 
 
 def source_token_version(session: Session, source: str) -> str | None:
@@ -252,26 +269,61 @@ def source_token_version(session: Session, source: str) -> str | None:
     return hashlib.sha256(row.value.encode()).hexdigest()[:16] if row else None
 
 
-def source_tokens(session: Session) -> set[str]:
-    """The sources with a token stored."""
-    return {
-        row.key.removeprefix(SOURCE_TOKEN)
-        for row in session.scalars(
-            select(SettingRow).where(SettingRow.key.startswith(SOURCE_TOKEN))
+def source_tokens(session: Session, preferences: Preferences) -> set[str]:
+    """The sources with a token stored for their current configuration."""
+    rows = {
+        r.key: r.value
+        for r in session.scalars(
+            select(SettingRow).where(
+                SettingRow.key.startswith(SOURCE_TOKEN) | SettingRow.key.startswith(TOKEN_BINDING)
+            )
         )
+    }
+    return {
+        s.name
+        for s in preferences.sources
+        if isinstance(s, ProxmoxSourceConfig)
+        and SOURCE_TOKEN + s.name in rows
+        and rows.get(TOKEN_BINDING + s.name) == binding(s)
     }
 
 
 def set_source_token(
-    session: Session, source: str, secret: str | None, now: datetime, vault: Vault | None
+    session: Session,
+    source: ProxmoxSourceConfig,
+    secret: str | None,
+    now: datetime,
+    vault: Vault | None,
 ) -> None:
     if secret is None:
-        if row := session.get(SettingRow, SOURCE_TOKEN + source):
-            session.delete(row)
+        _drop_token(session, source.name)
         return
     if vault is None:
         raise ValueError("a token is stored only encrypted")
-    _put(session, SOURCE_TOKEN + source, vault.seal(SOURCE_TOKEN + source, secret), now)
+    _put(session, SOURCE_TOKEN + source.name, vault.seal(SOURCE_TOKEN + source.name, secret), now)
+    _put(session, TOKEN_BINDING + source.name, binding(source), now)
+
+
+def _drop_token(session: Session, name: str) -> None:
+    for key in (SOURCE_TOKEN + name, TOKEN_BINDING + name):
+        if row := session.get(SettingRow, key):
+            session.delete(row)
+
+
+def prune_tokens(session: Session, preferences: Preferences) -> list[str]:
+    """Drop tokens of sources that are gone or whose address, token ID or certificate
+    changed (every write of the settings: console, import, command line)."""
+    keep = {s.name: binding(s) for s in preferences.sources if isinstance(s, ProxmoxSourceConfig)}
+    dropped = []
+    for row in list(
+        session.scalars(select(SettingRow).where(SettingRow.key.startswith(SOURCE_TOKEN)))
+    ):
+        name = row.key.removeprefix(SOURCE_TOKEN)
+        bound = session.get(SettingRow, TOKEN_BINDING + name)
+        if name not in keep or bound is None or bound.value != keep[name]:
+            _drop_token(session, name)
+            dropped.append(name)
+    return dropped
 
 
 SECRET_ROWS = (ASSISTANT_KEY,)
@@ -282,7 +334,8 @@ def reseal(session: Session, vault: Vault, now: datetime) -> int:
     """Seal plain-text secrets of older versions and secrets of an old key with the
     current one. Returns how many were written again."""
     count = 0
-    names = [*SECRET_ROWS, *(SOURCE_TOKEN + s for s in source_tokens(session))]
+    tokens = session.scalars(select(SettingRow.key).where(SettingRow.key.startswith(SOURCE_TOKEN)))
+    names = [*SECRET_ROWS, *tokens]
     for name in names:
         row = session.get(SettingRow, name)
         if row is not None and (sealed := vault.reseal(name, row.value)) is not None:

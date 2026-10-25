@@ -48,21 +48,25 @@ export function ProxmoxPanel({ settings, submitLabel, onSaved, onReload }: Panel
     const sources: SourceConfig[] = [...settings.sources.filter((s) => s.kind !== "proxmox"), ...proxmox];
     setBusy(true);
     setError(null);
+    const saving = new Set(proxmox.map((p) => p.name));
     try {
       await api.setSources(sources, settings.revision);
-      // Secrets after the sources exist; each goes to the server once and is never shown.
+      // Secrets after the sources exist, only for those saved; each goes to the server
+      // once and is never shown.
       for (const h of hosts) {
-        if (h.secret.trim()) await api.setSourceToken(h.name.trim().toLowerCase(), h.secret.trim());
+        const name = h.name.trim().toLowerCase();
+        if (h.secret.trim() && saving.has(name)) await api.setSourceToken(name, h.secret.trim());
       }
       setHosts(hosts.map((h) => ({ ...h, secret: "" })));
       setChecked(proxmox.map((p) => p.name));
       setSaved(true);
-      await client.invalidateQueries();
       onSaved?.();
     } catch (e) {
       setError(e);
     } finally {
       setBusy(false);
+      // Also after a failure halfway: the next save starts from what is stored.
+      await client.invalidateQueries();
     }
   };
 
@@ -74,7 +78,8 @@ export function ProxmoxPanel({ settings, submitLabel, onSaved, onReload }: Panel
           Reads nodes, virtual machines and containers with their status and load through the
           Proxmox API, and never changes anything. Create a token for a user with only the role{" "}
           <code>PVEAuditor</code> (Datacenter → Permissions → API Tokens); see{" "}
-          <code>docs/quickstart.md</code>.
+          <code>docs/quickstart.md</code>. Changing the address, the token ID or the certificate
+          removes the stored secret: enter it again (so it is never sent elsewhere).
         </>
       }
     >

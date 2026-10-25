@@ -778,6 +778,14 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   HTTPS server trusted only through the given CA, the token stored sealed, built into
   the source, not exported, administrators only, removed with its source, resealed),
   `Proxmox.test.tsx`.
+- Independent review: 1 high, 3 medium, 6 low; fixed with tests: a stored token
+  followed a change of the address (now bound to address, token ID and certificate,
+  dropped on every settings write that changes them, also imports and the command
+  line); imports left tokens behind; NaN from the API broke load history; a login page
+  answering 200 emptied the inventory (now invalid data); no size limit (16 MB); odd
+  types and duplicates failed the source; proxy settings from the environment applied
+  (no longer); the form kept a stale state after a half-failed save; tests for another
+  CA, viewers and key rotation added. Proxmox sources only in the console now.
 - Not tried against a real Proxmox yet (no instance here): please try it and report.
 
 ## Open (maintainer)

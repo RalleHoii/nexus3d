@@ -12,7 +12,6 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Path, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
-from sqlalchemy.orm import Session
 
 from nexus3d.api import scope as area
 from nexus3d.api.assistant import require_assistant
@@ -227,7 +226,7 @@ def _view(context: AppContext, request: Request, user: CurrentUser | None = None
     with context.session_factory() as session:
         preferences = store.load(session)
         has_key = store.has_api_key(session)
-        tokens = sorted(store.source_tokens(session))
+        tokens = sorted(store.source_tokens(session, preferences))
         refs = (
             area.visible_refs(session, user, preferences)
             if user is not None and not user.everything
@@ -340,22 +339,12 @@ async def set_sources(
         raise HTTPException(422, f"Source names already in use: {', '.join(clash)}")
     detail = "sources: " + (", ".join(_summary(s) for s in body.sources) or "none")
 
-    using = {s.name for s in body.sources if isinstance(s, ProxmoxSourceConfig)} | {
-        s.name for s in context.pinned.file_sources if isinstance(s, ProxmoxSourceConfig)
-    }
-
-    def forget_tokens(session: Session) -> None:
-        # The token of a source that is gone goes with it.
-        for name in store.source_tokens(session) - using:
-            store.set_source_token(session, name, None, context.clock.now(), context.vault)
-
     def change(p: Preferences, _key: str | None) -> Changed:
         if body.revision is not None and body.revision != store.revision(p):
             raise HTTPException(409, STALE)
         return Changed(
             Preferences.model_validate({**p.model_dump(), "sources": body.sources}),
             detail[:500],
-            also=forget_tokens,
         )
 
     await apply_change(context, user, change)
@@ -383,19 +372,18 @@ async def set_source_token(
     secret = body.secret.get_secret_value().strip() if body.secret else None
     if secret is not None and not TOKEN_SECRET.match(secret):
         raise HTTPException(422, "The secret is 8 to 200 letters, digits or -._~+/=")
-    file_proxmox = {
-        s.name for s in context.pinned.file_sources if isinstance(s, ProxmoxSourceConfig)
-    }
 
     def change(p: Preferences, _key: str | None) -> Changed:
-        console = {s.name for s in p.sources if isinstance(s, ProxmoxSourceConfig)}
-        if name not in console | file_proxmox:
+        source = next(
+            (s for s in p.sources if isinstance(s, ProxmoxSourceConfig) and s.name == name), None
+        )
+        if source is None:
             raise HTTPException(404, "No Proxmox source of that name")
         return Changed(
             p,
             f"token of source {name} {'stored' if secret else 'removed'}",
             also=lambda session: store.set_source_token(
-                session, name, secret, context.clock.now(), context.vault
+                session, source, secret, context.clock.now(), context.vault
             ),
         )
 

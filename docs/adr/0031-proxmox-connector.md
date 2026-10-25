@@ -21,15 +21,22 @@ among them the read-only `PVEAuditor`.
   redirects are not followed.
 - **The token's secret** is stored encrypted like the AI key (ADR 0022), set with
   `PUT /api/v1/settings/sources/{name}/token` (administrators), never returned, never
-  exported, sealed again with a new key, and deleted with its source. A new secret
-  rebuilds the source.
+  exported, sealed again with a new key. It is **bound to the address, token ID and
+  certificate** it was entered with: changing any of them, removing the source or
+  importing settings without it drops the secret (every write of the settings, also
+  imports and the command line), so it can never be sent to another address. A new
+  secret rebuilds the source. Proxmox sources are added in the console only, not in
+  `nexus.yaml` (their secret lives in the console).
 - **TLS:** the system's certificate authorities, or exactly the one pasted (Proxmox's
   own CA at `/etc/pve/pve-root-ca.pem`). No "skip verification": the token would go to
-  whoever answers.
+  whoever answers. No proxy or certificate settings from the environment.
+- **Answers:** at most 16 MB; anything that is not `{"data": [...]}` fails the sync
+  as invalid data instead of being taken for an empty cluster; non-finite numbers are
+  dropped; odd entries and duplicates are left out.
 - **Mapping:** node → host (`node/<name>`), qemu → vm (`qemu/<vmid>`), lxc → container
   (`lxc/<vmid>`), runs on its node; templates and storage left out. Status: node online
-  healthy, offline down; guest running healthy, paused or suspended degraded, stopped
-  down. Load (ADR 0018): CPU as Proxmox's share times the guest's cores, memory and its
+  healthy, offline down; guest running healthy, stopped down (paused or suspended,
+  if Proxmox reports them there, degraded; to confirm on a real Proxmox). Load (ADR 0018): CPU as Proxmox's share times the guest's cores, memory and its
   maximum, only while running. Everything in the answer is untrusted: only typed,
   expected fields, bounded (2000 entries).
 - A missing or refused token makes the source fail with "auth", like any source.

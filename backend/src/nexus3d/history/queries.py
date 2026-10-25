@@ -1,5 +1,6 @@
 """Availability, the status strip and load over time (ADR 0030)."""
 
+import math
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -97,7 +98,7 @@ def record_load(
                 memory_count=0,
             )
             session.add(row)
-        if load.cpu is not None:
+        if load.cpu is not None and math.isfinite(load.cpu):
             row.cpu_sum += load.cpu
             row.cpu_count += 1
         if load.memory is not None:

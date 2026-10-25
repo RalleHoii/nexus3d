@@ -94,15 +94,18 @@ class Wiring:
         with self._factory() as session:
             return store.load(session), store.api_key(session, self._vault)
 
-    def _tokens(self, names: list[str]) -> dict[str, tuple[str | None, str | None]]:
-        """Token secrets of the sources that use one, with a version of each (ADR 0031)."""
+    def _tokens(
+        self, sources: list[ProxmoxSourceConfig]
+    ) -> dict[str, tuple[str | None, str | None]]:
+        """Token secrets of the sources that use one, only for the configuration they
+        were entered for, with a version of each (ADR 0031)."""
         with self._factory() as session:
             return {
-                n: (
-                    store.source_token(session, self._vault, n),
-                    store.source_token_version(session, n),
+                s.name: (
+                    store.source_token(session, self._vault, s),
+                    store.source_token_version(session, s.name),
                 )
-                for n in names
+                for s in sources
             }
 
     async def apply(self, *, refresh: bool = True) -> None:
@@ -127,7 +130,7 @@ class Wiring:
                 wanted.append((config.name, "console:" + config.model_dump_json(), config))
 
             tokens = await asyncio.to_thread(
-                self._tokens, [n for n, _, c in wanted if isinstance(c, ProxmoxSourceConfig)]
+                self._tokens, [c for _, _, c in wanted if isinstance(c, ProxmoxSourceConfig)]
             )
             # A new token builds the source again; the fingerprint holds only its version.
             wanted = [(n, f"{f}:{tokens[n][1]}" if n in tokens else f, c) for n, f, c in wanted]
