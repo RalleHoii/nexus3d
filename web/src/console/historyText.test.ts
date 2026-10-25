@@ -8,6 +8,9 @@ describe("history texts", () => {
     expect(percent(null)).toBe("–");
     expect(percent(1)).toBe("100 %");
     expect(percent(0.9994)).toBe("99.94 %");
+    // Review of ADR 0030: 17 minutes down in 30 days read "100 %".
+    expect(percent(0.9996)).toBe("99.96 %");
+    expect(percent(0.99999)).toBe("99.99 %");
     expect(percent(0.987)).toBe("98.7 %");
     expect(percent(0)).toBe("0 %");
   });

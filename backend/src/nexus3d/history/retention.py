@@ -1,10 +1,14 @@
-"""How long what accumulates is kept (ADR 0030). Runs once a day."""
+"""How long what accumulates is kept (ADR 0030). Runs once a day, in batches, each in
+a transaction of its own, so the database is never locked for long."""
 
+import uuid
+from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from sqlalchemy import delete, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from nexus3d.audit.models import AuditEventRow
 from nexus3d.diagnosis.models import DiagnosisRunRow
@@ -14,6 +18,8 @@ from nexus3d.tools.models import EvidenceRow, ToolCallRow
 STATUS_DAYS = 35
 """Status changes: enough for 30 days of availability with the status before them."""
 LOAD_DAYS = 7
+BATCH = 2000
+"""Rows deleted per kind and transaction."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,62 +30,119 @@ class Keep:
     """The audit log; 0: forever."""
 
 
-def prune(session: Session, now: datetime, keep: Keep) -> dict[str, int]:
-    """Delete what is older than kept; the counts of what went."""
-    gone: dict[str, int] = {}
-    # The status a resource had before the window counts for availability: keep the
-    # newest change before the cutoff of each resource.
+def _ids(session: Session, query: object, limit: int) -> list[uuid.UUID]:
+    return list(session.scalars(query.limit(limit)))  # type: ignore[attr-defined]
+
+
+def prune_batch(session: Session, now: datetime, keep: Keep, limit: int = BATCH) -> Counter[str]:
+    """One batch of everything older than kept; the counts of what went."""
+    gone: Counter[str] = Counter()
     cutoff = now - timedelta(days=STATUS_DAYS)
-    newest: dict[object, tuple[datetime, object]] = {}
-    old: list[object] = []
-    for rid, at, row_id in session.execute(
-        select(StatusChangeRow.resource_id, StatusChangeRow.at, StatusChangeRow.id).where(
-            StatusChangeRow.at < cutoff
-        )
-    ):
-        current = newest.get(rid)
-        if current is None or at > current[0]:
-            if current is not None:
-                old.append(current[1])
-            newest[rid] = (at, row_id)
-        else:
-            old.append(row_id)
-    gone["status changes"] = _delete_ids(session, StatusChangeRow, old)
-    gone["load steps"] = _count(
+    # Older than the cutoff, unless it is the newest such row of its resource (the
+    # status a window starts with); ties broken by id.
+    newer = aliased(StatusChangeRow)
+    old_status = _ids(
+        session,
+        select(StatusChangeRow.id).where(
+            StatusChangeRow.at < cutoff,
+            select(newer.id)
+            .where(
+                newer.resource_id == StatusChangeRow.resource_id,
+                newer.at < cutoff,
+                (newer.at > StatusChangeRow.at)
+                | ((newer.at == StatusChangeRow.at) & (newer.id > StatusChangeRow.id)),
+            )
+            .exists(),
+        ),
+        limit,
+    )
+    if old_status:
+        session.execute(delete(StatusChangeRow).where(StatusChangeRow.id.in_(old_status)))
+        gone["status changes"] += len(old_status)
+    old_load = list(
         session.execute(
-            delete(LoadSampleRow).where(LoadSampleRow.bucket < now - timedelta(days=LOAD_DAYS))
+            select(LoadSampleRow.resource_id, LoadSampleRow.bucket)
+            .where(LoadSampleRow.bucket < now - timedelta(days=LOAD_DAYS))
+            .limit(limit)
         )
     )
+    for rid, bucket in old_load:
+        session.execute(
+            delete(LoadSampleRow).where(
+                LoadSampleRow.resource_id == rid, LoadSampleRow.bucket == bucket
+            )
+        )
+    gone["load steps"] += len(old_load)
     if keep.investigations_days > 0:
         before = now - timedelta(days=keep.investigations_days)
-        gone["investigations"] = _count(
-            session.execute(
-                delete(DiagnosisRunRow).where(
-                    DiagnosisRunRow.finished_at.is_not(None), DiagnosisRunRow.finished_at < before
-                )
+        runs = _ids(
+            session,
+            select(DiagnosisRunRow.id).where(
+                DiagnosisRunRow.finished_at.is_not(None), DiagnosisRunRow.finished_at < before
+            ),
+            limit,
+        )
+        if runs:
+            # A run goes with its evidence and tool calls, whenever they were collected.
+            gone["evidence"] += _count(
+                session.execute(delete(EvidenceRow).where(EvidenceRow.run_id.in_(runs)))
             )
+            gone["tool calls"] += _count(
+                session.execute(delete(ToolCallRow).where(ToolCallRow.run_id.in_(runs)))
+            )
+            session.execute(delete(DiagnosisRunRow).where(DiagnosisRunRow.id.in_(runs)))
+            gone["investigations"] += len(runs)
+        # The chat's evidence and tool calls (no run of an investigation) by their age;
+        # those of a run that is still kept stay with it.
+        runs_kept = select(DiagnosisRunRow.id)
+        evidence = _ids(
+            session,
+            select(EvidenceRow.id).where(
+                EvidenceRow.collected_at < before, EvidenceRow.run_id.not_in(runs_kept)
+            ),
+            limit,
         )
-        gone["evidence"] = _count(
-            session.execute(delete(EvidenceRow).where(EvidenceRow.collected_at < before))
+        if evidence:
+            session.execute(delete(EvidenceRow).where(EvidenceRow.id.in_(evidence)))
+            gone["evidence"] += len(evidence)
+        calls = _ids(
+            session,
+            select(ToolCallRow.id).where(
+                ToolCallRow.started_at < before, ToolCallRow.run_id.not_in(runs_kept)
+            ),
+            limit,
         )
-        gone["tool calls"] = _count(
-            session.execute(delete(ToolCallRow).where(ToolCallRow.started_at < before))
-        )
+        if calls:
+            session.execute(delete(ToolCallRow).where(ToolCallRow.id.in_(calls)))
+            gone["tool calls"] += len(calls)
     if keep.audit_days > 0:
-        gone["audit entries"] = _count(
-            session.execute(
-                delete(AuditEventRow).where(
-                    AuditEventRow.at < now - timedelta(days=keep.audit_days)
-                )
-            )
+        audit = _ids(
+            session,
+            select(AuditEventRow.id).where(
+                AuditEventRow.at < now - timedelta(days=keep.audit_days)
+            ),
+            limit,
         )
-    return {k: v for k, v in gone.items() if v}
+        if audit:
+            session.execute(delete(AuditEventRow).where(AuditEventRow.id.in_(audit)))
+            gone["audit entries"] += len(audit)
+    return +gone
 
 
-def _delete_ids(session: Session, model: type[StatusChangeRow], ids: list[object]) -> int:
-    for start in range(0, len(ids), 500):
-        session.execute(delete(model).where(model.id.in_(ids[start : start + 500])))
-    return len(ids)
+def prune(
+    run: Callable[[Callable[[Session], Counter[str]]], Counter[str]],
+    now: datetime,
+    keep: Keep,
+    limit: int = BATCH,
+) -> dict[str, int]:
+    """Batches until nothing is left to delete; ``run`` runs one in a transaction of
+    its own and returns its counts."""
+    total: Counter[str] = Counter()
+    while True:
+        gone = run(lambda session: prune_batch(session, now, keep, limit))
+        total += gone
+        if not gone:
+            return dict(total)
 
 
 def _count(result: object) -> int:

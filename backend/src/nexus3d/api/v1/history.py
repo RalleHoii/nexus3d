@@ -17,6 +17,9 @@ from nexus3d.inventory.models import ResourceRow
 
 router = APIRouter(tags=["inventory"], responses=PROBLEM_RESPONSES)
 
+MAX_SPANS = 200
+"""Parts of the day's strip at most (a flapping day is merged to this)."""
+
 
 class Availability(BaseModel):
     """Share of the known, not simulated time up (healthy or degraded); None without

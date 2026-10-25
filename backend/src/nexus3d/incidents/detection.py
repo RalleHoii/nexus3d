@@ -262,9 +262,10 @@ def _reopenable(
             origin_of[incident.id] = member.resource_id
     found: dict[uuid.UUID, IncidentRow] = {}
     taken: set[uuid.UUID] = set()
+    newest_first = sorted(origin_of, key=lambda i: candidates[i].resolved_at or now, reverse=True)
     for origin in groups:
-        for incident_id, old_origin in origin_of.items():
-            if old_origin == origin and incident_id not in taken:
+        for incident_id in newest_first:
+            if origin_of[incident_id] == origin and incident_id not in taken:
                 found[origin] = candidates[incident_id]
                 taken.add(incident_id)
                 break
@@ -278,6 +279,37 @@ def _reopenable(
             found[origin] = candidates[best]
             taken.add(best)
     return found
+
+
+def _close_history_of_removed(session: Session, now: datetime) -> None:
+    """A removed resource's history ends with "unknown"; if it comes back, its first
+    evaluation starts it again (no status event for that)."""
+    for row in session.scalars(
+        select(ResourceRow).where(
+            ResourceRow.removed_at.is_not(None), ResourceRow.last_status.is_not(None)
+        )
+    ):
+        session.add(
+            StatusChangeRow(resource_id=row.id, at=now, status=Status.UNKNOWN, simulated=False)
+        )
+        row.last_status = None
+        row.last_simulated = False
+        row.failing_since = None
+
+
+def _last_history_flags(session: Session, ids: list[uuid.UUID]) -> dict[uuid.UUID, bool]:
+    """Whether the latest history row of each resource was simulated."""
+    flags: dict[uuid.UUID, bool] = {}
+    for rid in ids:
+        latest = session.scalars(
+            select(StatusChangeRow.simulated)
+            .where(StatusChangeRow.resource_id == rid)
+            .order_by(StatusChangeRow.at.desc(), StatusChangeRow.id.desc())
+            .limit(1)
+        ).first()
+        if latest is not None:
+            flags[rid] = latest
+    return flags
 
 
 def evaluate(session: Session, now: datetime) -> list[EventRow]:
@@ -307,20 +339,33 @@ def evaluate(session: Session, now: datetime) -> list[EventRow]:
     since: dict[uuid.UUID, datetime] = {}
     by_simulation: set[uuid.UUID] = set()
     """Resources whose status simulated data changes now, or has changed."""
+    _close_history_of_removed(session, now)
+    # The history behind availability (ADR 0030): a row on every change of the status
+    # or of whether only simulated data makes it; and one for a resource without any
+    # (a database from before the history, a resource back after removal).
+    with_history = set(
+        session.scalars(
+            select(StatusChangeRow.resource_id)
+            .where(StatusChangeRow.resource_id.in_(list(state)))
+            .group_by(StatusChangeRow.resource_id)
+        )
+    )
+    involved = [
+        rid for rid, current in state.items() if current.simulated or resources[rid].last_simulated
+    ]
+    last_flag = _last_history_flags(session, involved)
     for rid, current in state.items():
         row = resources[rid]
         if current.simulated or row.last_simulated:
             by_simulation.add(rid)
-        if row.last_status != current.status:
-            # The history behind availability (ADR 0030); simulated when only
-            # simulated data makes it differ from what is observed.
+        flag = current.simulated and current.status != current.observed
+        if (
+            row.last_status != current.status
+            or rid not in with_history
+            or last_flag.get(rid, flag) != flag
+        ):
             session.add(
-                StatusChangeRow(
-                    resource_id=rid,
-                    at=now,
-                    status=current.status,
-                    simulated=current.simulated and current.status != current.observed,
-                )
+                StatusChangeRow(resource_id=rid, at=now, status=current.status, simulated=flag)
             )
         if row.last_status is not None and row.last_status != current.status:
             emit(

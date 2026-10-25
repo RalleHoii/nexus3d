@@ -766,6 +766,17 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
 - Tests: `test_history.py` (recording, availability, the window's first status,
   five-minute averages, retention with the status before the window, the API and the
   area), `historyText.test.ts`, console test for the section.
+- Independent review: 2 high, 6 medium, 5 low; fixed with tests where they can fail:
+  existing databases got no history until a status changed; real downtime under a
+  rehearsal counted as simulated (and the reverse); removed resources kept counting as
+  their last status (now unknown); load was written in a savepoint that SQLite's
+  driver commits early (now its own transaction after the evaluation, readings only
+  counted once written, removed resources forgotten); "100 %" shown with downtime
+  (now rounded down); the strip overflowed and hid "now" on flapping days (now
+  positioned over the full 24 hours, server joins to at most 200 parts); the month,
+  week and day were read three times; retention ran as one large transaction and
+  pruned evidence apart from its run; ties at the same time; the CPU line joined gaps
+  and announced every pointer move. Known gap kept: downtime of Nexus3d itself.
 
 ### Proxmox connector (ADR 0031, approved 2026-10-24)
 

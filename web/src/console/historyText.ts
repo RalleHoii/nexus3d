@@ -1,10 +1,15 @@
 import type { History } from "../api/client";
 
-/** "99.8 %", or a dash without known time. */
+/** "99.8 %", or a dash without known time. Rounded down, so any time down shows: only
+ * a share of exactly 1 reads "100 %". */
 export function percent(share: number | null | undefined): string {
   if (share === null || share === undefined) return "–";
+  if (share >= 1) return "100 %";
+  if (share <= 0) return "0 %";
   const value = share * 100;
-  return `${value >= 99.95 || value === 0 ? value.toFixed(0) : value.toFixed(value >= 99 ? 2 : 1)} %`;
+  const digits = value >= 99 ? 2 : 1;
+  const floored = Math.floor(value * 10 ** digits) / 10 ** digits;
+  return `${floored.toFixed(digits)} %`;
 }
 
 /** "1 h 5 min", "40 s". */

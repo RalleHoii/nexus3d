@@ -32,7 +32,7 @@ def spans(session: Session, resource_id: uuid.UUID, since: datetime, now: dateti
     before = session.scalars(
         select(StatusChangeRow)
         .where(StatusChangeRow.resource_id == resource_id, StatusChangeRow.at < since)
-        .order_by(StatusChangeRow.at.desc())
+        .order_by(StatusChangeRow.at.desc(), StatusChangeRow.id.desc())
         .limit(1)
     ).first()
     rows = list(
@@ -53,6 +53,30 @@ def spans(session: Session, resource_id: uuid.UUID, since: datetime, now: dateti
         end = changes[i + 1].at if i + 1 < len(changes) else now
         if end > start:
             out.append(Span(start, end, row.status, row.simulated))
+    return out
+
+
+def within(found: list[Span], since: datetime) -> list[Span]:
+    """The part of ``found`` from ``since`` on (the spans of a longer window cut)."""
+    return [Span(max(s.start, since), s.end, s.status, s.simulated) for s in found if s.end > since]
+
+
+def merged(found: list[Span], limit: int) -> list[Span]:
+    """Neighbouring spans of one status joined; then, beyond ``limit``, the shortest
+    folded into their neighbour, so a flapping day stays drawable."""
+    out: list[Span] = []
+    for span in found:
+        last = out[-1] if out else None
+        if last and last.status == span.status and last.simulated == span.simulated:
+            out[-1] = Span(last.start, span.end, last.status, last.simulated)
+        else:
+            out.append(span)
+    while len(out) > limit:
+        i = min(range(len(out)), key=lambda k: out[k].end - out[k].start)
+        j = i - 1 if i > 0 else i + 1
+        a, b = sorted((i, j))
+        keep = out[a] if (out[a].end - out[a].start) >= (out[b].end - out[b].start) else out[b]
+        out[a : b + 1] = [Span(out[a].start, out[b].end, keep.status, keep.simulated)]
     return out
 
 

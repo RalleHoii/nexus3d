@@ -10,7 +10,6 @@ from datetime import datetime
 
 import httpx2
 from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from nexus3d.agents.hub import AgentHub
 from nexus3d.config import (
@@ -330,8 +329,9 @@ class Runtime:
         self.declared: list[DeclaredRelation] = []
         """Relations declared by hand; applied after every sync."""
         self.overlay = Overlay()
-        self._load_recorded: dict[uuid.UUID, datetime] = {}
         """Simulated statuses of a rehearsal (ADR 0028), written before each evaluation."""
+        self._load_recorded: dict[uuid.UUID, datetime] = {}
+        """The time of the last reading written per resource (ADR 0030)."""
         self.listeners: list[Callable[[], None]] = []
         """Told after every refresh (e.g. the alerts, to evaluate at once)."""
         self._lock = asyncio.Lock()
@@ -382,6 +382,7 @@ class Runtime:
         ok = True
         try:
             ids += await asyncio.to_thread(self._evaluate, note)
+            await asyncio.to_thread(self._record_load)
         except Exception:
             log.exception("incident evaluation failed")
             ok = False
@@ -403,7 +404,6 @@ class Runtime:
             retire_unconfigured_sources(session, [s.name for s in self.sources], now)
             apply_declared_relations(session, self.declared)
             self.overlay.apply(session, now)
-            self._record_load(session)
             created = []
             if note is not None:
                 event = EventRow(at=now, kind=note.kind, detail=note.detail, simulated=True)
@@ -425,24 +425,26 @@ class Runtime:
             )
             return event_views(session, list(rows))
 
-    def _record_load(self, session: Session) -> None:
-        """Load into its five-minute steps (ADR 0030); never at the cost of the round."""
-        readings = self.loads()
-        if not readings:
-            return
+    def _record_load(self) -> None:
+        """Load into its five-minute steps (ADR 0030), in a transaction of its own after
+        the evaluation; never at the cost of the round."""
         try:
-            with session.begin_nested():
+            readings = self.loads()
+            if not readings:
+                self._load_recorded.clear()
+                return
+            with transaction(self.factory) as session:
                 rows = session.execute(
                     select(SourceRow.name, ResourceRow.external_id, ResourceRow.id)
                     .join(SourceRow, SourceRow.id == ResourceRow.source_id)
                     .where(ResourceRow.removed_at.is_(None))
                 )
                 by_key = {(name, ext): rid for name, ext, rid in rows}
-                record_load(
-                    session,
-                    {by_key[k]: load for k, load in readings.items() if k in by_key},
-                    self._load_recorded,
-                )
+                current = {by_key[k]: load for k, load in readings.items() if k in by_key}
+                recorded = {rid: at for rid, at in self._load_recorded.items() if rid in current}
+                record_load(session, current, recorded)
+            # Only what was written counts as recorded; what is gone is forgotten.
+            self._load_recorded = recorded
         except Exception:
             log.exception("recording the load failed")
 

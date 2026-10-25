@@ -4,7 +4,8 @@ import asyncio
 import contextlib
 import logging
 import os
-from collections.abc import AsyncIterator
+from collections import Counter
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Any, ClassVar, cast
@@ -59,11 +60,17 @@ PRUNE_FIRST = 300.0
 
 
 def prune_once(factory: SessionFactory, clock: Clock, keep: Keep) -> dict[str, int]:
-    """Delete what is older than kept (ADR 0030); audited when anything went."""
-    with transaction(factory) as session:
-        now = clock.now()
-        gone = prune(session, now, keep)
-        if gone:
+    """Delete what is older than kept (ADR 0030), in batches of their own; audited
+    when anything went."""
+    now = clock.now()
+
+    def run(batch: Callable[[Session], Counter[str]]) -> Counter[str]:
+        with transaction(factory) as session:
+            return batch(session)
+
+    gone = prune(run, now, keep)
+    if gone:
+        with transaction(factory) as session:
             record(
                 session,
                 at=now,
@@ -73,7 +80,7 @@ def prune_once(factory: SessionFactory, clock: Clock, keep: Keep) -> dict[str, i
                 detail="removed by retention: "
                 + ", ".join(f"{n} {what}" for what, n in gone.items()),
             )
-        return gone
+    return gone
 
 
 async def prune_daily(factory: SessionFactory, clock: Clock, keep: Keep) -> None:

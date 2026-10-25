@@ -14,31 +14,39 @@ const STATUS_BG = {
   unknown: "bg-unknown/50",
 } as const;
 
-/** The day's statuses as one strip, each part as wide as it lasted. */
+const DAY_MS = 24 * 3600 * 1000;
+
+/** The day's statuses as one strip over the full 24 hours (unknown before the first
+ * known status), each part as wide as it lasted. */
 function Strip({ history }: { history: History }) {
   const spans = history.day;
   if (spans.length === 0) return <p className="text-xs text-muted">No status known in the last 24 hours.</p>;
-  const start = new Date(spans[0]?.start ?? 0).getTime();
   const end = new Date(spans[spans.length - 1]?.end ?? 0).getTime();
-  const total = Math.max(1, end - start);
+  const start = end - DAY_MS;
   const down = downTime(history);
   return (
     <figure>
-      <div className="flex h-3 w-full gap-[2px] overflow-hidden rounded" role="img" aria-label={`Statuses over the last 24 hours: ${down > 0 ? `down for ${duration(down)}` : "never down"}`}>
+      <div
+        className="relative h-3 w-full overflow-hidden rounded bg-line/40"
+        role="img"
+        aria-label={`Statuses over the last 24 hours: ${down > 0 ? `down for ${duration(down)}` : "never down"}`}
+      >
         {spans.map((s) => {
-          const width = ((new Date(s.end).getTime() - new Date(s.start).getTime()) / total) * 100;
+          const from = Math.max(new Date(s.start).getTime(), start);
+          const left = ((from - start) / DAY_MS) * 100;
+          const width = ((new Date(s.end).getTime() - from) / DAY_MS) * 100;
           return (
             <span
               key={s.start}
               title={`${STATUS_LABEL[s.status]}${s.simulated ? " (simulated)" : ""}: ${timeOfDay(s.start)} – ${timeOfDay(s.end)}`}
-              className={`${STATUS_BG[s.status]} ${s.simulated ? "opacity-50" : ""} min-w-[2px] first:rounded-l last:rounded-r`}
-              style={{ width: `${String(width)}%` }}
+              className={`${STATUS_BG[s.status]} ${s.simulated ? "opacity-50" : ""} absolute inset-y-0`}
+              style={{ left: `${String(left)}%`, width: `${String(width)}%` }}
             />
           );
         })}
       </div>
       <figcaption className="mono-label mt-1 flex justify-between normal-case text-faint">
-        <span>{timeOfDay(spans[0]?.start ?? "")}</span>
+        <span>24 h ago</span>
         <span>{down > 0 ? `down ${duration(down)}` : "never down"}</span>
         <span>now</span>
       </figcaption>
@@ -48,13 +56,35 @@ function Strip({ history }: { history: History }) {
 
 const W = 280;
 const H = 56;
+const STEP_MS = 5 * 60 * 1000;
+
+/** The points in stretches; a step missing (agent away) starts a new one. */
+function segments<T extends { at: string }>(points: T[]): T[][] {
+  const out: T[][] = [];
+  let last = -Infinity;
+  for (const p of points) {
+    const t = new Date(p.at).getTime();
+    if (t - last > STEP_MS * 1.5 || out.length === 0) out.push([]);
+    out[out.length - 1]?.push(p);
+    last = t;
+  }
+  return out;
+}
 
 /** CPU over the day: one line, the value under the pointer, a table for reading. */
 function CpuLine({ history }: { history: History }) {
   const points = useMemo(() => history.load.filter((p) => p.cpu !== null), [history.load]);
   const [at, setAt] = useState<number | null>(null);
   const [table, setTable] = useState(false);
-  if (points.length < 2) return null;
+  if (points.length === 0) return null;
+  if (points.length === 1) {
+    const only = points[0];
+    return (
+      <p className="mono-label mt-3 normal-case text-faint">
+        CPU {(only?.cpu ?? 0).toFixed(2)} cores at {timeOfDay(only?.at ?? "")} (one five-minute step so far)
+      </p>
+    );
+  }
   const t0 = new Date(points[0]?.at ?? 0).getTime();
   const t1 = new Date(points[points.length - 1]?.at ?? 0).getTime();
   const top = Math.max(...points.map((p) => p.cpu ?? 0), 0.01);
@@ -83,14 +113,18 @@ function CpuLine({ history }: { history: History }) {
         }}
       >
         <line x1={0} x2={W} y1={H - 4} y2={H - 4} stroke="currentColor" strokeOpacity={0.25} strokeWidth={1} />
-        <polyline
-          fill="none"
-          stroke="var(--fg)"
-          strokeWidth={2}
-          strokeLinejoin="round"
-          strokeLinecap="round"
-          points={points.map((p) => `${x(p).toFixed(1)},${y(p).toFixed(1)}`).join(" ")}
-        />
+        {/* A line per stretch without gaps: no values drawn where none were read. */}
+        {segments(points).map((part) => (
+          <polyline
+            key={part[0]?.at}
+            fill="none"
+            stroke="var(--fg)"
+            strokeWidth={2}
+            strokeLinejoin="round"
+            strokeLinecap="round"
+            points={part.map((p) => `${x(p).toFixed(1)},${y(p).toFixed(1)}`).join(" ")}
+          />
+        ))}
         {shown ? (
           <>
             <line x1={x(shown)} x2={x(shown)} y1={0} y2={H - 4} stroke="currentColor" strokeOpacity={0.5} />
@@ -98,7 +132,7 @@ function CpuLine({ history }: { history: History }) {
           </>
         ) : null}
       </svg>
-      <p className="mono-label mt-1 flex justify-between normal-case text-faint" aria-live="polite">
+      <p className="mono-label mt-1 flex justify-between normal-case text-faint">
         <span>{shown ? `${timeOfDay(shown.at)}: ${(shown.cpu ?? 0).toFixed(2)} cores` : `peak ${top.toFixed(2)} cores`}</span>
         <button
           type="button"

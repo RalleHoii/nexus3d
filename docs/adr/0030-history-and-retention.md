@@ -16,17 +16,21 @@ and the audit log grew without end.
 ### History, in the same database
 
 - **Status changes** (`status_history`): one row whenever a resource's overall status
-  changes, written by the incident evaluation, flagged `simulated` when only
-  simulated data makes it differ from what is observed. Kept 35 days; the newest
-  change before that is kept per resource, so a window always starts with a status.
+  changes, or whether only simulated data makes it (so a real outage under a
+  rehearsal counts), written by the incident evaluation; one for a resource without
+  any (databases from before the history); "unknown" when a resource is removed, its
+  history starting again when it comes back. Kept 35 days; the newest change before
+  that is kept per resource, so a window always starts with a status. Known gap: the
+  time Nexus3d itself is not running counts as the last status.
 - **Availability** over 24 hours, 7 and 30 days: the share of known time the resource
   was up. Healthy and degraded count as up (it answers), down as down; unknown and
   simulated time are not counted. No known time: no number.
 - **Load** (`load_history`): readings in five-minute steps as sums and counts (an
   average per step), recorded with each round from what the agents and the demo
   report; kept 7 days.
-- `GET /api/v1/resources/{id}/history`: availability, the day's statuses and the day's
-  load, in the user's area. The detail panel shows three numbers, a 24-hour status
+- `GET /api/v1/resources/{id}/history`: availability, the day's statuses (neighbours
+  of one status joined, at most 200 parts) and the day's load, in the user's area; one
+  read of the month, the week and the day cut from it. The detail panel shows three numbers, a 24-hour status
   strip (each part as wide as it lasted, with its times on hover and the time down
   in words) and a CPU line with the value under the pointer and a table view.
 
@@ -39,7 +43,10 @@ and the audit log grew without end.
   writes one audit entry (actor `system`) with what went.
 - Status changes 35 days, load 7 days, events and resolved incidents by count as
   before.
-- The first pruning runs five minutes after the start, then every 24 hours.
+- The first pruning runs five minutes after the start, then every 24 hours, in
+  batches of 2000 rows per kind, each in a transaction of its own. A run goes with its
+  evidence and tool calls whenever they were collected; evidence of a run still kept
+  stays; the chat's evidence goes by its age.
 
 ## Consequences
 

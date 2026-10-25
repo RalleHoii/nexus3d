@@ -4,10 +4,11 @@ five-minute steps, and what is kept how long."""
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from itertools import pairwise
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
 from nexus3d.audit.log import record
 from nexus3d.audit.models import AuditEventRow
@@ -15,9 +16,12 @@ from nexus3d.db import SessionFactory, transaction
 from nexus3d.diagnosis.models import DiagnosisRunRow
 from nexus3d.domain import AuditAction, AuditOutcome, Load, RunState, Status, TargetKind
 from nexus3d.domain.clock import FixedClock
+from nexus3d.history import retention
 from nexus3d.history.models import LoadSampleRow, StatusChangeRow
-from nexus3d.history.queries import Span, availability, record_load, spans
-from nexus3d.history.retention import Keep, prune
+from nexus3d.history.queries import Span, availability, merged, record_load, spans
+from nexus3d.history.retention import Keep
+from nexus3d.incidents.detection import evaluate
+from nexus3d.inventory.models import ResourceRow
 from nexus3d.main import create_app, prune_once
 from nexus3d.tools.models import EvidenceRow, ToolCallRow
 from tests.support import make_settings, sign_in
@@ -170,7 +174,9 @@ def test_retention_removes_what_is_older_than_kept(
     with session_factory() as session:
         details = [a.detail for a in session.scalars(select(AuditEventRow))]
     assert "old" in details  # the 30 days old one
-    assert any(d and d.startswith("removed by retention: 1 investigations") for d in details)
+    assert any(
+        d and d.startswith("removed by retention:") and "1 investigations" in d for d in details
+    )
     # 0 keeps for ever; nothing to remove records nothing.
     assert prune_once(session_factory, clock, Keep(investigations_days=0, audit_days=0)) == {}
 
@@ -182,8 +188,7 @@ def test_status_history_keeps_the_status_before_its_window(
     _step(session_factory, clock, {})
     _step(session_factory, clock, {"db": Status.DOWN})
     clock.set(start + timedelta(days=40))
-    with transaction(session_factory) as session:
-        gone = prune(session, clock.now(), Keep())
+    gone = prune_once(session_factory, clock, Keep())
     # db: healthy then down, both older: only the newest (down) stays.
     assert gone["status changes"] == 1
     assert _changes(session_factory, "db") == [(Status.DOWN, False)]
@@ -224,3 +229,114 @@ def test_the_console_serves_a_resources_history(demo: TestClient, clock: FixedCl
     _as(demo, "vera")
     assert demo.get(f"/api/v1/resources/{postgres}/history").status_code == 200
     assert demo.get(f"/api/v1/resources/{redis}/history").status_code == 404  # app-vps
+
+
+# --- after review ---
+
+
+def test_a_resource_without_history_gets_one_without_a_change(
+    session_factory: SessionFactory, clock: FixedClock
+) -> None:
+    """Review of ADR 0030: databases from before the history never got any for
+    resources whose status did not change."""
+    _step(session_factory, clock, {})
+    with transaction(session_factory) as session:
+        session.execute(delete(StatusChangeRow))  # as before the history existed
+    _step(session_factory, clock, {})
+    assert _changes(session_factory, "db") == [(Status.HEALTHY, False)]
+
+
+def test_real_downtime_during_a_rehearsal_counts(
+    session_factory: SessionFactory, clock: FixedClock
+) -> None:
+    """Review of ADR 0030: a rehearsal holding db down, then db really down, then the
+    rehearsal ends: the real outage counted as simulated."""
+    _step_with(session_factory, clock, {}, {})
+    _step_with(session_factory, clock, {}, {"db": Status.DOWN})
+    _step_with(session_factory, clock, {"db": Status.DOWN}, {"db": Status.DOWN})
+    _step_with(session_factory, clock, {"db": Status.DOWN}, {})
+    assert _changes(session_factory, "db") == [
+        (Status.HEALTHY, False),
+        (Status.DOWN, True),
+        (Status.DOWN, False),
+    ]
+
+
+def test_a_removed_resource_is_unknown_until_it_comes_back(
+    session_factory: SessionFactory, clock: FixedClock
+) -> None:
+    _step(session_factory, clock, {})
+    rid = uuid.UUID(_ids(session_factory)["db"])
+    with transaction(session_factory) as session:
+        row = session.get(ResourceRow, rid)
+        assert row is not None
+        row.removed_at = clock.now()
+        evaluate(session, clock.now())
+    assert _changes(session_factory, "db")[-1] == (Status.UNKNOWN, False)
+    _step(session_factory, clock, {})  # back
+    assert _changes(session_factory, "db")[-1] == (Status.HEALTHY, False)
+
+
+def test_a_flapping_day_is_merged_to_a_drawable_strip() -> None:
+    t0 = datetime(2026, 1, 1, tzinfo=UTC)
+    flapping = [
+        Span(
+            t0 + timedelta(minutes=i),
+            t0 + timedelta(minutes=i + 1),
+            Status.DOWN if i % 2 else Status.HEALTHY,
+            False,
+        )
+        for i in range(1000)
+    ]
+    out = merged(flapping, 200)
+    assert len(out) <= 200
+    assert out[0].start == t0 and out[-1].end == t0 + timedelta(minutes=1000)
+    assert all(a.end == b.start for a, b in pairwise(out))
+    # Neighbours of one status become one part.
+    same = [
+        Span(t0, t0 + timedelta(hours=1), Status.HEALTHY, False),
+        Span(t0 + timedelta(hours=1), t0 + timedelta(hours=2), Status.HEALTHY, False),
+    ]
+    assert len(merged(same, 200)) == 1
+
+
+def test_retention_keeps_runs_with_their_evidence_and_works_in_batches(
+    session_factory: SessionFactory, clock: FixedClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(retention, "BATCH", 1)
+    old = clock.now() - timedelta(days=200)
+    kept_run = uuid.uuid4()
+    with transaction(session_factory) as session:
+        # A run still going (never finished), with old evidence: both stay.
+        session.add(
+            DiagnosisRunRow(id=kept_run, target_kind=TargetKind.RESOURCE, target_id=uuid.uuid4(),
+                            target_name="db", state=RunState.RUNNING, requested_by="ana",
+                            created_at=old, started_at=old)
+        )  # fmt: skip
+        for run in (kept_run, uuid.uuid4(), uuid.uuid4()):  # the run's, then two chat answers'
+            session.add(
+                EvidenceRow(run_id=run, tool_call_id=uuid.uuid4(), tool="read_logs",
+                            resource_id=uuid.uuid4(), source="demo", collected_at=old,
+                            content={}, content_sha256="0" * 64)
+            )  # fmt: skip
+    gone = prune_once(session_factory, clock, Keep())
+    assert gone == {"evidence": 2}
+    assert (
+        _count(session_factory, EvidenceRow) == 1 and _count(session_factory, DiagnosisRunRow) == 1
+    )
+
+
+def test_old_load_steps_go(session_factory: SessionFactory, clock: FixedClock) -> None:
+    _step(session_factory, clock, {})
+    rid = uuid.UUID(_ids(session_factory)["db"])
+    with transaction(session_factory) as session:
+        for days in (1, 8):
+            record_load(
+                session,
+                {rid: Load(at=clock.now() - timedelta(days=days), cpu=float("nan"), memory=5)},
+                {},
+            )
+    assert prune_once(session_factory, clock, Keep()) == {"load steps": 1}
+    with session_factory() as session:
+        [row] = list(session.scalars(select(LoadSampleRow)))
+        assert row.cpu_count == 0 and row.memory_count == 1  # NaN is no reading
