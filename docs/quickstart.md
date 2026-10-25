@@ -365,7 +365,12 @@ allowlist, on a network only Nexus3d shares.
 
 ## Updating, backups
 
-`git pull && docker compose up -d --build`; migrations run at start.
+`git pull && docker compose up -d --build`; migrations run at start. Before they change
+the database, Nexus3d copies it to `nexus3d-before-upgrade-<schema>-<time>.db` in the
+backup folder; these copies are never removed automatically (delete them yourself once
+the new version runs well). To go back, start the older version and restore that copy
+(below). A database from a newer version is refused with a message instead of being
+changed.
 
 - **Configuration:** **Settings → Backup** downloads it as YAML (no secrets) and
   imports it with a preview, merging or replacing; the setup assistant can start from
@@ -388,7 +393,7 @@ allowlist, on a network only Nexus3d shares.
   NAS, mount it into the container and choose that folder; it must be writable by
   Nexus3d, and on a real disk (a folder in `/tmp` is lost at a restart). An existing
   folder keeps its permissions; the copies in it are readable by Nexus3d only. **Copy now** makes one at once, as does `nexus3d backup` (same folder and number
-  kept, and it never upgrades the database first: make one before an upgrade). Copies are not
+  kept). Copies are not
   downloadable in the browser: each holds every account's password hash. An operator
   can fix all of it with `NEXUS3D_BACKUP_INTERVAL_HOURS`, `NEXUS3D_BACKUP_KEEP` and
   `NEXUS3D_BACKUP_DIR`; the console then only shows it. To put one back, stop the console first (restore

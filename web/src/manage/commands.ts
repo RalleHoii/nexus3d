@@ -7,6 +7,7 @@ import type { AddPreset, ResourceIntents } from "./menus";
 import { suggestRelation, RELATION_LABEL } from "./relations";
 import { TEMPLATES } from "./templates";
 import type { ResourceActions } from "./useResourceActions";
+import { searchable } from "../topology/filters";
 
 export interface CommandContext {
   resources: readonly Resource[];
@@ -148,7 +149,7 @@ export function buildCommands({ resources, zones = [], selected, actions, intent
       group: "Resources",
       label: r.name,
       hint: `${TYPE_LABEL[r.type]} · ${r.zone ?? SHARED_ZONE}`,
-      keywords: `${r.external_id} ${r.zone ?? ""} ${r.status}`,
+      keywords: `${searchable(r).join(" ")} ${r.status}`,
       run: () => { intents.select(r.id); },
     });
   }

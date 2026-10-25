@@ -27,3 +27,10 @@ export function downTime(history: History): number {
     .filter((s) => s.status === "down" && !s.simulated)
     .reduce((sum, s) => sum + (new Date(s.end).getTime() - new Date(s.start).getTime()) / 1000, 0);
 }
+
+/** "down 12 min": how long a failing resource has been failing, from `now`. */
+export function failingFor(status: string, since: string | null | undefined, now: Date = new Date()): string | null {
+  if (!since || (status !== "down" && status !== "degraded")) return null;
+  const seconds = Math.max(0, (now.getTime() - new Date(since).getTime()) / 1000);
+  return `${status} ${duration(seconds)}`;
+}

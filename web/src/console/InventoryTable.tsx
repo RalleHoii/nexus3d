@@ -8,6 +8,7 @@ import { TYPE_LABEL } from "../topology/vocabulary";
 import { menuPoint } from "../ui/point";
 import { type SortKey, sortResources } from "./sortResources";
 import { StatusIcon } from "../ui/StatusIcon";
+import { failingFor } from "./historyText";
 
 const COLUMNS: { key: SortKey; label: string }[] = [
   { key: "status", label: "Status" },
@@ -283,6 +284,11 @@ export function InventoryTable({ resources, sourceById, selectedId, onSelect, on
                   <span className="flex items-center gap-1.5">
                     <StatusIcon status={r.status} />
                     {r.stale ? <span className="mono-label text-unknown">stale</span> : null}
+                    {failingFor(r.status, r.failing_since) ? (
+                      <span className={`mono-label ${r.status === "down" ? "text-down" : "text-degraded"}`}>
+                        {failingFor(r.status, r.failing_since)}
+                      </span>
+                    ) : null}
                     {r.flapping ? (
                       <span className="mono-label text-degraded" title="Its status changed more than four times in the last 30 minutes.">
                         flapping

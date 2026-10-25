@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-10-24_
+_Last updated: 2026-10-25_
 
 ## Done
 
@@ -798,6 +798,22 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   (no longer); the form kept a stale state after a half-failed save; tests for another
   CA, viewers and key rotation added. Proxmox sources only in the console now.
 - Not tried against a real Proxmox yet (no instance here): please try it and report.
+
+### Project review, first batch (maintainer's request 2026-10-24: "own inputs")
+
+- Upgrades are reversible: before migrations change the database (at the start and in
+  every command), a checked copy is kept as `nexus3d-before-upgrade-<schema>-<time>.db`,
+  never pruned; a database from a newer release is refused with a message.
+- Zone-scoped users saw too few events and incidents when other zones were busy (the
+  limit applied before the scope); now the scope is applied first.
+- How long it has failed: "down 12 min" in the list and the table, "since 14:02
+  (12 min)" in the details (`failing_since` in the resource answer).
+- Search finds tags, addresses, hosts, images, subnets and nodes, in the views and in
+  the palette.
+- The browser tab says what fails: "(2 down) Nexus3d".
+- Availability is rounded down: only a day without any downtime shows "100 %".
+- Tests: `test_daily_use.py`, `title.test.ts`, more in `historyText.test.ts` and
+  `filters.test.ts`.
 
 ## Open (maintainer)
 

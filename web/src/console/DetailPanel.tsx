@@ -6,9 +6,10 @@ import { loadParts } from "../city/load";
 import { SHARED_ZONE } from "../topology/layout";
 import { RELATION_VERB, STATUS_LABEL, TYPE_LABEL } from "../topology/vocabulary";
 import { StatusIcon } from "../ui/StatusIcon";
-import { localTime, timeAgo } from "../ui/time";
+import { localTime, timeAgo, timeOfDay } from "../ui/time";
 import { useEscape } from "../ui/useEscape";
 import { HistorySection } from "./HistorySection";
+import { failingFor } from "./historyText";
 import { InvestigateSection } from "./Investigate";
 import { Section } from "./Section";
 import { SimBadge } from "./SimBadge";
@@ -150,6 +151,11 @@ export function DetailPanel({ resourceId, byId, onSelect, onInvestigation, onClo
             <p className="mt-2 flex items-center gap-2 text-sm">
               <StatusIcon status={data.status} />
               {STATUS_LABEL[data.status]}
+              {data.failing_since && (data.status === "down" || data.status === "degraded") ? (
+                <span className="text-muted" title={localTime(data.failing_since)}>
+                  since {timeOfDay(data.failing_since)} ({failingFor(data.status, data.failing_since)?.split(" ").slice(1).join(" ")})
+                </span>
+              ) : null}
               {data.stale && (
                 <span className="mono-label rounded border border-line px-1.5 py-0.5 text-unknown">
                   stale data

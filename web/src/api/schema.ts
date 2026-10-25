@@ -3805,6 +3805,11 @@ export interface components {
             /** External Id */
             external_id: string;
             /**
+             * Failing Since
+             * @description Down or degraded since then, by the last evaluation.
+             */
+            failing_since?: string | null;
+            /**
              * Flapping
              * @description Its status changed more than four times in the last 30 minutes.
              * @default false
@@ -3889,6 +3894,11 @@ export interface components {
             };
             /** External Id */
             external_id: string;
+            /**
+             * Failing Since
+             * @description Down or degraded since then, by the last evaluation.
+             */
+            failing_since?: string | null;
             /**
              * Flapping
              * @description Its status changed more than four times in the last 30 minutes.

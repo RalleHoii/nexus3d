@@ -120,6 +120,14 @@ def known_revisions() -> set[str]:
     return {r.revision for r in ScriptDirectory.from_config(_alembic()).walk_revisions()}
 
 
+def head_revision() -> str:
+    """The schema revision this version brings a database to."""
+    head = ScriptDirectory.from_config(_alembic()).get_current_head()
+    if head is None:
+        raise RuntimeError("no schema revisions")
+    return head
+
+
 def run_migrations(engine: Engine) -> None:
     config = _alembic()
     with migration_connection(engine) as connection:

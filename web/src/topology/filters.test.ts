@@ -19,6 +19,14 @@ const db: Resource = {
 };
 
 describe("matches", () => {
+  it("finds a resource by tag or by where it is reached", () => {
+    const nas = { ...db, name: "nas", tags: ["backup"], attributes: { address: "192.0.2.10", engine: "zfs" } };
+    const search = (query: string) => matches(nas, { ...NO_FILTERS, query });
+    expect(search("192.0.2.10")).toBe(true);
+    expect(search("backup")).toBe(true);
+    expect(search("zfs")).toBe(false); // not every attribute: only those that locate
+  });
+
   it("matches everything without filters", () => {
     expect(matches(db, NO_FILTERS)).toBe(true);
   });

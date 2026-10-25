@@ -148,6 +148,7 @@ def _resource_view(
         stale=any(s.stale for s in signals),
         simulated=any(s.simulated and not s.stale for s in signals),
         flapping=row.id in flaps,
+        failing_since=row.failing_since,
         last_seen_at=row.last_seen_at,
     )
 

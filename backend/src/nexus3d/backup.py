@@ -25,7 +25,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from nexus3d.config import ExportedBackup
-from nexus3d.db import known_revisions
+from nexus3d.db import head_revision, known_revisions
 from nexus3d.domain.clock import Clock
 from nexus3d.settings import Settings
 
@@ -374,3 +374,39 @@ def backup_service(settings: Settings, clock: Clock) -> BackupService | None:
         interval_hours=settings.backup_interval_hours,
         keep=settings.backup_keep,
     )
+
+
+class NewerDatabaseError(RuntimeError):
+    """The database is from a newer release of Nexus3d."""
+
+
+def before_upgrade(database_url: str, directory: Path | None, now: datetime) -> Path | None:
+    """Before the schema changes: a checked copy of the database, kept apart from the
+    rotating copies (product review: upgrades were not reversible). A database from a
+    newer release is refused with a clear message instead of a migration traceback.
+    Returns the copy, or None when nothing changes (new database, already current)."""
+    database = database_file(database_url)
+    if database is None or not database.exists() or database.stat().st_size == 0:
+        return None
+    try:
+        connection = _read_only(database)
+        try:
+            row = connection.execute("SELECT version_num FROM alembic_version").fetchone()
+        finally:
+            connection.close()
+    except sqlite3.DatabaseError:
+        return None  # no schema yet
+    if row is None or row[0] == head_revision():
+        return None
+    if row[0] not in known_revisions():
+        raise NewerDatabaseError(
+            f"The database {database} is from a newer Nexus3d (schema {row[0]}). Start that "
+            "version again, or restore a copy made for this one (nexus3d restore)."
+        )
+    target_dir = directory or database.parent / "backups"
+    copy = backup(database, target_dir, now)
+    kept = copy.with_name(
+        f"nexus3d-before-upgrade-{row[0]}-{now.astimezone(UTC).strftime(STAMP)}.db"
+    )
+    copy.rename(kept)
+    return kept

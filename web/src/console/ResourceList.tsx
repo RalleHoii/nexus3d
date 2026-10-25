@@ -3,6 +3,7 @@ import { SHARED_ZONE } from "../topology/layout";
 import { TYPE_LABEL } from "../topology/vocabulary";
 import { menuPoint } from "../ui/point";
 import { StatusIcon } from "../ui/StatusIcon";
+import { failingFor } from "./historyText";
 
 export function ResourceList({ resources, selectedId, onSelect, onMenu, wide = false, empty }: {
   resources: readonly Resource[];
@@ -44,6 +45,11 @@ export function ResourceList({ resources, selectedId, onSelect, onMenu, wide = f
               </span>
             </span>
             {r.stale && <span className="mono-label text-unknown">stale</span>}
+            {failingFor(r.status, r.failing_since) ? (
+              <span className={`mono-label ${r.status === "down" ? "text-down" : "text-degraded"}`}>
+                {failingFor(r.status, r.failing_since)}
+              </span>
+            ) : null}
             {r.flapping && (
               <span className="mono-label text-degraded" title="Its status changed more than four times in the last 30 minutes.">
                 flapping

@@ -26,7 +26,9 @@ from nexus3d.auth import service
 from nexus3d.auth.mfa import reset_second_factors
 from nexus3d.backup import (
     BackupError,
+    NewerDatabaseError,
     backup_pinned,
+    before_upgrade,
     copy_and_prune,
     database_file,
     effective_backup,
@@ -59,6 +61,9 @@ ACTOR = "cli"
 
 
 def _factory(settings: Settings) -> SessionFactory:
+    copy = before_upgrade(settings.database_url, settings.backup_dir, SystemClock().now())
+    if copy is not None:
+        print(f"copied the database to {copy} before changing its schema", file=sys.stderr)
     engine = create_db_engine(settings.database_url)
     run_migrations(engine)
     return create_session_factory(engine)
@@ -268,6 +273,13 @@ def main(argv: Sequence[str] | None = None, *, serve: object = None) -> int:
     restore_.add_argument("file", type=Path, help="a copy from the backups directory")
     args = parser.parse_args(argv)
     settings = get_settings()
+    try:
+        return _run(args, settings, serve)
+    except NewerDatabaseError as exc:
+        return _fail(str(exc))
+
+
+def _run(args: argparse.Namespace, settings: Settings, serve: object) -> int:
     if args.command == "export":
         return export(settings, args.output)
     if args.command == "import":

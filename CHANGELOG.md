@@ -60,6 +60,9 @@ First version for self-hosters.
   or move things and it proposes the changes as a card in the conversation, built
   from your own words and checked like a click; Apply writes them, Undo takes them
   back. It never changes the infrastructure.
+- Everyday use: a copy of the database before every upgrade; how long something has
+  failed ("down 12 min"); search by tag and address; failures in the browser tab's
+  title.
 - Proxmox VE (ADR 0031): nodes, VMs and containers with status and load through the API
   with a read-only token, stored encrypted (Settings → Proxmox).
 - History (ADR 0030): availability over a day, a week and a month, a status strip of

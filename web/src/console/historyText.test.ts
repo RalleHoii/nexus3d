@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { History } from "../api/client";
-import { downTime, duration, percent } from "./historyText";
+import { downTime, duration, failingFor, percent } from "./historyText";
 
 describe("history texts", () => {
   it("rounds availability without claiming 100 % too early", () => {
@@ -30,5 +30,15 @@ describe("history texts", () => {
       ],
     } satisfies History;
     expect(downTime(history)).toBe(1800);
+  });
+});
+
+describe("failing for", () => {
+  it("says how long, only while failing", () => {
+    const now = new Date("2026-01-15T12:12:00Z");
+    expect(failingFor("down", "2026-01-15T12:00:00Z", now)).toBe("down 12 min");
+    expect(failingFor("degraded", "2026-01-15T10:00:00Z", now)).toBe("degraded 2 h 12 min");
+    expect(failingFor("healthy", "2026-01-15T12:00:00Z", now)).toBeNull();
+    expect(failingFor("down", null, now)).toBeNull();
   });
 });

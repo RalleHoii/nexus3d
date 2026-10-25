@@ -131,6 +131,11 @@ def event_views(
     ]
 
 
+SCAN_BATCH = 200
+SCAN_LIMIT = 5000
+"""Events looked at for one page of a scoped user at most."""
+
+
 def list_events(
     session: Session,
     *,
@@ -138,14 +143,35 @@ def list_events(
     limit: int = 100,
     scope: Visibility | None = None,
 ) -> tuple[list[EventView], str | None]:
-    """Newest first. ``before`` is the cursor (id of the last event of the previous page)."""
-    query = select(EventRow).order_by(EventRow.id.desc()).limit(limit + 1)
-    if before is not None:
-        query = query.where(EventRow.id < before)
-    rows = list(session.scalars(query))
-    page = rows[:limit]
-    cursor = str(page[-1].id) if len(rows) > limit and page else None
-    return event_views(session, page, scope), cursor
+    """Newest first. ``before`` is the cursor (id of the last event of the previous page).
+    For a scoped user the page holds up to ``limit`` events they see, not the newest
+    ``limit`` of all of which they see few (other zones may be busy)."""
+    if scope is None:
+        query = select(EventRow).order_by(EventRow.id.desc()).limit(limit + 1)
+        if before is not None:
+            query = query.where(EventRow.id < before)
+        rows = list(session.scalars(query))
+        page = rows[:limit]
+        cursor = str(page[-1].id) if len(rows) > limit and page else None
+        return event_views(session, page, scope), cursor
+    out: list[EventView] = []
+    scanned = 0
+    last = before
+    while len(out) < limit and scanned < SCAN_LIMIT:
+        query = select(EventRow).order_by(EventRow.id.desc()).limit(SCAN_BATCH)
+        if last is not None:
+            query = query.where(EventRow.id < last)
+        rows = list(session.scalars(query))
+        if not rows:
+            return out, None
+        for row in rows:
+            scanned += 1
+            last = row.id
+            views = event_views(session, [row], scope)
+            out.extend(views)
+            if len(out) == limit:
+                break
+    return out, str(last) if last is not None else None
 
 
 def _members(session: Session, incident_id: uuid.UUID) -> list[IncidentMemberRow]:
@@ -186,6 +212,15 @@ def list_incidents(
     query = select(IncidentRow).order_by(IncidentRow.opened_at.desc(), IncidentRow.id.desc())
     if state is not None:
         query = query.where(IncidentRow.state == state)
+    if visible is not None:
+        # Only incidents the user can see count towards the limit.
+        query = query.where(
+            IncidentRow.id.in_(
+                select(IncidentMemberRow.incident_id).where(
+                    IncidentMemberRow.resource_id.in_(visible)
+                )
+            )
+        )
     rows = list(session.scalars(query.limit(limit)))
     members: dict[uuid.UUID, list[IncidentMemberRow]] = defaultdict(list)
     for m in session.scalars(

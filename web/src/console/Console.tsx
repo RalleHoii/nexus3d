@@ -43,6 +43,7 @@ import { IncidentPanel } from "./IncidentPanel";
 import { InventoryTable } from "./InventoryTable";
 import { ResourceList } from "./ResourceList";
 import { SimulationBanner } from "./Simulation";
+import { pageTitle, titleCounts } from "./title";
 import { WhatIfBanner } from "./WhatIf";
 import { Timeline } from "./Timeline";
 
@@ -212,6 +213,14 @@ function ConsoleView() {
   const raw = query.data;
   const topology = useMemo(() => (raw ? withoutHidden(raw, hidden) : undefined), [raw, hidden]);
   const resources = useMemo(() => topology?.resources ?? [], [topology]);
+  // A tab in the background still tells that something is down (product review).
+  const failing = titleCounts(resources);
+  useEffect(() => {
+    document.title = pageTitle(failing.down, failing.degraded);
+    return () => {
+      document.title = "Nexus3d";
+    };
+  }, [failing.down, failing.degraded]);
   const byId = useMemo(() => new Map(resources.map((r) => [r.id, r])), [resources]);
   const sourceById = useMemo(() => new Map((sourcesQuery.data ?? []).map((s) => [s.id, s])), [sourcesQuery.data]);
   const visible = useMemo(

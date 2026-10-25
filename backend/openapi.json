@@ -4795,6 +4795,19 @@
             "title": "External Id",
             "type": "string"
           },
+          "failing_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Down or degraded since then, by the last evaluation.",
+            "title": "Failing Since"
+          },
           "flapping": {
             "default": false,
             "description": "Its status changed more than four times in the last 30 minutes.",
@@ -4992,6 +5005,19 @@
           "external_id": {
             "title": "External Id",
             "type": "string"
+          },
+          "failing_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Down or degraded since then, by the last evaluation.",
+            "title": "Failing Since"
           },
           "flapping": {
             "default": false,

@@ -53,6 +53,9 @@ class ResourceView(BaseModel):
     status: Status = Field(description="Worst current status over all signals.")
     stale: bool = Field(description="True if any signal is stale.")
     simulated: bool = Field(description="True if any current signal is simulated.")
+    failing_since: datetime | None = Field(
+        default=None, description="Down or degraded since then, by the last evaluation."
+    )
     flapping: bool = Field(
         default=False,
         description="Its status changed more than four times in the last 30 minutes.",

@@ -18,9 +18,19 @@ export function matches(resource: Resource, filters: Filters): boolean {
   if (filters.statuses.size > 0 && !filters.statuses.has(resource.status)) return false;
   const query = filters.query.trim().toLowerCase();
   if (query === "") return true;
-  return [resource.name, resource.external_id, resource.zone ?? ""].some((field) =>
-    field.toLowerCase().includes(query),
-  );
+  return searchable(resource).some((field) => field.toLowerCase().includes(query));
+}
+
+/** Attributes worth finding a resource by: where it is reached, what it runs. */
+const FOUND_BY = ["url", "host", "address", "addresses", "subnet", "image", "mac", "node", "ip"];
+
+/** Name, id, zone, tags and a few attributes ("where is 192.0.2.10?"). */
+export function searchable(resource: Resource): string[] {
+  const attributes = FOUND_BY.flatMap((key) => {
+    const value = resource.attributes[key];
+    return value === undefined ? [] : [String(value)];
+  });
+  return [resource.name, resource.external_id, resource.zone ?? "", ...(resource.tags ?? []), ...attributes];
 }
 
 export function toggle<T>(set: ReadonlySet<T>, value: T): Set<T> {
