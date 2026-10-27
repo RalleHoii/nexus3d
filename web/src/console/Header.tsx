@@ -179,7 +179,7 @@ export function Header({ view, onView, canRender3d, onAdd, onPalette, onSettings
       <AlertBell onSettings={onAlertSettings} />
       <div className="ml-auto flex items-center gap-4">
         {can.admin ? <UpdateNote /> : null}
-        <div className="hidden min-w-0 lg:block">
+        <div className="hidden min-w-0 md:block">
           <SourcesStatus />
         </div>
         {assistant ? (

@@ -485,21 +485,40 @@ async def ask_in_chat(
 
 
 @router.post("/{chat_id}/stop", operation_id="stopAnswer")
-def stop_answer(chat_id: uuid.UUID, context: ContextDep, user: OperatorDep) -> ChatView:
+async def stop_answer(chat_id: uuid.UUID, context: ContextDep, user: OperatorDep) -> ChatView:
     """Stop the answer in progress: no more model or tool calls; what it read so far
     stays in the audit log. Nothing to stop is not an error."""
-    with context.session_factory() as session:
-        chat = _own(session, user, chat_id)
-        waiting = [m.id for m in _messages(session, chat.id) if m.state is MessageState.THINKING]
-    for message_id in waiting:
+
+    def waiting() -> list[uuid.UUID]:
+        with context.session_factory() as session:
+            chat = _own(session, user, chat_id)
+            return [m.id for m in _messages(session, chat.id) if m.state is MessageState.THINKING]
+
+    def end(message_id: uuid.UUID) -> None:
+        # Not running (yet, or any more after a restart): end it so the account can ask
+        # again; an answer about to start sees this and does not start.
+        with context.session_factory() as session, session.begin():
+            row = session.get(ChatMessageRow, message_id)
+            if row is not None and row.state is MessageState.THINKING:
+                row.state, row.failure = MessageState.FAILED, "stopped"
+                record(
+                    session,
+                    at=context.clock.now(),
+                    actor=user.username,
+                    action=AuditAction.CHAT,
+                    outcome=AuditOutcome.FAILED,
+                    detail=f"question in conversation {row.chat_id} failed (stopped): 0 tool calls",
+                )
+
+    def view() -> ChatView:
+        with context.session_factory() as session:
+            return _view(session, user, _own(session, user, chat_id))
+
+    for message_id in await asyncio.to_thread(waiting):
+        # On the event loop: a task is cancelled only from its own loop.
         if not _service(context).stop(message_id):
-            # Not running here (a restart left it): end it so the account can ask again.
-            with context.session_factory() as session, session.begin():
-                row = session.get(ChatMessageRow, message_id)
-                if row is not None and row.state is MessageState.THINKING:
-                    row.state, row.failure = MessageState.FAILED, "stopped"
-    with context.session_factory() as session:
-        return _view(session, user, _own(session, user, chat_id))
+            await asyncio.to_thread(end, message_id)
+    return await asyncio.to_thread(view)
 
 
 @router.delete("/{chat_id}", operation_id="deleteChat", status_code=status.HTTP_204_NO_CONTENT)

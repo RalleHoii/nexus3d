@@ -72,6 +72,9 @@ describe("Timeline", () => {
     expect(dayLabel("2026-01-15T08:00:00Z", now, "UTC")).toBe("Yesterday");
     expect(dayLabel("2026-01-12T08:00:00Z", now, "UTC")).toMatch(/12/);
     expect(merged([event], [event, { ...event, id: "e0" }]).map((e) => e.id)).toEqual(["e1", "e0"]);
+    // Review: the first hour after a 23-hour day (daylight saving time began).
+    const afterShortDay = new Date("2026-03-29T22:30:00Z"); // 00:30 on 30 March in Zurich
+    expect(dayLabel("2026-03-29T10:00:00Z", afterShortDay, "Europe/Zurich")).toBe("Yesterday");
   });
 
   it("loads older events and hides source reads on request", async () => {
@@ -102,5 +105,31 @@ describe("Timeline", () => {
     fireEvent.click(screen.getByLabelText("Source reads"));
     expect(screen.queryByText("Sync failed: demo: unreachable")).toBeNull();
     expect(window.localStorage.getItem("nexus3d.timeline-syncs")).toBe("hidden");
+  });
+
+  it("keeps what moves off the live page after loading older events", async () => {
+    const at = (id: string) => ({ ...event, id, kind: "status_changed" as const, resource_name: id, from_status: "healthy" as const, to_status: "down" as const });
+    let live = { items: [at("b2"), at("b1")], next_cursor: "b1" };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => {
+        if (url === "/api/v1/events?limit=100") return Promise.resolve(Response.json(live));
+        if (url === "/api/v1/events?limit=100&cursor=b1") return Promise.resolve(Response.json({ items: [at("a0")], next_cursor: null }));
+        return Promise.resolve(new Response(null, { status: 404 }));
+      }),
+    );
+    const client = signedIn();
+    render(
+      <QueryClientProvider client={client}>
+        <Timeline onSelectResource={() => undefined} onSelectIncident={() => undefined} />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Load older" }));
+    await screen.findByText(/^a0:/);
+    live = { items: [at("c1"), at("b2")], next_cursor: "b2" }; // b1 falls off the live page
+    await client.invalidateQueries({ queryKey: ["events"] });
+    await screen.findByText(/^c1:/);
+    expect(screen.getByText(/^b1:/)).toBeDefined();
+    expect(screen.getAllByText(/^b2:/)).toHaveLength(1);
   });
 });

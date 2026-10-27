@@ -184,16 +184,22 @@ export function CameraRig({ bounds, fitToken }: { bounds: Bounds; fitToken: numb
  * palette or a link that is outside the picture is panned to, keeping the zoom and the
  * angle. One already in view (e.g. just clicked in 3D) leaves the camera alone.
  */
-export function FocusRig({ target, animate }: { target: Vector3 | null; animate: boolean }) {
+export function FocusRig({ id, target, animate }: { id: string | null; target: Vector3 | null; animate: boolean }) {
   const camera = useThree((s) => s.camera) as PerspectiveCamera;
   const get = useThree((s) => s.get);
   const invalidate = useThree((s) => s.invalidate);
   const glide = useRef<{ from: Vector3; to: Vector3; t: number } | null>(null);
-  const key = target ? `${target.x.toFixed(2)},${target.y.toFixed(2)},${target.z.toFixed(2)}` : "";
+  // Only a newly chosen resource moves the camera: a layout that shifts in the
+  // background must not pull it back to a selection the user panned away from.
+  const latest = useRef(target);
+  useEffect(() => {
+    latest.current = target; // runs before the effect below, which reads it
+  });
 
   useEffect(() => {
     glide.current = null;
-    if (!target) return;
+    const target = latest.current;
+    if (!id || !target) return;
     const controls = get().controls as { target: Vector3; update: () => void } | null;
     if (!controls || inView(camera, target)) return;
     const to = new Vector3(target.x, controls.target.y, target.z);
@@ -206,8 +212,8 @@ export function FocusRig({ target, animate }: { target: Vector3 | null; animate:
     }
     glide.current = { from: controls.target.clone(), to, t: 0 };
     invalidate();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new position moves the camera
-  }, [key]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new selection moves the camera
+  }, [id]);
 
   useFrame((_, delta) => {
     const g = glide.current;

@@ -402,6 +402,11 @@ export function ChatPanel({
               {errorText(ask.error)}
             </p>
           ) : null}
+          {stop.error ? (
+            <p role="alert" className="mt-2 text-sm text-down">
+              Could not stop it: {errorText(stop.error)}
+            </p>
+          ) : null}
         </form>
       ) : null}
       {evidence ? (

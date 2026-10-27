@@ -118,6 +118,12 @@ def push_url(kind: ChannelKind, url: str, webhook_hosts: Collection[str] = ()) -
         raise ValueError("the address must not contain credentials")
     if parts.query or parts.fragment or not host:
         raise ValueError("an address like https://ntfy.sh/your-topic, without ? or #")
+    try:
+        parts.port  # noqa: B018 - parsing it refuses a port that is not one
+    except ValueError:
+        raise ValueError("the port must be a number from 1 to 65535") from None
+    if parts.port == 0:
+        raise ValueError("the port must be a number from 1 to 65535")
     own = parts.netloc.lower() in webhook_hosts or host in webhook_hosts
     public = kind is ChannelKind.NTFY and host == NTFY_HOST and not parts.port
     if not (public and parts.scheme == "https") and not (own and parts.scheme in ("http", "https")):

@@ -267,7 +267,7 @@ export function AlertBell({ onSettings }: { onSettings: (() => void) | null }) {
           id="alert-panel"
           role="dialog"
           aria-label="Alerts"
-          className="fixed inset-x-4 top-14 z-30 max-h-[70svh] overflow-y-auto md:absolute md:inset-x-auto md:right-0 md:top-full md:mt-2 md:w-[26rem] rounded-lg border border-line-strong bg-raised p-2 shadow-[0_20px_60px_-20px_rgb(0_0_0/0.9)]"
+          className="fixed inset-x-0 bottom-0 z-30 max-h-[70svh] overflow-y-auto md:absolute md:inset-x-auto md:bottom-auto md:right-0 md:top-full md:mt-2 md:w-[26rem] rounded-lg border border-line-strong bg-raised p-2 shadow-[0_20px_60px_-20px_rgb(0_0_0/0.9)]"
         >
           <div className="flex items-center justify-between px-2 pb-2 pt-1">
             <div role="group" aria-label="Which alerts" className="flex rounded-md border border-line p-0.5">

@@ -483,7 +483,7 @@ export default function CityScene({
         })}
         <OrbitControls ref={controlsRef as never} makeDefault enableDamping maxPolarAngle={Math.PI / 2.25} minDistance={6} />
         <CameraRig bounds={bounds} fitToken={fitToken} />
-        <FocusRig target={selectedAt} animate={animate} />
+        <FocusRig id={selectedAt ? selectedId : null} target={selectedAt} animate={animate} />
         {/* Frames only while something moves: the ring around a failure that is not
             dimmed, lights on the arcs of the selection, the focus or a failure. */}
         <Animator active={active} />

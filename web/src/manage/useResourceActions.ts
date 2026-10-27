@@ -347,7 +347,7 @@ export function useResourceActions(
           (silence) => {
             toasts.show({
               message: `Alerts about ${r.name} are muted for an hour; they still show under the bell.`,
-              action: { label: "Undo", run: () => api.endSilence(silence.id).then(muted) },
+              action: { label: "Undo", run: () => api.endSilence(silence.id).then(muted, failed) },
             });
             muted();
           },

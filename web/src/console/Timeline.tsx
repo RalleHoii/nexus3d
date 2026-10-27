@@ -97,7 +97,10 @@ export function Timeline({ onSelectResource, onSelectIncident, className = "" }:
     setFailed(false);
     api.olderEvents(cursor).then(
       (page) => {
-        setOlder((o) => ({ items: [...(o?.items ?? []), ...page.items], cursor: page.next_cursor }));
+        // The first time, the live page as it is now is kept too: new events push the
+        // live page on, and what falls off it must not fall between the two.
+        const kept = older?.items ?? data?.items ?? [];
+        setOlder({ items: [...kept, ...page.items], cursor: page.next_cursor });
         setLoading(false);
       },
       () => {

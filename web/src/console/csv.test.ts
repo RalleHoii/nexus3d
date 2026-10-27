@@ -17,11 +17,18 @@ describe("CSV export", () => {
     expect(field("a,b")).toBe('"a,b"');
     expect(field('say "hi"')).toBe('"say ""hi"""');
     expect(field("plain")).toBe("plain");
+    // Review: after spaces or quotes, full width, or a line break first.
+    expect(field(" =1+1")).toBe("' =1+1");
+    expect(field("\"=1")).toBe('"\'""=1"');
+    expect(field("\uFF1D1+1")).toBe("'\uFF1D1+1");
+    expect(field("\nx")).toBe("\"'\nx\"");
+    expect(field("a-b")).toBe("a-b");
   });
 
   it("writes one line per resource", () => {
     const text = resourcesCsv([r], () => "inventory");
-    const [header, line] = text.split("\r\n");
+    expect(text.startsWith("\uFEFF")).toBe(true); // UTF-8 for spreadsheet programs
+    const [header, line] = text.slice(1).split("\r\n");
     expect(header).toBe("name,type,status,failing_since,zone,source,tags,address");
     expect(line).toBe(`"'=HYPERLINK(""http://evil.example"")",service,down,2026-01-15T12:00:00Z,home,inventory,nas backup,https://nas.example.org`);
   });

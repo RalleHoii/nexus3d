@@ -51,6 +51,10 @@ def _message(title: str, *, urgent: bool = True, link: str | None = None) -> ch.
         (ChannelKind.GOTIFY, "https://gotify.example.org", False),
         (ChannelKind.GOTIFY, f"https://{OWN}/a?b", False),
         (ChannelKind.GOTIFY, "file:///etc/passwd", False),
+        (ChannelKind.GOTIFY, f"https://{OWN}:abc", False),  # review: stored, failed at sending
+        (ChannelKind.GOTIFY, f"https://{OWN}:99999", False),
+        (ChannelKind.GOTIFY, f"https://{OWN}:0", False),
+        (ChannelKind.GOTIFY, f"https://{OWN}:8443", True),
     ],
 )
 def test_where_a_push_channel_may_send(kind: ChannelKind, url: str, allowed: bool) -> None:

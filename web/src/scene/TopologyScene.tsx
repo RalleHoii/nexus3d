@@ -360,7 +360,7 @@ export default function TopologyScene({
           minDistance={6}
         />
         <CameraRig bounds={bounds} fitToken={fitToken} />
-        <FocusRig target={selectedAt} animate={animate} />
+        <FocusRig id={selectedAt ? selectedId : null} target={selectedAt} animate={animate} />
         <Animator active={animate && topology.resources.some((r) => r.status === "down")} />
         <TestProbe locate={locate} />
         <LabelProjector anchors={anchors} elements={elements} />

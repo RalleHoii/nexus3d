@@ -576,7 +576,7 @@ describe("Console", () => {
     fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
     expect(blobs).toHaveLength(1);
     const text = await (blobs[0] as Blob).text();
-    expect(text.split("\r\n")[0]).toBe("name,type,status,failing_since,zone,source,tags,address");
+    expect(text.replace(/^\uFEFF/, "").split("\r\n")[0]).toBe("name,type,status,failing_since,zone,source,tags,address");
     expect(text).toContain("shop-api,service,healthy,,app-vps,demo,,");
   });
 

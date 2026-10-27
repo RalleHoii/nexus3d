@@ -391,3 +391,36 @@ def test_an_answer_can_be_stopped(database_url: str, clock: FixedClock) -> None:
             client.post(f"/api/v1/chats/{chat}/messages", json={"question": "next"}).status_code
             == 201
         )
+
+
+def test_a_stop_before_the_answer_starts_asks_nothing(
+    database_url: str, clock: FixedClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review: a stop between reserving and starting left an answer running unseen,
+    audited as "answered"."""
+    asked: list[int] = []
+
+    def script(seen: Seen) -> Turn:
+        asked.append(1)
+        return reply("Fine.", [], [], [])
+
+    provider = ScriptedProvider(script)
+    with TestClient(create_app(make_settings(database_url), clock, assistant=provider)) as client:
+        sign_in(client)
+        service = client.app.state.context.chats  # type: ignore[attr-defined]
+        held: list[tuple[Any, Any]] = []
+        start = service.start
+        monkeypatch.setattr(service, "start", lambda p, q: held.append((p, q)))
+        chat = _ask(client, "a question")["id"]
+        assert client.post(f"/api/v1/chats/{chat}/stop").status_code == 200
+        monkeypatch.setattr(service, "start", start)
+        portal = client.portal
+        assert portal is not None
+        for p, q in held:
+            portal.call(service._run, p, q)
+        view = _answered(client, chat)
+        assert view["messages"][-1]["failure"] == "stopped"
+        assert asked == []
+        details = [e["detail"] for e in _audit(client) if e["action"] == "chat"]
+        assert any("failed (stopped)" in d for d in details)
+        assert not any("answered" in d for d in details)

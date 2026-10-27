@@ -105,7 +105,15 @@ class ChatService:
         task.cancel()
         return True
 
+    def _waiting(self, message_id: uuid.UUID) -> bool:
+        with self._factory() as session:
+            row = session.get(ChatMessageRow, message_id)
+            return row is not None and row.state is MessageState.THINKING
+
     async def _run(self, provider: LLMProvider, q: Question) -> None:
+        # Stopped between reserving and starting: nothing is asked.
+        if not await asyncio.to_thread(self._waiting, q.message_id):
+            return
         try:
             kwargs = {} if self._max_seconds is None else {"max_seconds": self._max_seconds}
             result = await answer(
@@ -146,7 +154,7 @@ class ChatService:
         now = self._clock.now()
         failed = result.failure is not None or not result.text
         with transaction(self._factory) as session:
-            session.execute(
+            stored = session.execute(
                 update(ChatMessageRow)
                 .where(
                     ChatMessageRow.id == q.message_id,
@@ -168,6 +176,8 @@ class ChatService:
                     proposal_id=None if failed else proposal,
                 )
             )
+            if not getattr(stored, "rowcount", 0):
+                return  # ended meanwhile (stopped): already recorded as such
             session.execute(update(ChatRow).where(ChatRow.id == q.chat_id).values(updated_at=now))
             # That a question was asked and what it cost; never the question itself.
             how = f"failed ({result.failure or 'empty answer'})" if failed else "answered"

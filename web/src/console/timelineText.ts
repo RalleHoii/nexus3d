@@ -7,12 +7,19 @@ function dayKey(at: Date, timeZone?: string): string {
   return at.toLocaleDateString("en-CA", { timeZone }); // YYYY-MM-DD
 }
 
+/** The calendar day before a YYYY-MM-DD key (not 24 hours back: days around a change
+ * of daylight saving time have 23 or 25). */
+function previousDay(key: string): string {
+  const [y, m, d] = key.split("-").map(Number) as [number, number, number];
+  return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
+}
+
 /** "Today", "Yesterday" or "Mon, 23 Oct" in the given time zone. */
 export function dayLabel(iso: string, now: Date, timeZone?: string): string {
   const at = new Date(iso);
   const key = dayKey(at, timeZone);
   if (key === dayKey(now, timeZone)) return "Today";
-  if (key === dayKey(new Date(now.getTime() - 86_400_000), timeZone)) return "Yesterday";
+  if (key === previousDay(dayKey(now, timeZone))) return "Yesterday";
   return at.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", timeZone });
 }
 

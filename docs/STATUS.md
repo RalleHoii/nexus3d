@@ -869,6 +869,19 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   `notify.test.tsx`, `Chat.test.tsx`, `test_chat.py`, `phone.spec.ts`.
 - Not done from the list: keyboard flows beyond the existing shortcuts, fewer
   refreshes (polling next to the live stream stays for now).
+- Independent review of links, channels and polish: 2 medium, 6 low; fixed with tests:
+  stopping an answer cancelled its task from a worker thread (now on the event loop);
+  a stop before the answer started let it run unseen, audited "answered" (now it does
+  not start, and the stop is audited); Load older lost events that moved off the live
+  page (the live page is kept on the first load); the 3D view panned back to the
+  selection after background layout changes (now only for a new selection); "Yesterday"
+  was wrong after a 23-hour day; CSV missed formulas after spaces or quotes, full-width
+  signs and line breaks (and now has a UTF-8 mark); push addresses with a port that is
+  not one were stored; the bell covered the header on phones (now a sheet at the
+  bottom); the source status was hidden between 768 and 1023 px; a failed Undo of a
+  mute or a failed Stop said nothing. Not changed: a bare host in
+  `NEXUS3D_ALERT_WEBHOOK_HOSTS` allows any port (documented, as for Slack); stopped
+  answers record 0 tokens (the cost of a cancelled call is not known).
 
 ### Update notice (ADR 0032, maintainer's approval 2026-10-25)
 
