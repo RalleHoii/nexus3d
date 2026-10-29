@@ -145,6 +145,7 @@ class AgentHub:
         self._links: dict[str, Link] = {}
         self._handshakes = 0
         self._change: asyncio.Task[None] | None = None
+        self._again = False
         self.configured: frozenset[str] = frozenset()
         """Names of the agent sources in the effective configuration."""
 
@@ -360,14 +361,23 @@ class AgentHub:
                 row.last_seen_at = at
 
     def _changed(self) -> None:
-        """Read the inventory again soon; changes close together are read once."""
-        if self._on_change is None or (self._change is not None and not self._change.done()):
+        """Read the inventory again soon; changes close together are read once. A change
+        that arrives while a read runs is read once more after it: that read may have
+        looked before the change happened."""
+        if self._on_change is None:
+            return
+        if self._change is not None and not self._change.done():
+            self._again = True
             return
 
         async def later() -> None:
-            await asyncio.sleep(CHANGE_DELAY_SECONDS)
-            if self._on_change is not None:
-                await self._on_change()
+            while True:
+                await asyncio.sleep(CHANGE_DELAY_SECONDS)
+                self._again = False  # what arrived so far, this read covers
+                if self._on_change is not None:
+                    await self._on_change()
+                if not self._again:
+                    return
 
         self._change = asyncio.create_task(later())
 

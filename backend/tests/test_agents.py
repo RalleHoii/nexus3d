@@ -458,6 +458,40 @@ def test_state_changes_are_read_once_soon(
     run(test)
 
 
+def test_a_change_during_a_read_is_read_again(
+    session_factory: SessionFactory, clock: FixedClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A container stopped while the inventory was being read was missed until the next
+    regular sync (the real agent's end-to-end test failed now and then)."""
+    monkeypatch.setattr(hub_module, "CHANGE_DELAY_SECONDS", 0.05)
+    reads: list[int] = []
+    reading = asyncio.Event()
+    finish = asyncio.Event()
+
+    async def refresh() -> None:
+        reads.append(1)
+        if len(reads) == 2:  # the read after the connection: a change arrives meanwhile
+            reading.set()
+            await finish.wait()
+
+    async def test() -> None:
+        hub = _hub(session_factory, clock, on_change=refresh)
+        pipe, serving, answering = await _connected(hub, session_factory, clock, Agent())
+        await asyncio.sleep(0.1)  # the connection itself is read once
+        await pipe.to_hub.put(json.dumps({"v": 1, "type": "changed"}))
+        await asyncio.wait_for(reading.wait(), 1)
+        await pipe.to_hub.put(json.dumps({"v": 1, "type": "changed"}))  # during the read
+        await asyncio.sleep(0.05)
+        finish.set()
+        await asyncio.sleep(0.2)
+        assert len(reads) == 3
+        await pipe.to_hub.put(None)
+        await serving
+        answering.cancel()
+
+    run(test)
+
+
 def test_a_silent_or_oversized_link_is_closed(
     session_factory: SessionFactory, clock: FixedClock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
