@@ -25,6 +25,9 @@ PUBLIC = {
     "/api/v1/auth/setup",
     # Invitation links (ADR 0020): the token is the credential.
     "/api/v1/auth/invitation",
+    # Single sign-on (ADR 0033): the provider's round trip is the sign-in.
+    "/api/v1/auth/oidc/start",
+    "/api/v1/auth/oidc/callback",
     "/api/v1/auth/invitation/accept",
 }
 
@@ -64,6 +67,7 @@ def test_fresh_installation_requires_setup(anon_client: TestClient) -> None:
         "theme": None,
         "via_portal": False,
         "portal_refused": False,
+        "sso_name": None,
     }
 
 

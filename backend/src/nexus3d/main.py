@@ -25,6 +25,7 @@ from nexus3d.api.context import AppContext, LiveState
 from nexus3d.api.problems import install_problem_handlers
 from nexus3d.audit.log import record
 from nexus3d.auth.mfa import reseal_totp
+from nexus3d.auth.oidc import OidcClient
 from nexus3d.auth.service import SETUP_WINDOW_SECONDS, LoginThrottle, SetupToken, has_users
 from nexus3d.backup import BackupError, NewerDatabaseError, backup_service, before_upgrade
 from nexus3d.chat.service import ChatService
@@ -241,6 +242,21 @@ def create_app(
             backups=backups,
             stalled=stalled,
             metrics_token=settings.metrics_token,
+            oidc=(
+                OidcClient(
+                    issuer=settings.oidc_issuer,
+                    client_id=settings.oidc_client_id,
+                    client_secret=settings.oidc_client_secret.get_secret_value(),
+                    redirect_uri=f"{settings.public_url}/api/v1/auth/oidc/callback",
+                    claim=settings.oidc_username_claim,
+                )
+                if settings.oidc_issuer
+                and settings.oidc_client_id
+                and settings.oidc_client_secret
+                and settings.public_url
+                else None
+            ),
+            oidc_name=settings.oidc_name,
             forward_auth=(
                 (settings.forward_auth_header, settings.forward_auth_secret)
                 if settings.forward_auth_header and settings.forward_auth_secret

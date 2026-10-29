@@ -158,7 +158,12 @@ OPEN = {
     "/api/v1/auth/logout",
     "/api/v1/appearance",
 }
-OPEN_PREFIXES = ("/api/v1/auth/setup", "/api/v1/auth/invitation", "/api/v1/auth/mfa")
+OPEN_PREFIXES = (
+    "/api/v1/auth/setup",
+    "/api/v1/auth/invitation",
+    "/api/v1/auth/mfa",
+    "/api/v1/auth/oidc",
+)
 RANK = {"viewer": 0, "operator": 1, "admin": 2}
 
 

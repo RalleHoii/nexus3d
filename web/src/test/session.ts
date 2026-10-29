@@ -15,6 +15,7 @@ export function session(role: Role = "admin"): SessionInfo {
     needs_second_factor: false,
   portal_refused: false,
   via_portal: false,
+  sso_name: null,
   };
 }
 

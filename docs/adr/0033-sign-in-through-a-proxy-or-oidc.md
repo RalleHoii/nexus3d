@@ -1,7 +1,6 @@
 # 0033: Sign-in through a proxy (forward auth), then OIDC
 
-Status: accepted (2026-10-25) for forward auth; OIDC follows as its own step under
-this record. Approved by the maintainer ("Du kannst all diese Ideen umsetzen", for a
+Status: accepted (2026-10-25); forward auth built 2026-10-27, OIDC 2026-10-29. Approved by the maintainer ("Du kannst all diese Ideen umsetzen", for a
 list that named OIDC and forward auth). The details are Claude's choice. A change of a
 security boundary: reviewed independently before it is used.
 
@@ -36,12 +35,31 @@ portal's second factor. Nexus3d has its own accounts, passwords and second facto
 - Passwords, invitations and the setup assistant keep working beside it (e.g. an
   administrator who can reach the port directly).
 
-## Decision (OIDC, next step)
+## Decision (OIDC)
 
-The authorization code flow with PKCE, `state` and `nonce`, an issuer from the
-operator's settings with discovery, ID tokens verified against its JWKS (issuer,
-audience, expiry, nonce); accounts matched by a claim the operator names, never
-created unless the operator allows it; the client secret sealed (ADR 0022).
+- **Off unless the operator sets it**, in the environment only: `NEXUS3D_OIDC_ISSUER`
+  (https), `NEXUS3D_OIDC_CLIENT_ID`, `NEXUS3D_OIDC_CLIENT_SECRET`, and
+  `NEXUS3D_PUBLIC_URL` for the return address `<public url>/api/v1/auth/oidc/callback`;
+  optional `NEXUS3D_OIDC_USERNAME_CLAIM` (default `preferred_username`) and
+  `NEXUS3D_OIDC_NAME` (the button: "Sign in with …"). The client secret stays in the
+  environment and is sent only to the token endpoint, in HTTP Basic auth.
+- **The authorization code flow with PKCE (S256), `state` and `nonce`.** The state is
+  kept on the server (ten minutes, used once, at most 1000 at a time) and in a cookie
+  for this path only (`SameSite=Lax`, so the provider's redirect brings it), so a
+  callback from another browser is refused.
+- **Nothing from the provider is trusted unchecked:** its discovery document must name
+  the configured issuer; endpoints must be https; answers are bounded; ID tokens are
+  verified with the provider's keys (JWKS, refetched at most once a minute when a key
+  is unknown), RS256 or ES256 only (never `none` or a shared secret, RSA keys of 2048
+  bits or more), then issuer, audience (and `azp` with several), expiry and nonce.
+  Verified with `cryptography`, which Nexus3d already uses: no new dependency.
+- **Only existing accounts**, matched exactly by the claim; nothing is created. The
+  provider's sign-in replaces the password only: an account with a Nexus3d second
+  factor still enters it (unlike forward auth, where the portal is in front of every
+  request).
+- Failures send the browser back to the sign-in screen with a short reason; they are
+  audited only when the sign-in was started in that browser, so the public callback
+  cannot fill the audit log.
 
 ## Consequences
 

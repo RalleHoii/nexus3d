@@ -1,8 +1,11 @@
+import asyncio
+import logging
 import uuid
 from datetime import datetime
 from typing import Annotated, Any, cast, get_args
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
@@ -28,11 +31,13 @@ from nexus3d.auth.models import (
     SessionRow,
     UserRow,
 )
+from nexus3d.auth.oidc import FLOW_SECONDS, OidcError
 from nexus3d.config import Theme
 from nexus3d.domain import AuditAction, AuditOutcome, Role
 
 THEMES = get_args(Theme)
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["auth"], responses=PROBLEM_RESPONSES)
 
 Username = Annotated[str, Field(pattern=service.USERNAME_PATTERN)]
@@ -58,6 +63,9 @@ class SessionView(BaseModel):
     )
     portal_refused: bool = Field(
         default=False, description="The sign-in portal named no active account here."
+    )
+    sso_name: str | None = Field(
+        default=None, description="Single sign-on is offered: the provider's name (ADR 0033)."
     )
     setup_token_required: bool = Field(
         default=True, description="Setup needs the token from the server log."
@@ -146,7 +154,7 @@ def get_session(
         return _through_portal(request, response, session, context, name)
     if resolved is None:
         if service.has_users(session):
-            return SessionView(authenticated=False, setup_required=False)
+            return SessionView(authenticated=False, setup_required=False, sso_name=_sso(context))
         open_seconds = context.setup_token.open_seconds()
         return SessionView(
             authenticated=False,
@@ -156,6 +164,128 @@ def get_session(
         )
     user, row = resolved
     return _signed_in(context, session, user, row)
+
+
+OIDC_COOKIE = "nexus3d_oidc"
+OIDC_PATH = "/api/v1/auth/oidc"
+
+
+def _sso(context: AppContext) -> str | None:
+    return context.oidc_name if context.oidc is not None else None
+
+
+@router.get("/oidc/start", operation_id="startSingleSignOn", status_code=303)
+async def start_single_sign_on(request: Request, context: ContextDep) -> RedirectResponse:
+    """Send the browser to the provider (ADR 0033); 404 when single sign-on is off."""
+    if context.oidc is None:
+        raise HTTPException(404, "Single sign-on is not set up")
+    try:
+        url, state = await context.oidc.start()
+    except OidcError as exc:
+        log.warning("single sign-on could not start: %s", exc.code)
+        return RedirectResponse(f"/?sso={exc.code}", status_code=303)
+    response = RedirectResponse(url, status_code=303)
+    # Lax: the provider sends the browser back with a top-level GET from its own site.
+    response.set_cookie(
+        OIDC_COOKIE,
+        state,
+        max_age=FLOW_SECONDS,
+        httponly=True,
+        samesite="lax",
+        secure=context.cookie_secure or _https(request),
+        path=OIDC_PATH,
+    )
+    return response
+
+
+@router.get("/oidc/callback", operation_id="finishSingleSignOn", status_code=303)
+async def finish_single_sign_on(
+    request: Request,
+    context: ContextDep,
+    state: Annotated[str, Query(max_length=200)] = "",
+    code: Annotated[str, Query(max_length=2048)] = "",
+    error: Annotated[str | None, Query(max_length=200)] = None,
+) -> RedirectResponse:
+    """Where the provider sends the browser back: check everything, then a session for
+    the existing account the provider names (with Nexus3d's second factor if it has
+    one). Failures go back to the sign-in screen with a short reason."""
+    if context.oidc is None:
+        raise HTTPException(404, "Single sign-on is not set up")
+    oidc = context.oidc
+
+    def back(reason: str) -> RedirectResponse:
+        response = RedirectResponse(f"/?sso={reason}", status_code=303)
+        response.delete_cookie(OIDC_COOKIE, path=OIDC_PATH)
+        return response
+
+    try:
+        if error is not None:
+            raise OidcError("provider_refused")
+        name = await oidc.finish(
+            state=state, cookie_state=request.cookies.get(OIDC_COOKIE), code=code
+        )
+    except OidcError as exc:
+        # Audited only for a sign-in started in this browser: anyone can call this
+        # address, and must not fill the audit log by doing so.
+        if request.cookies.get(OIDC_COOKIE):
+            await asyncio.to_thread(_sso_denied, context, exc.code)
+        return back(exc.code)
+    new = await asyncio.to_thread(_sso_session, request, context, name)
+    if new is None:
+        return back("no_account")
+    response = RedirectResponse("/", status_code=303)
+    response.delete_cookie(OIDC_COOKIE, path=OIDC_PATH)
+    _set_cookie(request, response, new, context)
+    return response
+
+
+def _sso_denied(context: AppContext, why: str) -> None:
+    with context.session_factory() as session, session.begin():
+        record(
+            session,
+            at=context.clock.now(),
+            actor="single sign-on",
+            action=AuditAction.LOGIN,
+            outcome=AuditOutcome.DENIED,
+            detail=f"single sign-on failed ({why})",
+        )
+
+
+def _sso_session(request: Request, context: AppContext, name: str) -> service.NewSession | None:
+    """A session for the existing, active account the provider names; pending its second
+    factor when it has one (the provider's sign-in replaces the password only)."""
+    now = context.clock.now()
+    with context.session_factory() as session, session.begin():
+        user = session.scalar(select(UserRow).where(UserRow.username == name))
+        if user is None or user.disabled_at is not None:
+            record(
+                session,
+                at=now,
+                actor="single sign-on",
+                action=AuditAction.LOGIN,
+                outcome=AuditOutcome.DENIED,
+                detail="the provider named no active account",
+            )
+            return None
+        pending = has_second_factor(session, user)
+        new = service.start_session(
+            session,
+            user,
+            now,
+            client=_client(request),
+            user_agent=_user_agent(request),
+            pending_mfa=pending,
+        )
+        record(
+            session,
+            at=now,
+            actor=user.username,
+            action=AuditAction.LOGIN,
+            outcome=AuditOutcome.SUCCESS,
+            detail=f"through single sign-on, from {_client(request)}"
+            + (", second factor due" if pending else ""),
+        )
+        return new
 
 
 def _through_portal(
@@ -175,7 +305,9 @@ def _through_portal(
             detail="the portal named no active account",
         )
         session.commit()
-        return SessionView(authenticated=False, setup_required=False, portal_refused=True)
+        return SessionView(
+            authenticated=False, setup_required=False, portal_refused=True, sso_name=_sso(context)
+        )
     new = service.start_session(
         session, user, now, client=_client(request), user_agent=_user_agent(request), via_proxy=True
     )

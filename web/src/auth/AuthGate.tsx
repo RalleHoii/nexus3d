@@ -84,7 +84,27 @@ function useSubmit(kind: Action, action: () => Promise<SessionInfo>) {
   return { submit, error, busy };
 }
 
-function Login({ portalRefused = false }: { portalRefused?: boolean }) {
+const SSO_FAILURE: Record<string, string> = {
+  no_account: "The provider signed you in, but no account here has that name. Ask an administrator to invite it under the same name.",
+  provider_refused: "The provider did not sign you in.",
+  wrong_browser: "The sign-in was started in another browser or tab, or took too long. Try again.",
+  expired_flow: "The sign-in took too long or was already used. Try again.",
+  provider_unavailable: "The provider could not be reached.",
+};
+
+/** Why single sign-on failed, from the address the console was sent back to; read once. */
+function useSsoFailure(): string | null {
+  const [reason] = useState(() => {
+    const code = new URLSearchParams(window.location.search).get("sso");
+    if (code === null) return null;
+    window.history.replaceState(null, "", window.location.pathname + window.location.hash);
+    return SSO_FAILURE[code] ?? "Single sign-on failed. An administrator finds the reason in the audit log.";
+  });
+  return reason;
+}
+
+function Login({ portalRefused = false, sso = null }: { portalRefused?: boolean; sso?: string | null }) {
+  const ssoFailure = useSsoFailure();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const { submit, error, busy } = useSubmit("login", () => api.login(username, password));
@@ -95,6 +115,19 @@ function Login({ portalRefused = false }: { portalRefused?: boolean }) {
           Your sign-in portal named an account that does not exist here. Ask an administrator to invite it under
           the same name, or sign in with a password.
         </p>
+      ) : null}
+      {ssoFailure ? (
+        <p role="alert" className="mt-4 text-sm text-down">
+          {ssoFailure}
+        </p>
+      ) : null}
+      {sso ? (
+        <a
+          href="/api/v1/auth/oidc/start"
+          className="mt-6 block w-full rounded-md border border-line px-3 py-2 text-center text-sm text-fg hover:border-line-strong"
+        >
+          Sign in with {sso}
+        </a>
       ) : null}
       <form onSubmit={submit} className="mt-6 space-y-4">
         <Field label="Username" autoComplete="username" value={username} onChange={(e) => { setUsername(e.target.value); }} />
@@ -349,7 +382,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     return data.setup_required ? (
       <Setup tokenRequired={data.setup_token_required} openSeconds={data.setup_open_seconds} />
     ) : (
-      <Login portalRefused={data.portal_refused} />
+      <Login portalRefused={data.portal_refused} sso={data.sso_name ?? null} />
     );
   }
   setCsrfToken(data.csrf_token ?? null);

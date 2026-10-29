@@ -86,6 +86,17 @@ class Settings(BaseSettings):
     forward_auth_secret: SecretStr | None = None
     """Sent by the proxy as ``X-Nexus3d-Proxy-Secret`` with every request it forwards;
     at least 32 characters."""
+    oidc_issuer: str | None = None
+    """Single sign-on with OpenID Connect (ADR 0033): the provider's issuer URL (https).
+    Needs ``oidc_client_id``, ``oidc_client_secret`` and ``public_url``."""
+    oidc_client_id: str | None = Field(default=None, max_length=200)
+    oidc_client_secret: SecretStr | None = None
+    oidc_username_claim: str = Field(
+        default="preferred_username", pattern=r"^[A-Za-z0-9_.:-]{1,64}$"
+    )
+    """The claim of the ID token that holds the Nexus3d user name."""
+    oidc_name: str = Field(default="single sign-on", min_length=1, max_length=40)
+    """Shown on the sign-in button: "Sign in with <name>"."""
     update_check: bool | None = None
     """Ask GitHub once a day for a newer release (ADR 0032). Set, it fixes the console's
     switch; unset, administrators choose (default off)."""
@@ -141,6 +152,33 @@ class Settings(BaseSettings):
             "cookie", "authorization", "host", "x-nexus3d-proxy-secret", "x-csrf-token",
         }:  # fmt: skip
             raise ValueError("NEXUS3D_FORWARD_AUTH_HEADER cannot be that header")
+        return self
+
+    @model_validator(mode="after")
+    def _check_oidc(self) -> Self:
+        given = [self.oidc_issuer, self.oidc_client_id, self.oidc_client_secret]
+        if any(v is not None for v in given) and not all(v is not None for v in given):
+            raise ValueError(
+                "NEXUS3D_OIDC_ISSUER, NEXUS3D_OIDC_CLIENT_ID and NEXUS3D_OIDC_CLIENT_SECRET "
+                "go together"
+            )
+        if self.oidc_issuer is None:
+            return self
+        parts = urlsplit(self.oidc_issuer)
+        if (
+            parts.scheme != "https"
+            or not parts.hostname
+            or parts.username
+            or parts.password
+            or parts.query
+            or parts.fragment
+            or any(ord(c) <= 0x20 or ord(c) >= 0x7F for c in self.oidc_issuer)
+        ):
+            raise ValueError("NEXUS3D_OIDC_ISSUER must be an https address without ? or #")
+        if not self.public_url:
+            raise ValueError("single sign-on needs NEXUS3D_PUBLIC_URL (for the return address)")
+        if any(ord(c) < 0x20 or ord(c) == 0x7F for c in self.oidc_name):
+            raise ValueError("NEXUS3D_OIDC_NAME takes plain text")
         return self
 
     @model_validator(mode="after")

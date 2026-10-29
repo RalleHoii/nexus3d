@@ -908,7 +908,30 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   reviewed it instead and fixed with a test: a user header sent twice (browser plus an
   appending proxy) let the first value count; now exactly one value is required, as
   for the secret. The quickstart says the proxy must drop a header the browser sent.
-- OIDC (the second half of ADR 0033) is not built yet.
+
+### Single sign-on with OIDC (ADR 0033, second part)
+
+- `NEXUS3D_OIDC_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET` (+ `NEXUS3D_PUBLIC_URL`):
+  "Sign in with …" on the sign-in screen; code flow with PKCE, state bound to the
+  browser, nonce; ID tokens verified with `cryptography` (RS256/ES256 only) against the
+  provider's JWKS, issuer, audience, expiry, nonce; only existing accounts; Nexus3d's
+  second factor still asked; failures shown on the sign-in screen, audited only for
+  flows begun in that browser. No new dependency.
+- Tests: `test_oidc.py` (signatures, forged and foreign tokens, claims, state once and
+  per browser, PKCE, discovery issuer) and `test_oidc_api.py` (round trip through a fake
+  provider, unknown names, second factor, stolen callback, forged token, provider
+  refusal, settings), `AuthGate.test.tsx`.
+- Review: the subagent was not available (spend limit); reviewed by Claude, which added
+  the audit restriction for callbacks without a flow.
+
+### A server's change during a sync was missed (found 2026-10-29)
+
+- The real agent's end-to-end test failed now and then (1 in about 10 alone, more under
+  load). Cause in the product: the agent hub ignored a "changed" message while the read
+  it had triggered was still running, so a container stopped during a sync showed only
+  at the next regular sync (up to 30 s later). Now such a change is read once more
+  after the running read. Test: `test_a_change_during_a_read_is_read_again` (fails
+  without the fix); the end-to-end test then passed 10 of 10 alone.
 
 ## Open (maintainer)
 

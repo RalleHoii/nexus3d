@@ -16,6 +16,7 @@ const signedOut: SessionInfo = {
   needs_second_factor: false,
   portal_refused: false,
   via_portal: false,
+  sso_name: null,
 };
 
 function renderGate() {
@@ -125,5 +126,16 @@ describe("AuthGate", () => {
     renderGate();
     expect((await screen.findByRole("status")).textContent).toContain("Your sign-in portal named an account that does not exist here");
     expect(screen.getByLabelText("Password")).toBeDefined(); // a password still works
+  });
+
+  it("offers single sign-on and says why it failed", async () => {
+    window.history.replaceState(null, "", "/?sso=no_account");
+    stub({ "/api/v1/auth/session": () => Response.json({ ...signedOut, sso_name: "Authentik" }) });
+    renderGate();
+    const link = await screen.findByRole("link", { name: "Sign in with Authentik" });
+    expect(link.getAttribute("href")).toBe("/api/v1/auth/oidc/start");
+    expect((await screen.findByRole("alert")).textContent).toContain("no account here has that name");
+    expect(window.location.search).toBe(""); // read once
+    window.history.replaceState(null, "", "/");
   });
 });

@@ -38,4 +38,4 @@ To change a decision, add a new ADR that supersedes the old one.
 | [0030](0030-history-and-retention.md) | History and retention | accepted |
 | [0031](0031-proxmox-connector.md) | Proxmox connector | accepted |
 | [0032](0032-update-notice.md) | Update notice | accepted |
-| [0033](0033-sign-in-through-a-proxy-or-oidc.md) | Sign-in through a proxy (forward auth), then OIDC | accepted (forward auth) |
+| [0033](0033-sign-in-through-a-proxy-or-oidc.md) | Sign-in through a proxy (forward auth) and OIDC | accepted |

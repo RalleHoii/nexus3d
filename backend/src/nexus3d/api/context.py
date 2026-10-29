@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from nexus3d.agents.hub import AgentHub
 from nexus3d.alerts.service import AlertService
+from nexus3d.auth.oidc import OidcClient
 from nexus3d.auth.service import LoginThrottle, SetupToken
 from nexus3d.backup import BackupService
 from nexus3d.chat.service import ChatService
@@ -113,6 +114,9 @@ class AppContext:
     load_max_age: float = 180.0
     """Seconds after which a reading is not shown (several sync rounds)."""
     metrics_token: SecretStr | None = None
+    oidc: OidcClient | None = None
+    """Single sign-on (ADR 0033); None: off."""
+    oidc_name: str = "single sign-on"
     forward_auth: tuple[str, SecretStr] | None = None
     """The user-name header and the proxy's secret (ADR 0033); None: off."""
     """``NEXUS3D_METRICS_TOKEN``: ``/api/v1/metrics`` answers only with it."""
