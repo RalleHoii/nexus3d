@@ -1,5 +1,6 @@
 """Authentication, roles and scope for the HTTP API (ADR 0010, ADR 0020, ADR 0021)."""
 
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import timedelta
@@ -14,7 +15,7 @@ from nexus3d.api.context import AppContext, ContextDep, SessionDep
 from nexus3d.auth import passkeys
 from nexus3d.auth.mfa import has_second_factor
 from nexus3d.auth.models import GroupRow, MembershipRow, SessionRow, UserRow
-from nexus3d.auth.service import resolve_session, tokens_match
+from nexus3d.auth.service import USERNAME_PATTERN, resolve_session, tokens_match
 from nexus3d.domain import Role
 from nexus3d.preferences import store
 
@@ -107,6 +108,27 @@ def second_factor_required(context: AppContext, session: Session, user: UserRow)
     return second_factor_enforced(context, session, user) and not has_second_factor(session, user)
 
 
+PROXY_SECRET_HEADER = "X-Nexus3d-Proxy-Secret"  # noqa: S105 (a header name)
+_USERNAME = re.compile(USERNAME_PATTERN)
+
+
+def proxied_name(request: Request, context: AppContext) -> str | None:
+    """Who a sign-in portal says the request is from (forward auth, ADR 0033): the
+    name, "" when the portal names nobody, None when the request does not carry the
+    proxy's secret (then no header of it counts)."""
+    if context.forward_auth is None:
+        return None
+    header, secret = context.forward_auth
+    sent = request.headers.getlist(PROXY_SECRET_HEADER)
+    if len(sent) != 1 or not tokens_match(sent[0], secret.get_secret_value()):
+        return None
+    # Exactly one value: a proxy that appends its header to one the browser sent must
+    # not let the browser's count (nor a comma-joined list).
+    names = request.headers.getlist(header)
+    name = names[0].strip() if len(names) == 1 else ""
+    return name if _USERNAME.fullmatch(name) else ""
+
+
 def _resolve(
     request: Request, session: Session, context: AppContext, *, pending: bool = False
 ) -> tuple[UserRow, SessionRow]:
@@ -118,6 +140,12 @@ def _resolve(
     user, row = resolved
     if user.disabled_at is not None or (row.pending_mfa and not pending):
         raise HTTPException(401, "Not signed in", headers={"WWW-Authenticate": "Cookie"})
+    if context.forward_auth is not None:
+        # The portal stays in charge: its sessions hold only while it names their user,
+        # and it can end any session by naming someone else.
+        name = proxied_name(request, context)
+        if (row.via_proxy and name != user.username) or (name and name != user.username):
+            raise HTTPException(401, "Not signed in", headers={"WWW-Authenticate": "Cookie"})
     if request.method not in _SAFE_METHODS:
         check_origin(request)
         sent = request.headers.get(CSRF_HEADER, "")
@@ -131,7 +159,8 @@ def _current(
 ) -> CurrentUser:
     user, row = _resolve(request, session, context)
     now = context.clock.now()
-    needs = second_factor_required(context, session, user)
+    # Through a portal, its own sign-in and second factor count instead (ADR 0033).
+    needs = not row.via_proxy and second_factor_required(context, session, user)
     if needs and not setup_only:
         raise HTTPException(403, "Set up a second factor first (required for administrators)")
     current = CurrentUser(

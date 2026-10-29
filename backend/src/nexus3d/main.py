@@ -241,6 +241,11 @@ def create_app(
             backups=backups,
             stalled=stalled,
             metrics_token=settings.metrics_token,
+            forward_auth=(
+                (settings.forward_auth_header, settings.forward_auth_secret)
+                if settings.forward_auth_header and settings.forward_auth_secret
+                else None
+            ),
             load=runtime.loads,
             # A reading is kept for four sync rounds, at least 3 minutes.
             load_max_age=max(180.0, 4.0 * settings.sync_interval_seconds),

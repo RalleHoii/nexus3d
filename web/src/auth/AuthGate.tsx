@@ -84,12 +84,18 @@ function useSubmit(kind: Action, action: () => Promise<SessionInfo>) {
   return { submit, error, busy };
 }
 
-function Login() {
+function Login({ portalRefused = false }: { portalRefused?: boolean }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const { submit, error, busy } = useSubmit("login", () => api.login(username, password));
   return (
     <Shell title="Sign in">
+      {portalRefused ? (
+        <p role="status" className="mt-4 text-sm text-degraded">
+          Your sign-in portal named an account that does not exist here. Ask an administrator to invite it under
+          the same name, or sign in with a password.
+        </p>
+      ) : null}
       <form onSubmit={submit} className="mt-6 space-y-4">
         <Field label="Username" autoComplete="username" value={username} onChange={(e) => { setUsername(e.target.value); }} />
         <Field label="Password" type="password" autoComplete="current-password" value={password} onChange={(e) => { setPassword(e.target.value); }} />
@@ -343,7 +349,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     return data.setup_required ? (
       <Setup tokenRequired={data.setup_token_required} openSeconds={data.setup_open_seconds} />
     ) : (
-      <Login />
+      <Login portalRefused={data.portal_refused} />
     );
   }
   setCsrfToken(data.csrf_token ?? null);

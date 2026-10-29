@@ -80,6 +80,12 @@ class Settings(BaseSettings):
     """Hosts (``name`` or ``name:port``) of Slack-compatible servers on the operator's
     own network (Mattermost, Rocket.Chat) that alert channels may send to, also over
     plain HTTP (ADR 0023). Discord, Slack and Telegram need nothing here."""
+    forward_auth_header: str | None = Field(default=None, pattern=r"^[A-Za-z0-9-]{1,64}$")
+    """The header a sign-in portal sends the user name in (e.g. ``Remote-User``);
+    trusted only together with ``forward_auth_secret`` (ADR 0033)."""
+    forward_auth_secret: SecretStr | None = None
+    """Sent by the proxy as ``X-Nexus3d-Proxy-Secret`` with every request it forwards;
+    at least 32 characters."""
     update_check: bool | None = None
     """Ask GitHub once a day for a newer release (ADR 0032). Set, it fixes the console's
     switch; unset, administrators choose (default off)."""
@@ -117,6 +123,25 @@ class Settings(BaseSettings):
     llm_max_seconds: float = Field(default=180, gt=0, le=240)
     """Time for the AI stage of one investigation (hard limit 240 s)."""
     llm_max_output_tokens: int = Field(default=16000, ge=1024, le=32000)
+
+    @model_validator(mode="after")
+    def _check_forward_auth(self) -> Self:
+        if (self.forward_auth_header is None) != (self.forward_auth_secret is None):
+            raise ValueError(
+                "NEXUS3D_FORWARD_AUTH_HEADER and NEXUS3D_FORWARD_AUTH_SECRET go together"
+            )
+        secret = self.forward_auth_secret.get_secret_value() if self.forward_auth_secret else ""
+        if self.forward_auth_secret is not None and (
+            len(secret) < 32 or any(ord(c) <= 0x20 or ord(c) >= 0x7F for c in secret)
+        ):
+            raise ValueError(
+                "NEXUS3D_FORWARD_AUTH_SECRET needs at least 32 printable ASCII characters"
+            )
+        if (self.forward_auth_header or "").lower() in {
+            "cookie", "authorization", "host", "x-nexus3d-proxy-secret", "x-csrf-token",
+        }:  # fmt: skip
+            raise ValueError("NEXUS3D_FORWARD_AUTH_HEADER cannot be that header")
+        return self
 
     @model_validator(mode="after")
     def _check_public_url(self) -> Self:

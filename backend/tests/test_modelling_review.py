@@ -1,5 +1,6 @@
 """Findings of the independent review of stage 2a (ADR 0017, ADR 0019), one test each."""
 
+import gc
 import json
 import sqlite3
 import time
@@ -252,9 +253,16 @@ def test_undo_of_a_large_delete_is_fast(console: TestClient) -> None:
         for i in range(100)
     ]
     batch = console.post("/api/v1/inventory/batch", json={"items": items, "action": "delete"})
-    started = time.monotonic()
-    undo = console.post("/api/v1/inventory/batch/undo", json=batch.json()["undo"])
-    elapsed = time.monotonic() - started
+    # What earlier tests left on the heap (see STATUS, known issues) is frozen, so the
+    # garbage collector times the undo, not them; the limit stays.
+    gc.collect()
+    gc.freeze()
+    try:
+        started = time.monotonic()
+        undo = console.post("/api/v1/inventory/batch/undo", json=batch.json()["undo"])
+        elapsed = time.monotonic() - started
+    finally:
+        gc.unfreeze()
     assert undo.status_code == 200
     assert elapsed < 4, f"undo of 1000 of 5000 took {elapsed:.1f} s"  # 9.9 s before
 

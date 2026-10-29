@@ -14,6 +14,8 @@ const signedOut: SessionInfo = {
   setup_open_seconds: 0,
   pending_second_factor: false,
   needs_second_factor: false,
+  portal_refused: false,
+  via_portal: false,
 };
 
 function renderGate() {
@@ -116,5 +118,12 @@ describe("AuthGate", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
     expect((await screen.findByRole("alert")).textContent).toBe("Wrong username or password.");
+  });
+
+  it("says when the sign-in portal named no account here", async () => {
+    stub({ "/api/v1/auth/session": () => Response.json({ ...signedOut, portal_refused: true }) });
+    renderGate();
+    expect((await screen.findByRole("status")).textContent).toContain("Your sign-in portal named an account that does not exist here");
+    expect(screen.getByLabelText("Password")).toBeDefined(); // a password still works
   });
 });

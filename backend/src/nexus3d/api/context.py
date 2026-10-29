@@ -113,6 +113,8 @@ class AppContext:
     load_max_age: float = 180.0
     """Seconds after which a reading is not shown (several sync rounds)."""
     metrics_token: SecretStr | None = None
+    forward_auth: tuple[str, SecretStr] | None = None
+    """The user-name header and the proxy's secret (ADR 0033); None: off."""
     """``NEXUS3D_METRICS_TOKEN``: ``/api/v1/metrics`` answers only with it."""
     """``NEXUS3D_WEBAUTHN_RP_ID``; default: the host the console is served from."""
     writes: asyncio.Lock = field(default_factory=asyncio.Lock)

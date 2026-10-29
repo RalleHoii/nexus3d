@@ -47,6 +47,8 @@ class SessionRow(Base):
     """Address the session was started from."""
     user_agent: Mapped[str | None] = mapped_column(String(200))
     pending_mfa: Mapped[bool] = mapped_column(Boolean, default=False)
+    via_proxy: Mapped[bool] = mapped_column(Boolean, default=False)
+    """Made from a sign-in portal's word (forward auth, ADR 0033)."""
     """Password checked, second factor still due (ADR 0021): can only finish sign-in."""
     challenge: Mapped[str | None] = mapped_column(String(200))
     """Open passkey challenge of this session."""

@@ -486,6 +486,47 @@ changed.
   key, start once with the new one in `NEXUS3D_SECRET_KEY` and the old one in
   `NEXUS3D_SECRET_KEY_OLD`.
 
+## One sign-in through your portal (forward auth)
+
+If a sign-in portal (Authelia, Authentik, oauth2-proxy, …) already sits in front of
+your services, Nexus3d can take its word for who someone is (ADR 0033):
+
+1. Create the accounts in Nexus3d as usual (invite, role, groups), with the same user
+   names the portal sends. Nothing is created from the portal.
+2. In `.env`:
+
+   ```sh
+   NEXUS3D_FORWARD_AUTH_HEADER=Remote-User          # the header with the user name
+   NEXUS3D_FORWARD_AUTH_SECRET=<openssl rand -hex 32>
+   ```
+
+3. Let the proxy send the secret with every request to Nexus3d, e.g. Caddy:
+
+   ```
+   nexus.example {
+       forward_auth authelia:9091 {
+           uri /api/authz/forward-auth
+           copy_headers Remote-User
+       }
+       reverse_proxy 127.0.0.1:8000 {
+           header_up X-Nexus3d-Proxy-Secret <the secret>
+       }
+   }
+   ```
+
+   nginx: `proxy_set_header X-Nexus3d-Proxy-Secret <the secret>;` next to the headers
+   from the reverse proxy section.
+
+The proxy must set the user header itself and drop one the browser sent (check your
+proxy's documentation for its forward-auth integration); Nexus3d refuses a request
+with the header twice, so a proxy that only appends cannot be fooled into the
+browser's value.
+
+Opening the console then signs in the portal's user, without Nexus3d's password and
+second factor (the portal's count instead). A request with the user header but without
+the secret is ignored, so keep the secret in the proxy only. Signing out of Nexus3d
+ends its session; signing out of the portal ends it at the next request.
+
 ## Troubleshooting
 
 The console shows short reasons; the details (with addresses and answers, which the

@@ -180,8 +180,10 @@ def start_session(
     client: str | None = None,
     user_agent: str | None = None,
     pending_mfa: bool = False,
+    via_proxy: bool = False,
 ) -> NewSession:
-    """A new session; ``pending_mfa`` makes one that can only finish the sign-in."""
+    """A new session; ``pending_mfa`` makes one that can only finish the sign-in;
+    ``via_proxy`` one made from a sign-in portal's word (ADR 0033)."""
     token = secrets.token_urlsafe(32)
     csrf = secrets.token_urlsafe(32)
     expires = now + (PENDING_LIFETIME if pending_mfa else SESSION_LIFETIME)
@@ -196,6 +198,7 @@ def start_session(
             client=(client or "")[:100] or None,
             user_agent=(user_agent or "")[:200] or None,
             pending_mfa=pending_mfa,
+            via_proxy=via_proxy,
         )
     )
     if not pending_mfa:

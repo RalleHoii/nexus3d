@@ -63,6 +63,7 @@ First version for self-hosters.
 - Everyday use: a copy of the database before every upgrade; how long something has
   failed ("down 12 min"); search by tag and address; failures in the browser tab's
   title; sync failures say what to check; reverse proxy and troubleshooting guide.
+- Sign-in through a portal such as Authelia or Authentik (forward auth, ADR 0033).
 - An opt-in update notice (ADR 0032).
 - Console: resolved incidents, a timeline by day with older events, mute one
   resource, CSV export, the 3D view follows the selection, getting started, stop the

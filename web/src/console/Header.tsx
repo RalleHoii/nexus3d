@@ -109,6 +109,7 @@ function UserMenu({ onSettings, onAccount }: { onSettings: (() => void) | null; 
               client.setQueryData(["session"], { authenticated: false, setup_required: false });
             });
         }}
+        title={session?.via_portal ? "Ends this session; your sign-in portal signs you in again on the next visit." : undefined}
         className="mono-label whitespace-nowrap rounded-md border border-line px-2 py-1 text-muted hover:border-line-strong hover:text-fg"
       >
         Sign out

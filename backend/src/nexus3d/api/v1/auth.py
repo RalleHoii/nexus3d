@@ -12,6 +12,7 @@ from nexus3d.api.problems import PROBLEM_RESPONSES
 from nexus3d.api.security import (
     SESSION_COOKIE,
     check_origin,
+    proxied_name,
     relying_party,
     require_pending,
     second_factor_required,
@@ -52,6 +53,12 @@ class SessionView(BaseModel):
         default=None, description="Send as X-CSRF-Token header on state-changing requests."
     )
     setup_required: bool = Field(description="No account exists yet; use /auth/setup.")
+    via_portal: bool = Field(
+        default=False, description="Signed in through the sign-in portal (ADR 0033)."
+    )
+    portal_refused: bool = Field(
+        default=False, description="The sign-in portal named no active account here."
+    )
     setup_token_required: bool = Field(
         default=True, description="Setup needs the token from the server log."
     )
@@ -119,11 +126,24 @@ def _throttled(context: AppContext, *checks: tuple[str, int | None]) -> None:
 
 
 @router.get("/session", operation_id="getSession")
-def get_session(request: Request, session: SessionDep, context: ContextDep) -> SessionView:
+def get_session(
+    request: Request, response: Response, session: SessionDep, context: ContextDep
+) -> SessionView:
     token = request.cookies.get(SESSION_COOKIE)
-    resolved = service.resolve_session(session, token, context.clock.now()) if token else None
+    now = context.clock.now()
+    resolved = service.resolve_session(session, token, now) if token else None
     if resolved is not None and resolved[0].disabled_at is not None:
         resolved = None
+    name = proxied_name(request, context)
+    if resolved is not None and context.forward_auth is not None:
+        user, row = resolved
+        if (row.via_proxy and name != user.username) or (name and name != user.username):
+            # The portal names someone else, or nobody for its own session: ended.
+            service.end_session(session, token or "")
+            session.commit()
+            resolved = None
+    if resolved is None and name:
+        return _through_portal(request, response, session, context, name)
     if resolved is None:
         if service.has_users(session):
             return SessionView(authenticated=False, setup_required=False)
@@ -135,6 +155,43 @@ def get_session(request: Request, session: SessionDep, context: ContextDep) -> S
             setup_open_seconds=open_seconds,
         )
     user, row = resolved
+    return _signed_in(context, session, user, row)
+
+
+def _through_portal(
+    request: Request, response: Response, session: Session, context: AppContext, name: str
+) -> SessionView:
+    """A session from a sign-in portal's word (forward auth, ADR 0033): only for an
+    existing, active account; the portal's sign-in counts instead of Nexus3d's."""
+    now = context.clock.now()
+    user = session.scalar(select(UserRow).where(UserRow.username == name))
+    if user is None or user.disabled_at is not None:
+        record(
+            session,
+            at=now,
+            actor="sign-in portal",
+            action=AuditAction.LOGIN,
+            outcome=AuditOutcome.DENIED,
+            detail="the portal named no active account",
+        )
+        session.commit()
+        return SessionView(authenticated=False, setup_required=False, portal_refused=True)
+    new = service.start_session(
+        session, user, now, client=_client(request), user_agent=_user_agent(request), via_proxy=True
+    )
+    record(
+        session,
+        at=now,
+        actor=user.username,
+        action=AuditAction.LOGIN,
+        outcome=AuditOutcome.SUCCESS,
+        detail=f"through the sign-in portal, from {_client(request)}",
+    )
+    session.commit()
+    _set_cookie(request, response, new, context)
+    row = session.get(SessionRow, service.digest(new.token))
+    if row is None:  # just written
+        raise HTTPException(500, "Session not stored")
     return _signed_in(context, session, user, row)
 
 
@@ -155,7 +212,8 @@ def _signed_in(
         role=user.role,
         csrf_token=row.csrf_token,
         setup_required=False,
-        needs_second_factor=second_factor_required(context, session, user),
+        needs_second_factor=not row.via_proxy and second_factor_required(context, session, user),
+        via_portal=row.via_proxy,
         theme=cast(Theme, user.theme) if user.theme in THEMES else None,
     )
 

@@ -4300,6 +4300,12 @@ export interface components {
              * @default false
              */
             pending_second_factor: boolean;
+            /**
+             * Portal Refused
+             * @description The sign-in portal named no active account here.
+             * @default false
+             */
+            portal_refused: boolean;
             role?: components["schemas"]["Role"] | null;
             /**
              * Setup Open Seconds
@@ -4325,6 +4331,12 @@ export interface components {
             theme?: ("neon" | "miniature" | "holo" | "mono") | null;
             /** Username */
             username?: string | null;
+            /**
+             * Via Portal
+             * @description Signed in through the sign-in portal (ADR 0033).
+             * @default false
+             */
+            via_portal: boolean;
         };
         /** SettingsView */
         SettingsView: {

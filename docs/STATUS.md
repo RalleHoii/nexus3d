@@ -891,6 +891,25 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   header for administrators. Own module with an import contract.
 - Tests: `test_updates.py`, `Updates.test.tsx`, routes in `test_access.py`.
 
+### Sign-in through a portal (forward auth, ADR 0033, maintainer's approval 2026-10-25)
+
+- `NEXUS3D_FORWARD_AUTH_HEADER` and `NEXUS3D_FORWARD_AUTH_SECRET` (environment only):
+  a request with the proxy's secret in `X-Nexus3d-Proxy-Secret` and a user name signs
+  in that existing, active account (`GET /auth/session` makes an ordinary session,
+  marked `via_proxy`, migration 0021). The portal's sign-in and second factor count
+  instead of Nexus3d's for such sessions; they hold only while the portal names their
+  user; a trusted request naming another user ends any session. Unknown names create
+  nothing and are audited without the name; the sign-in screen says so.
+- Quickstart section with Caddy (and nginx) examples; threat model T33.
+- Tests: `test_forward_auth.py` (settings checks, sign-in, without secret or name,
+  unknown name, portal stays in charge, password session ended, the portal's second
+  factor counts, off by default), `AuthGate.test.tsx`.
+- Review: the independent review subagent stopped at the account's spend limit; Claude
+  reviewed it instead and fixed with a test: a user header sent twice (browser plus an
+  appending proxy) let the first value count; now exactly one value is required, as
+  for the secret. The quickstart says the proxy must drop a header the browser sent.
+- OIDC (the second half of ADR 0033) is not built yet.
+
 ## Open (maintainer)
 
 Decided 2026-10-25: `main` fast-forwarded to `dev` (6405e76) after a security pass of

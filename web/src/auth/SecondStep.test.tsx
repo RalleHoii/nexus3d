@@ -16,6 +16,8 @@ const pending: SessionInfo = {
   setup_open_seconds: 0,
   pending_second_factor: true,
   needs_second_factor: false,
+  portal_refused: false,
+  via_portal: false,
 };
 
 type Call = { url: string; method: string; body: unknown; headers: Record<string, string> };

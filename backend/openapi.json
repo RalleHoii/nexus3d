@@ -5962,6 +5962,12 @@
             "title": "Pending Second Factor",
             "type": "boolean"
           },
+          "portal_refused": {
+            "default": false,
+            "description": "The sign-in portal named no active account here.",
+            "title": "Portal Refused",
+            "type": "boolean"
+          },
           "role": {
             "anyOf": [
               {
@@ -6017,6 +6023,12 @@
               }
             ],
             "title": "Username"
+          },
+          "via_portal": {
+            "default": false,
+            "description": "Signed in through the sign-in portal (ADR 0033).",
+            "title": "Via Portal",
+            "type": "boolean"
           }
         },
         "required": [

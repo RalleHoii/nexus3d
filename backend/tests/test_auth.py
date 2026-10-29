@@ -62,6 +62,8 @@ def test_fresh_installation_requires_setup(anon_client: TestClient) -> None:
         "setup_token_required": True,  # preset by the test settings
         "setup_open_seconds": 0,
         "theme": None,
+        "via_portal": False,
+        "portal_refused": False,
     }
 
 

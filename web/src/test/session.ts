@@ -13,6 +13,8 @@ export function session(role: Role = "admin"): SessionInfo {
     setup_open_seconds: 0,
     pending_second_factor: false,
     needs_second_factor: false,
+  portal_refused: false,
+  via_portal: false,
   };
 }
 
