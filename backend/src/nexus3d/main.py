@@ -23,6 +23,7 @@ from nexus3d.alerts.service import AlertService, reseal_channels
 from nexus3d.api import v1
 from nexus3d.api.context import AppContext, LiveState
 from nexus3d.api.problems import install_problem_handlers
+from nexus3d.api.security import scope_of
 from nexus3d.audit.log import record
 from nexus3d.auth.mfa import reseal_totp
 from nexus3d.auth.oidc import OidcClient
@@ -44,6 +45,7 @@ from nexus3d.incidents.broadcast import Broadcaster
 from nexus3d.llm import LLMProvider
 from nexus3d.preferences import store
 from nexus3d.proposals.models import recover_proposals
+from nexus3d.push.service import PushService
 from nexus3d.rehearsal.player import Player, Running
 from nexus3d.settings import Settings, get_settings
 from nexus3d.sources import ConnectorGateway, Runtime
@@ -155,6 +157,14 @@ def create_app(
             settings.secret_key_old.get_secret_value() if settings.secret_key_old else None,
             settings.database_url,
         )
+        push = PushService(
+            factory,
+            clock,
+            vault,
+            scope_of,
+            subject=settings.public_url or "mailto:nexus3d@example.invalid",
+        )
+        runtime.listeners.append(push.kick)
         with transaction(factory) as session:
             if resealed := reseal_secrets(session, vault, clock.now()):
                 log.info("sealed %d secret(s) with the current key", resealed)
@@ -267,6 +277,7 @@ def create_app(
             load_max_age=max(180.0, 4.0 * settings.sync_interval_seconds),
             rehearsal=rehearsal,
             updates=updates,
+            push=push,
         )
         app.state.wiring = wiring
         await runtime.refresh()
@@ -276,6 +287,7 @@ def create_app(
         keep = Keep(settings.retention_investigations_days, settings.retention_audit_days)
         pruning = asyncio.create_task(prune_daily(factory, clock, keep))
         checking = asyncio.create_task(updates.run_forever())
+        pushing = asyncio.create_task(push.run_forever(settings.alert_interval_seconds))
         try:
             yield
         finally:
@@ -285,8 +297,11 @@ def create_app(
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await pruning
             checking.cancel()
+            pushing.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await checking
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await pushing
             if copying is not None:
                 copying.cancel()
                 # Copies never stop the rest of the shutdown.

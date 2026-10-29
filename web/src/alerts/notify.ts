@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Incident } from "../api/client";
 import { linkFor } from "../console/link";
 import { recall, remember } from "../ui/remember";
+import { pushSupported, subscribePush, unsubscribePush } from "./push";
 
 const KEY = "notify";
 
@@ -15,14 +16,38 @@ export function useNotifySetting(): {
   on: boolean;
   supported: boolean;
   denied: boolean;
+  /** Push through the browser's push service, also with the console closed (ADR 0034). */
+  push: boolean;
   set: (on: boolean) => void;
 } {
-  const [on, setOn] = useState(() => supported() && recall(KEY) === "on" && Notification.permission === "granted");
+  const [on, setOn] = useState(
+    () => supported() && (recall(KEY) === "on" || recall(KEY) === "push") && Notification.permission === "granted",
+  );
+  const [push, setPush] = useState(() => recall(KEY) === "push");
   const [denied, setDenied] = useState(() => supported() && Notification.permission === "denied");
   const set = (next: boolean) => {
     if (!next || !supported()) {
+      if (push) void unsubscribePush();
       setOn(false);
+      setPush(false);
       remember(KEY, null);
+      return;
+    }
+    if (pushSupported()) {
+      subscribePush().then(
+        (subscribed) => {
+          setOn(subscribed);
+          setPush(subscribed);
+          setDenied(Notification.permission === "denied");
+          remember(KEY, subscribed ? "push" : null);
+        },
+        () => {
+          // Push could not be set up (e.g. no service worker over plain HTTP): in the tab.
+          setPush(false);
+          setOn(Notification.permission === "granted");
+          remember(KEY, Notification.permission === "granted" ? "on" : null);
+        },
+      );
       return;
     }
     void Notification.requestPermission().then((permission) => {
@@ -32,7 +57,7 @@ export function useNotifySetting(): {
       remember(KEY, granted ? "on" : null);
     });
   };
-  return { on, supported: supported(), denied, set };
+  return { on, supported: supported(), denied, push, set };
 }
 
 /** New incidents in `incidents` (ids not seen before), after the first load. */

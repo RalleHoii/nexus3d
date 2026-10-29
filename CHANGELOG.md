@@ -65,6 +65,7 @@ First version for self-hosters.
   title; sync failures say what to check; reverse proxy and troubleshooting guide.
 - Sign-in through a portal such as Authelia or Authentik (forward auth), and single
   sign-on with OpenID Connect (ADR 0033).
+- Push notifications to browsers, also with the console closed (ADR 0034).
 - An opt-in update notice (ADR 0032).
 - Console: resolved incidents, a timeline by day with older events, mute one
   resource, CSV export, the 3D view follows the selection, getting started, stop the

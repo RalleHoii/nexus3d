@@ -209,7 +209,8 @@ export function AlertBell({ onSettings }: { onSettings: (() => void) | null }) {
   const can = useCan();
   // Notifications of this browser for new incidents, while the console is open.
   const notify = useNotifySetting();
-  useIncidentNotifications(useOpenIncidents().data, notify.on);
+  // With push, the service worker shows them (also with the tab closed): not twice.
+  useIncidentNotifications(useOpenIncidents().data, notify.on && !notify.push);
   const zones = (useZones().data ?? []).map((z) => z.name);
   const open = useAlerts("open").data ?? [];
   const [shown, setShown] = useState(false);
@@ -320,7 +321,7 @@ export function AlertBell({ onSettings }: { onSettings: (() => void) | null }) {
                 }}
                 className="accent-[var(--ember)]"
               />
-              Notify me in this browser when an incident opens
+              Notify me in this browser when an incident opens{notify.push ? " (also with the console closed)" : ""}
               {notify.denied ? <span className="text-xs text-down">(blocked in the browser's site settings)</span> : null}
             </label>
           ) : null}

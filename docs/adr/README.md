@@ -39,3 +39,4 @@ To change a decision, add a new ADR that supersedes the old one.
 | [0031](0031-proxmox-connector.md) | Proxmox connector | accepted |
 | [0032](0032-update-notice.md) | Update notice | accepted |
 | [0033](0033-sign-in-through-a-proxy-or-oidc.md) | Sign-in through a proxy (forward auth) and OIDC | accepted |
+| [0034](0034-push-notifications.md) | Push notifications to browsers | accepted |

@@ -933,6 +933,23 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   after the running read. Test: `test_a_change_during_a_read_is_read_again` (fails
   without the fix); the end-to-end test then passed 10 of 10 alone.
 
+### Push notifications to browsers (ADR 0034, maintainer's approval 2026-10-25)
+
+- The bell's "Notify me in this browser" now subscribes the browser to push (service
+  worker `/sw.js`), so new incidents and open incidents that get worse arrive also
+  with the console closed; browsers without push keep the in-tab notification.
+- Only the browsers' push services are accepted as addresses; messages end-to-end
+  encrypted (RFC 8291, byte for byte the RFC's test vector) and VAPID-signed (RFC 8292)
+  with `cryptography`, no new dependency; the VAPID key sealed; each account only its
+  area, titles as it may read them; ten browsers per account; 404/410 forgets one.
+- Found on the way: the demo's database outage joins the open "backup degraded"
+  incident, so "new incidents only" would have said nothing; push also announces an
+  open incident that got worse.
+- Tests: `test_push.py`, `test_push_api.py`, `push.test.ts`, `e2e/push.spec.ts`
+  (registers under the CSP). Not tried against the real push services here (no
+  browser vendor account in this environment).
+- Review: by Claude (the review subagent hit the spend limit).
+
 ## Open (maintainer)
 
 Decided 2026-10-25: `main` fast-forwarded to `dev` (6405e76) after a security pass of

@@ -32,7 +32,7 @@ Everything you watch is added, changed and deleted where you see it:
 | Hold alerts about one resource for an hour | **Mute alerts for an hour** in its menu |
 | Look back | **Resolved** above the incidents; **Load older** in the timeline |
 | Take the list elsewhere | **Export CSV** above the table |
-| Hear about a new incident while the tab is in the background | The bell → **Notify me in this browser** |
+| Hear about a new incident, also with the console closed | The bell → **Notify me in this browser** (push needs HTTPS; Safari also `NEXUS3D_PUBLIC_URL`) |
 | Stop the assistant's answer | **Stop** under the question |
 
 On a phone the console is one column (the list first, the city a tap away) and details

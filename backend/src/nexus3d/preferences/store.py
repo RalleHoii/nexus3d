@@ -328,7 +328,9 @@ def prune_tokens(session: Session, preferences: Preferences) -> list[str]:
     return dropped
 
 
-SECRET_ROWS = (ASSISTANT_KEY,)
+PUSH_KEY = "push-vapid-key"
+"""The console's key for browsers' push services (ADR 0034)."""
+SECRET_ROWS = (ASSISTANT_KEY, PUSH_KEY)
 """Settings rows that hold secrets (sealed by the vault), beside the source tokens."""
 
 
@@ -344,6 +346,16 @@ def reseal(session: Session, vault: Vault, now: datetime) -> int:
             row.value, row.updated_at = sealed, now
             count += 1
     return count
+
+
+def get_sealed(session: Session, vault: Vault, key: str) -> str | None:
+    """A secret row of ``SECRET_ROWS``, opened; None when missing or unreadable."""
+    row = session.get(SettingRow, key)
+    return vault.open(key, row.value) if row else None
+
+
+def put_sealed(session: Session, vault: Vault, key: str, value: str, now: datetime) -> None:
+    _put(session, key, vault.seal(key, value), now)
 
 
 def _put(session: Session, key: str, value: str, now: datetime) -> None:

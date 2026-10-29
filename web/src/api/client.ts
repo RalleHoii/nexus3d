@@ -402,6 +402,12 @@ export const api = {
   // --- database copies ---
   backups: (signal?: AbortSignal) => getJson<BackupStatus>("/api/v1/backups", signal),
   updates: (signal?: AbortSignal) => getJson<UpdateStatus>("/api/v1/updates", signal),
+  push: (signal?: AbortSignal) => getJson<Schemas["PushInfo"]>("/api/v1/push", signal),
+  subscribePush: (subscription: Schemas["Subscription"]) =>
+    request<undefined>("POST", "/api/v1/push/subscriptions", undefined, subscription),
+  unsubscribePush: (endpoint: string) =>
+    request<undefined>("POST", "/api/v1/push/unsubscribe", undefined, { endpoint }),
+  testPush: () => request<Schemas["PushTestResult"]>("POST", "/api/v1/push/test"),
   setUpdates: (enabled: boolean) => request<UpdateStatus>("PUT", "/api/v1/updates", undefined, { enabled }),
   setBackups: (update: BackupUpdate) => request<BackupStatus>("PUT", "/api/v1/backups/settings", undefined, update),
   copyDatabase: () => request<BackupStatus>("POST", "/api/v1/backups"),

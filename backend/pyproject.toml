@@ -129,6 +129,15 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "Push reaches the browsers' push services and nothing else"
+type = "forbidden"
+source_modules = ["nexus3d.push"]
+forbidden_modules = [
+    "nexus3d.api", "nexus3d.connectors", "nexus3d.sources", "nexus3d.tools",
+    "nexus3d.diagnosis", "nexus3d.chat", "nexus3d.agents", "nexus3d.alerts",
+]
+
+[[tool.importlinter.contracts]]
 name = "The update check asks GitHub and nothing else"
 type = "forbidden"
 source_modules = ["nexus3d.updates"]

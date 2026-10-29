@@ -20,6 +20,7 @@ from nexus3d.diagnosis.service import DiagnosisService
 from nexus3d.domain import Capability, Load
 from nexus3d.domain.clock import Clock
 from nexus3d.incidents.broadcast import Broadcaster
+from nexus3d.push.service import PushService
 from nexus3d.rehearsal.player import Player
 from nexus3d.simulation import SimulationController
 from nexus3d.updates import UpdateChecker
@@ -114,6 +115,8 @@ class AppContext:
     load_max_age: float = 180.0
     """Seconds after which a reading is not shown (several sync rounds)."""
     metrics_token: SecretStr | None = None
+    push: PushService | None = None
+    """Push notifications to browsers (ADR 0034)."""
     oidc: OidcClient | None = None
     """Single sign-on (ADR 0033); None: off."""
     oidc_name: str = "single sign-on"

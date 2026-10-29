@@ -20,6 +20,7 @@ from nexus3d.api.v1 import (
     load,
     manage,
     proposals,
+    push,
     rehearsals,
     settings,
     simulation,
@@ -56,6 +57,7 @@ protected.include_router(agents.router)
 protected.include_router(backups.router)
 protected.include_router(chats.router)
 protected.include_router(updates.router)
+protected.include_router(push.router)
 router.include_router(protected)
 # One's own account: also while an administrator still has to set up a second factor.
 own = APIRouter(dependencies=[Depends(require_account)])
