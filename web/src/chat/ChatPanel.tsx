@@ -372,7 +372,7 @@ export function ChatPanel({
                 send(draft);
               }
             }}
-            className="w-full resize-none rounded-md border border-line bg-bg px-3 py-2 text-sm focus:border-line-strong focus:outline-none"
+            className="w-full resize-none rounded-md border border-line bg-bg px-3 py-2 text-sm focus:border-ember focus:outline-none"
           />
           <div className="mt-2 flex items-center justify-between gap-2">
             <span className="mono-label text-faint">Read-only · Enter to ask, Shift+Enter for a new line</span>

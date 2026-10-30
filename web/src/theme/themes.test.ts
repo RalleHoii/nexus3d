@@ -43,6 +43,29 @@ describe.each(THEME_IDS)("theme %s (ADR 0018)", (id) => {
     expect(contrast(bg, hover)).toBeGreaterThanOrEqual(4.5);
   });
 
+  it("shows keyboard focus at 3:1 or more (WCAG 2.4.7, 1.4.11)", () => {
+    // The focus ring and a focused field's border are the accent: against every surface,
+    // and against the resting border it replaces.
+    const low = [];
+    for (const [surface, rgb] of surfaces) {
+      const ring = contrast(parse(t.ember), rgb);
+      if (ring < 3) low.push(`ring on ${surface}: ${ring.toFixed(2)}`);
+      const change = contrast(parse(t.ember), parse(t.line, rgb));
+      if (change < 3) low.push(`border change on ${surface}: ${change.toFixed(2)}`);
+    }
+    expect(low).toEqual([]);
+  });
+
+  it("keeps status colours at 3:1 as graphics (dots, icons, bars) on every surface", () => {
+    const low = [];
+    for (const [status, color] of Object.entries(t.status)) {
+      for (const [surface, rgb] of surfaces) {
+        if (contrast(parse(color), rgb) < 3) low.push(`${status} on ${surface}`);
+      }
+    }
+    expect(low).toEqual([]);
+  });
+
   it("keeps lines visible but quiet", () => {
     const bg = parse(t.bg);
     expect(contrast(parse(t.lineStrong, bg), bg)).toBeGreaterThan(1.15);
@@ -67,6 +90,29 @@ describe.each(THEME_IDS)("theme %s (ADR 0018)", (id) => {
       expect(close).toEqual([]);
     },
   );
+});
+
+describe("focus in the source", () => {
+  it("never turns the focus ring off without another visible mark", () => {
+    // A class that removes the outline must set the accent border or an inset bar on
+    // focus; elements focused only by script (tabIndex -1) and the palette's single
+    // field (its caret and the open dialog show where typing goes) are exempt.
+    const files = import.meta.glob("../**/*.{ts,tsx}", { query: "?raw", import: "default", eager: true });
+    const bare = [];
+    for (const [file, text] of Object.entries(files)) {
+      if (file.includes(".test.")) continue;
+      const lines = text.split("\n");
+      for (const [i, line] of lines.entries()) {
+        if (!line.includes("focus:outline-none")) continue;
+        // The element's attributes: this line and the few before it.
+        const element = lines.slice(Math.max(0, i - 4), i + 1).join(" ");
+        if (/focus:border-ember|focus:shadow-\[/.test(line) || element.includes("tabIndex={-1}")) continue;
+        if (file.endsWith("CommandPalette.tsx") || (file.endsWith("Menu.tsx") && line.includes("pop-in"))) continue;
+        bare.push(`${file}: ${line.trim().slice(0, 80)}`);
+      }
+    }
+    expect(bare).toEqual([]);
+  });
 });
 
 describe("themes", () => {

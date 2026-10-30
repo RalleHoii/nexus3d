@@ -134,7 +134,7 @@ export function Menu({ label, entries, note, at, onClose }: {
             onClick={() => {
               choose(entry);
             }}
-            className={`flex w-full items-center gap-3 rounded-md px-2.5 py-1.5 text-left text-sm focus:bg-raised focus:outline-none aria-disabled:cursor-not-allowed aria-disabled:text-faint ${entry.danger ? "text-down" : "text-fg"}`}
+            className={`flex w-full items-center gap-3 rounded-md px-2.5 py-1.5 text-left text-sm focus:bg-raised focus:shadow-[inset_2px_0_0_var(--ember)] focus:outline-none aria-disabled:cursor-not-allowed aria-disabled:text-faint ${entry.danger ? "text-down" : "text-fg"}`}
           >
             <span className="flex-1 truncate">{entry.label}</span>
             {entry.shortcut ? <kbd aria-hidden className="font-mono text-[11px] text-faint">{entry.shortcut}</kbd> : null}

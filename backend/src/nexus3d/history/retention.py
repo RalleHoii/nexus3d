@@ -7,7 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, tuple_
 from sqlalchemy.orm import Session, aliased
 
 from nexus3d.audit.models import AuditEventRow
@@ -61,20 +61,19 @@ def prune_batch(session: Session, now: datetime, keep: Keep, limit: int = BATCH)
     if old_status:
         session.execute(delete(StatusChangeRow).where(StatusChangeRow.id.in_(old_status)))
         gone["status changes"] += len(old_status)
-    old_load = list(
-        session.execute(
-            select(LoadSampleRow.resource_id, LoadSampleRow.bucket)
-            .where(LoadSampleRow.bucket < now - timedelta(days=LOAD_DAYS))
-            .limit(limit)
-        )
+    # One statement per batch (one per row took seconds for a week of steps).
+    old_load = (
+        select(LoadSampleRow.resource_id, LoadSampleRow.bucket)
+        .where(LoadSampleRow.bucket < now - timedelta(days=LOAD_DAYS))
+        .limit(limit)
     )
-    for rid, bucket in old_load:
+    gone["load steps"] += _count(
         session.execute(
             delete(LoadSampleRow).where(
-                LoadSampleRow.resource_id == rid, LoadSampleRow.bucket == bucket
+                tuple_(LoadSampleRow.resource_id, LoadSampleRow.bucket).in_(old_load)
             )
         )
-    gone["load steps"] += len(old_load)
+    )
     if keep.investigations_days > 0:
         before = now - timedelta(days=keep.investigations_days)
         runs = _ids(

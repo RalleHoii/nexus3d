@@ -1068,7 +1068,60 @@ the threat model, T35–T39):
   origin and CSRF check, forward auth and OIDC, the route-by-role test, alert, push
   and OIDC egress allowlists, the agent's limits.
 
+### Hardening pass, tasks 5 and 6: growth, speed, clarity and contrast
+
+Task 5, measured with a simulation of 35 days (the demo's database outage on and off
+every 30 minutes, an alert rule repeating every 15 minutes, sign-ins), before and after:
+
+| | Before | After |
+|---|---|---|
+| Database file / WAL | 11.2 MB / 4.2 MB | the same (WAL stays at SQLite's checkpoint size) |
+| Peak memory of the process | 233 → 241 MiB over the run | 233 → 243 MiB (no growth beyond caches) |
+| `GET /alerts?state=resolved` (501 alerts, 5361 deliveries) | 246 ms, 126 queries | 52 ms, 9 queries |
+| Daily pruning of a week of load steps (14,115 rows) | 3.9 s (one DELETE per row) | 0.3 s |
+| Other lists (topology, incidents, events, history, audit) | 11–61 ms | the same |
+
+- Bounded already: events, resolved incidents with members, resolved alerts with
+  their deliveries, test deliveries, status samples (one per signal), chats, load
+  and status history, investigations, audit. New: ended sessions and push
+  subscriptions without a live sign-in are pruned daily (part of the push fix).
+- `EXPLAIN QUERY PLAN` over the queries of the main endpoints: full scans only on
+  small tables (rules, channels, silences, the capped alerts and incidents).
+- Regression test: the alert list runs the same number of queries for 3 or 120
+  alerts (`test_query_counts.py`).
+- Frontend: the main bundle is 630 kB (181 kB gzip); the 3D views (953 kB) and
+  effects load lazily. Polling already slows down while the live stream is connected.
+  Not measured here: frame time on a real GPU (`/?perf=300`, software rendering only).
+
+Task 6:
+
+- Keyboard focus was invisible in every text field (login, filter, chat, settings:
+  the ring was turned off and the border changed by 1.2:1) and in menus (a shade of
+  1.1:1); fields now get the accent border on focus, menu entries an accent bar. A
+  test fails when a class turns the ring off without another mark, and the theme
+  test checks focus and status colours at 3:1 on every surface in every theme.
+- Status is never told by colour alone (icons with shapes, text labels); reduced
+  motion is respected (CSS and both 3D views).
+- Before/after screenshots of the header and the focus were sent to the maintainer.
+
 ## Open (maintainer)
+
+From the hardening pass (2026-10-30), decisions for the maintainer:
+
+- **Retention to add to ADR 0030** (proposed, not built): (1) resources removed from
+  their source more than 30 days ago, with their history (Docker containers with
+  random names otherwise pile up forever); (2) repeat deliveries of an alert that
+  keeps firing: keep the first message and the last 50 repeats (a 1-minute repeat
+  makes 43,000 rows a month per channel); (3) used or expired invitations after 30
+  days.
+- **Design token for form fields** (ADR 0007): field borders have 1.2–1.3:1 against
+  their surface in every theme; WCAG 1.4.11 asks 3:1 for the boundary of a field. A
+  token `line-control` at about 3:1 for inputs, selects and checkboxes is proposed.
+- **Pin GitHub Actions to commit digests** (a repository change).
+- **Run locally what could not run here**: `gitleaks git --config .gitleaks.toml
+  --redact .` over the whole history, and `govulncheck ./...` in `agent/`.
+- **Try for real**: a Telegram bot (Send test before and after sending it `/start`),
+  web push on a phone after ending its session from another device (it must stop).
 
 Decided 2026-10-25: `main` fast-forwarded to `dev` (6405e76) after a security pass of
 the range (gitleaks clean, no real addresses or hosts, no new open routes, no weaker

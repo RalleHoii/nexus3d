@@ -82,6 +82,8 @@ First version for self-hosters.
   redacted in linear time; deeply nested JSON from agents and services is refused
   cleanly; push notifications stop when the sign-in that subscribed ends; more
   security headers. Long zone names no longer widen the list.
+- Faster alert history (one query instead of one per alert) and daily pruning;
+  keyboard focus is visible in every field and menu.
 - Links: the address bar links to what is selected, **Copy link**, and alert messages
   link to their incident (`NEXUS3D_PUBLIC_URL`).
 - Proxmox VE (ADR 0031): nodes, VMs and containers with status and load through the API

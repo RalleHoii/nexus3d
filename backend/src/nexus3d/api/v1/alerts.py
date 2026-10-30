@@ -146,6 +146,10 @@ class SilenceInput(BaseModel):
         return self
 
 
+MAX_DELIVERIES_SHOWN = 50
+"""Per alert in the list; the first ones (the alert and its first repeats)."""
+
+
 class TestResult(BaseModel):
     sent: bool
     error: str | None
@@ -181,24 +185,32 @@ def _sees(alert: AlertRow, user: CurrentUser) -> bool:
     return bool(alert.zones) and set(alert.zones or []) <= (user.zones or frozenset())
 
 
-def _alert_view(
-    session: Session,
-    alert: AlertRow,
-    rules: dict[uuid.UUID, RuleRow],
-    user: CurrentUser,
-    channel_names: dict[uuid.UUID, str],
-) -> AlertView:
-    rule = rules[alert.rule_id]
-    kind, _, target = alert.key.partition(":")
-    deliveries: list[DeliveryView] = []
-    if user.allows(Role.ADMIN):
-        rows = session.scalars(
-            select(DeliveryRow)
-            .where(DeliveryRow.alert_id == alert.id)
-            .order_by(DeliveryRow.created_at)
-            .limit(50)
-        )
-        deliveries = [
+def _deliveries(
+    session: Session, alerts: list[AlertRow], channel_names: dict[uuid.UUID, str]
+) -> dict[uuid.UUID, list[DeliveryView]]:
+    """The first 50 deliveries of each alert, in one query (an alert repeated for weeks
+    has thousands)."""
+    if not alerts:
+        return {}
+    order = func.row_number().over(
+        partition_by=DeliveryRow.alert_id, order_by=(DeliveryRow.created_at, DeliveryRow.id)
+    )
+    ranked = (
+        select(DeliveryRow.id, order.label("n"))
+        .where(DeliveryRow.alert_id.in_([a.id for a in alerts]))
+        .subquery()
+    )
+    rows = session.scalars(
+        select(DeliveryRow)
+        .join(ranked, ranked.c.id == DeliveryRow.id)
+        .where(ranked.c.n <= MAX_DELIVERIES_SHOWN)
+        .order_by(DeliveryRow.created_at, DeliveryRow.id)
+    )
+    out: dict[uuid.UUID, list[DeliveryView]] = {}
+    for d in rows:
+        if d.alert_id is None:
+            continue
+        out.setdefault(d.alert_id, []).append(
             DeliveryView(
                 channel=channel_names.get(d.channel_id) if d.channel_id else None,
                 kind=d.kind,
@@ -206,8 +218,15 @@ def _alert_view(
                 error=d.error,
                 at=d.sent_at or d.next_attempt_at,
             )
-            for d in rows
-        ]
+        )
+    return out
+
+
+def _alert_view(
+    alert: AlertRow, rules: dict[uuid.UUID, RuleRow], deliveries: list[DeliveryView]
+) -> AlertView:
+    rule = rules[alert.rule_id]
+    kind, _, target = alert.key.partition(":")
     return AlertView(
         id=alert.id,
         rule=rule.name,
@@ -249,15 +268,16 @@ def list_alerts(
         query = query.where(AlertRow.state == AlertState.RESOLVED)
     rules = {r.id: r for r in session.scalars(select(RuleRow))}
     names = {c.id: c.name for c in session.scalars(select(ChannelRow))}
-    out: list[AlertView] = []
+    shown: list[AlertRow] = []
     # Resolved alerts are pruned (engine.RESOLVED_KEPT): the whole list stays small.
     for alert in session.scalars(query):
         if not _sees(alert, user):
             continue
-        out.append(_alert_view(session, alert, rules, user, names))
-        if len(out) >= limit:
+        shown.append(alert)
+        if len(shown) >= limit:
             break
-    return out
+    deliveries = _deliveries(session, shown, names) if user.allows(Role.ADMIN) else {}
+    return [_alert_view(a, rules, deliveries.get(a.id, [])) for a in shown]
 
 
 @router.post("/{alert_id}/acknowledge", operation_id="acknowledgeAlert")
@@ -275,7 +295,8 @@ def acknowledge_alert(
         _audit(session, context, user, AuditAction.ALERT_ACKNOWLEDGED, alert.title)
     rules = {r.id: r for r in session.scalars(select(RuleRow))}
     names = {c.id: c.name for c in session.scalars(select(ChannelRow))}
-    view = _alert_view(session, alert, rules, user, names)
+    deliveries = _deliveries(session, [alert], names) if user.allows(Role.ADMIN) else {}
+    view = _alert_view(alert, rules, deliveries.get(alert.id, []))
     session.commit()
     return view
 

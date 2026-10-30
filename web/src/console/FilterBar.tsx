@@ -36,7 +36,7 @@ export function FilterBar({ filters, onChange, presentTypes, counts }: {
         }}
         placeholder="Search name, id or zone"
         aria-label="Search resources"
-        className="w-full rounded-md border border-line bg-bg px-3 py-1.5 text-sm placeholder:text-faint focus:border-line-strong focus:outline-none"
+        className="w-full rounded-md border border-line bg-bg px-3 py-1.5 text-sm placeholder:text-faint focus:border-ember focus:outline-none"
       />
       <div role="group" aria-label="Filter by status" className="flex flex-wrap gap-1.5">
         {STATUSES.map((status) => (
