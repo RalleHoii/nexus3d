@@ -13,13 +13,25 @@ interface Draft {
   ca: string;
   /** A new secret to store; empty keeps the stored one. */
   secret: string;
+  /** Where its nodes, VMs and containers stand in the views; empty: "cross-zone". */
+  zone: string;
+  /** Changed by hand: no longer follows the name. */
+  zoneTouched: boolean;
 }
 
 /** Settings → Proxmox (ADR 0031): nodes, VMs and containers through the API, read only. */
 export function ProxmoxPanel({ settings, submitLabel, onSaved, onReload }: PanelProps) {
   const current = settings.sources.filter((s): s is ProxmoxSource => s.kind === "proxmox");
   const [hosts, setHosts] = useState<Draft[]>(() =>
-    current.map((s) => ({ name: s.name, url: s.url, tokenId: s.token_id, ca: s.ca ?? "", secret: "" })),
+    current.map((s) => ({
+      name: s.name,
+      url: s.url,
+      tokenId: s.token_id,
+      ca: s.ca ?? "",
+      secret: "",
+      zone: s.zone ?? "",
+      zoneTouched: true,
+    })),
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -43,7 +55,7 @@ export function ProxmoxPanel({ settings, submitLabel, onSaved, onReload }: Panel
         url: h.url.trim(),
         token_id: h.tokenId.trim(),
         ca: h.ca.trim() || null,
-        zone: current.find((c) => c.name === h.name.trim().toLowerCase())?.zone ?? null,
+        zone: h.zone.trim() || null,
       }));
     const sources: SourceConfig[] = [...settings.sources.filter((s) => s.kind !== "proxmox"), ...proxmox];
     setBusy(true);
@@ -102,7 +114,8 @@ export function ProxmoxPanel({ settings, submitLabel, onSaved, onReload }: Panel
                     pattern={NAME_PATTERN}
                     title={NAME_HINT}
                     onChange={(e) => {
-                      update(index, { name: nameInput(e.target.value) });
+                      const name = nameInput(e.target.value);
+                      update(index, host.zoneTouched ? { name } : { name, zone: name });
                     }}
                   />
                   <TextField
@@ -143,6 +156,15 @@ export function ProxmoxPanel({ settings, submitLabel, onSaved, onReload }: Panel
                     }}
                   />
                 </div>
+                <TextField
+                  label="Zone"
+                  placeholder="empty: shown as cross-zone"
+                  value={host.zone}
+                  maxLength={100}
+                  onChange={(e) => {
+                    update(index, { zone: e.target.value, zoneTouched: true });
+                  }}
+                />
                 <label className="block text-sm">
                   <span className="mono-label text-faint">Certificate authority (optional, PEM)</span>
                   <textarea
@@ -163,7 +185,16 @@ export function ProxmoxPanel({ settings, submitLabel, onSaved, onReload }: Panel
           onClick={() => {
             setHosts([
               ...hosts,
-              { name: hosts.length ? `pve-${String(hosts.length + 1)}` : "pve", url: "", tokenId: "", ca: "", secret: "" },
+              {
+                name: hosts.length ? `pve-${String(hosts.length + 1)}` : "pve",
+                url: "",
+                tokenId: "",
+                ca: "",
+                secret: "",
+                // Its own district in the views, named like the source until changed.
+                zone: hosts.length ? `pve-${String(hosts.length + 1)}` : "pve",
+                zoneTouched: false,
+              },
             ]);
           }}
           className="mono-label mt-2 rounded-md border border-line px-2 py-1 text-muted hover:text-fg"

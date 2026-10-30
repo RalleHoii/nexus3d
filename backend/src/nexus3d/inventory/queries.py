@@ -46,10 +46,26 @@ def list_sources(
             kind=row.kind,
             capabilities=sorted(capabilities.get(row.name, frozenset())),
             last_sync_at=row.last_sync_at,
-            last_sync_error=SyncErrorCode(row.last_sync_error) if row.last_sync_error else None,
+            last_sync_error=_code(row.last_sync_error),
+            last_sync_detail=_detail(row.last_sync_error),
         )
         for row in rows
     ]
+
+
+def _code(stored: str | None) -> SyncErrorCode | None:
+    """``code`` or ``code:detail`` (record_sync_failure); a code of an older version that
+    this one does not know reads as internal."""
+    if not stored:
+        return None
+    try:
+        return SyncErrorCode(stored.split(":", 1)[0])
+    except ValueError:
+        return SyncErrorCode.INTERNAL
+
+
+def _detail(stored: str | None) -> str | None:
+    return stored.split(":", 1)[1] if stored and ":" in stored else None
 
 
 def _signals(

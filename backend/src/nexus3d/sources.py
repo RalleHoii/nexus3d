@@ -28,6 +28,7 @@ from nexus3d.connectors.manual import ManualCheck, ManualConnector, ManualEntry
 from nexus3d.connectors.mock import MockConnector, load_scenario
 from nexus3d.connectors.probe import ProbeConnector, ProbeEndpoint
 from nexus3d.connectors.proxmox import ProxmoxConnector
+from nexus3d.connectors.tls import tls_failure
 from nexus3d.db import SessionFactory, transaction
 from nexus3d.domain import Capability, EventKind, Load, SyncErrorCode
 from nexus3d.domain.clock import Clock
@@ -191,6 +192,8 @@ def declared_relations(sources: Sequence[SourceConfig]) -> list[DeclaredRelation
 
 
 def classify_error(exc: BaseException) -> SyncErrorCode:
+    if tls_failure(exc) is not None:  # before "unreachable": the server answered
+        return SyncErrorCode.TLS
     match exc:
         case httpx2.HTTPStatusError() if exc.response.status_code in (401, 403):
             return SyncErrorCode.AUTH
@@ -237,12 +240,12 @@ async def sync_source(
             session.flush()
             return [event.id]
 
-    def _fail(code: SyncErrorCode) -> list[uuid.UUID]:
+    def _fail(code: SyncErrorCode, detail: str | None = None) -> list[uuid.UUID]:
         with transaction(factory) as session:
             now = clock.now()
             row = ensure_source(session, source.name, connector.kind, now)
             first_failure = row.last_sync_error is None
-            record_sync_failure(row, code)
+            record_sync_failure(row, code, detail)
             if not first_failure:
                 return []
             event = EventRow(
@@ -268,6 +271,7 @@ async def sync_source(
     except Exception as exc:  # a failing source must not stop the others
         connector.measure_later()  # what could not be read shows no load either
         code = classify_error(exc)
+        detail = tls_failure(exc) if code is SyncErrorCode.TLS else None
         if code in (SyncErrorCode.INTERNAL, SyncErrorCode.INVALID_DATA):
             log.exception("sync of source %s failed (%s)", source.name, code.value)
         else:
@@ -277,7 +281,7 @@ async def sync_source(
                 "sync of source %s failed (%s: %s)", source.name, code.value, type(exc).__name__
             )
         try:
-            return await asyncio.to_thread(_fail, code)
+            return await asyncio.to_thread(_fail, code, detail)
         except Exception:
             log.exception("could not record sync failure of source %s", source.name)
             return []

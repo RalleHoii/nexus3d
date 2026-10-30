@@ -82,6 +82,7 @@ export function SourceCheck({ name }: { name: string }) {
   return source.last_sync_error ? (
     <p className="text-sm text-down">
       {name}: could not be read ({source.last_sync_error.replace("_", " ")}):{" "}
+      {source.last_sync_detail ? `${source.last_sync_detail}; ` : ""}
       {syncHint(source.last_sync_error)}.
     </p>
   ) : (

@@ -797,7 +797,8 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   types and duplicates failed the source; proxy settings from the environment applied
   (no longer); the form kept a stale state after a half-failed save; tests for another
   CA, viewers and key rotation added. Proxmox sources only in the console now.
-- Not tried against a real Proxmox yet (no instance here): please try it and report.
+- Tested by the maintainer against a real Proxmox VE 9 (2026-10-30): nodes, LXC
+  containers and QEMU VMs arrive, after the fix for Proxmox's own CA (below).
 
 ### Project review, first batch (maintainer's request 2026-10-24: "own inputs")
 
@@ -1018,6 +1019,33 @@ words were shown as they were.
 - The server's pattern errors are shown in plain words, without the expression.
 - Tests: every `pattern` in the console is compiled with the `v` flag; a channel
   typed as "My Phone" is sent as "my-phone"; both fail without the fix.
+
+### Proxmox's own CA, TLS errors, Proxmox zone (maintainer's report 2026-10-30)
+
+With a real Proxmox VE 9 every sync failed as "unreachable": Python 3.13 verifies
+strictly by RFC 5280 (`VERIFY_X509_STRICT`), and Proxmox's cluster CA has no keyUsage
+extension ("CA cert does not include key usage extension"). The tests had used a CA
+made by `trustme`, which has keyUsage, so they did not see it.
+
+- Only for a pasted CA that one flag is cleared; chain to exactly that CA, dates and
+  host name are still checked; without a pasted CA nothing changes (ADR 0031 addendum,
+  approved by the maintainer).
+- A refused certificate or failed handshake is its own sync code `tls`, with OpenSSL's
+  reason ("certificate rejected: CA cert does not include key usage extension";
+  quoted addresses left out), shown in the settings and the header's tooltip, stored
+  as `tls:<reason>` (no migration). Probes use the same reasoning; agents connect to
+  the console, so there is nothing to classify there.
+- The Proxmox form has a zone (a new host proposes its name); before, everything stood
+  in "cross-zone". Not one zone per node: zones decide access (ADR 0020) and come only
+  from the configuration.
+- Tests: `test_proxmox_tls.py` with a CA built like Proxmox's (critical CA:TRUE, key
+  identifiers, no keyUsage) and a local HTTPS server signed by it: the sync reads nodes,
+  a container and VMs; Python alone refuses that CA with exactly the reported reason;
+  another CA and a wrong host name are refused as `tls`, not `unreachable`; without a
+  pasted CA the system decides as before; the reason is stored and shown. Two of them
+  fail without the flag, one without the classification. UI: `syncError.test.tsx`,
+  `Proxmox.test.tsx`.
+- Tested by the maintainer against a real Proxmox VE 9: nodes, LXC and QEMU arrive.
 
 ### Standard alert rules (maintainer's suggestion 2026-10-30)
 

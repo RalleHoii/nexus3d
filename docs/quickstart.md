@@ -274,6 +274,12 @@ secret. Proxmox uses its own certificate authority by default: paste
 one, and refuses any other certificate). The secret is stored encrypted, never shown
 again and never exported; Nexus3d only sends `GET` to the version and the cluster's
 resources. VMs and containers appear running on their node, templates are left out.
+They stand in the zone chosen in the form (a new host proposes its own name; empty:
+"cross-zone").
+
+If the source says *tls*, the certificate was refused, with the reason next to it:
+paste `/etc/pve/pve-root-ca.pem`, and use the address or name the node's certificate
+was made for (by default the node's name and IP address).
 
 ## 3b. Servers in other networks (agent)
 
@@ -598,6 +604,7 @@ console never shows) are in the log: `docker compose logs nexus3d`.
 |---|---|
 | A source: *sync failed: unreachable* | The address and port, that the service runs, and that the Nexus3d container can reach it (a container's `localhost` is not the host's) |
 | *timeout* | The same, and whether a firewall drops instead of refusing |
+| *tls* | The certificate was refused (the reason is shown): paste the server's CA (Proxmox: `/etc/pve/pve-root-ca.pem`) and use the name or address its certificate is for |
 | *auth* | The token or credentials and their rights (Proxmox: a token with `PVEAuditor`, privilege separation as in section 3a) |
 | *invalid data* | It answered, but not like the API: the address points at a login page, a proxy or the web interface instead of the API |
 | *unsupported* | The version or kind; please report it with the version |

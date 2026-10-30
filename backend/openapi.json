@@ -6506,6 +6506,17 @@
             ],
             "title": "Last Sync At"
           },
+          "last_sync_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sync Detail"
+          },
           "last_sync_error": {
             "anyOf": [
               {
@@ -6707,7 +6718,8 @@
           "auth",
           "unsupported",
           "invalid_data",
-          "internal"
+          "internal",
+          "tls"
         ],
         "title": "SyncErrorCode",
         "type": "string"

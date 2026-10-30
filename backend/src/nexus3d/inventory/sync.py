@@ -232,9 +232,10 @@ def apply_sync(
     )
 
 
-def record_sync_failure(source: SourceRow, code: SyncErrorCode) -> None:
-    """Keep existing data; status samples age out to ``unknown`` via their TTL."""
-    source.last_sync_error = code.value
+def record_sync_failure(source: SourceRow, code: SyncErrorCode, detail: str | None = None) -> None:
+    """Keep existing data; status samples age out to ``unknown`` via their TTL.
+    ``detail``: a reason fit to show (TLS: OpenSSL's), stored as ``code:detail``."""
+    source.last_sync_error = f"{code.value}:{detail}"[:500] if detail else code.value
 
 
 def retire_unconfigured_sources(

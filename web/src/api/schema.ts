@@ -4634,6 +4634,8 @@ export interface components {
             kind: string;
             /** Last Sync At */
             last_sync_at: string | null;
+            /** Last Sync Detail */
+            last_sync_detail?: string | null;
             last_sync_error: components["schemas"]["SyncErrorCode"] | null;
             /**
              * Managed By
@@ -4705,7 +4707,7 @@ export interface components {
          *     credentials, hostnames or response bodies and are only written to server logs.
          * @enum {string}
          */
-        SyncErrorCode: "unreachable" | "timeout" | "auth" | "unsupported" | "invalid_data" | "internal";
+        SyncErrorCode: "unreachable" | "timeout" | "auth" | "unsupported" | "invalid_data" | "internal" | "tls";
         /**
          * TargetKind
          * @enum {string}

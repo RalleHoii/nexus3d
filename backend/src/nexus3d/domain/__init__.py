@@ -78,6 +78,8 @@ class SyncErrorCode(StrEnum):
     UNSUPPORTED = "unsupported"
     INVALID_DATA = "invalid_data"
     INTERNAL = "internal"
+    TLS = "tls"
+    """The certificate was refused or the TLS handshake failed (not "unreachable")."""
 
 
 class IncidentState(StrEnum):

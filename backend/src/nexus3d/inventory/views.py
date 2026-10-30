@@ -24,6 +24,9 @@ class SourceView(BaseModel):
     capabilities: list[Capability]
     last_sync_at: datetime | None
     last_sync_error: SyncErrorCode | None
+    last_sync_detail: str | None = None
+    """With ``tls``: why, in the TLS library's words (e.g. "certificate rejected: CA cert
+    does not include key usage extension"); addresses are left out."""
     managed_by: Literal["console", "file", "server"] = "server"
     """Where the source is configured: ``console`` can be edited in the console,
     ``file`` in ``nexus.yaml``, ``server`` by the installation (e.g. the demo)."""

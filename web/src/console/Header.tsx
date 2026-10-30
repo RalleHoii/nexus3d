@@ -42,7 +42,7 @@ function SourcesStatus({ stacked = false }: { stacked?: boolean }) {
           key={source.id}
           title={
             source.last_sync_error
-              ? `${source.name}: ${syncHint(source.last_sync_error)}`
+              ? `${source.name}: ${source.last_sync_detail ? `${source.last_sync_detail}; ` : ""}${syncHint(source.last_sync_error)}`
               : source.last_sync_at
                 ? `${source.name}: synced ${timeAgo(source.last_sync_at)}`
                 : `${source.name}: never synced`

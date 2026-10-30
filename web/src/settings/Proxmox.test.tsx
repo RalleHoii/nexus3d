@@ -87,4 +87,29 @@ describe("ProxmoxPanel", () => {
     );
     expect(screen.getByLabelText("Token secret (stored; enter to replace)")).toBeDefined();
   });
+
+  it("puts a host's nodes, VMs and containers in a zone: its name until one is chosen", async () => {
+    render(
+      <QueryClientProvider client={signedIn()}>
+        <ProxmoxPanel settings={settings} submitLabel="Save" />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "+ Add Proxmox host" }));
+    expect(screen.getByLabelText<HTMLInputElement>("Zone").value).toBe("pve");
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Home PVE" } });
+    expect(screen.getByLabelText<HTMLInputElement>("Zone").value).toBe("home-pve");
+    fireEvent.change(screen.getByLabelText("Zone"), { target: { value: "basement" } });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "pve-01" } });
+    expect(screen.getByLabelText<HTMLInputElement>("Zone").value).toBe("basement"); // chosen: kept
+    fireEvent.change(screen.getByLabelText("API address"), { target: { value: "https://pve.example:8006" } });
+    fireEvent.change(screen.getByLabelText("Token ID"), { target: { value: "nexus@pve!read" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(calls.some((c) => c.url === "/api/v1/settings/sources")).toBe(true);
+    });
+    const saved = calls.find((c) => c.url === "/api/v1/settings/sources")?.body as {
+      sources: { kind: string; name: string; zone: string | null }[];
+    };
+    expect(saved.sources.find((s) => s.kind === "proxmox")).toMatchObject({ name: "pve-01", zone: "basement" });
+  });
 });

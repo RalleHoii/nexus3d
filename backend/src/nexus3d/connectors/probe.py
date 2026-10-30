@@ -27,6 +27,7 @@ from nexus3d.connectors.base import (
     ResourceRecord,
     StatusObservation,
 )
+from nexus3d.connectors.tls import tls_failure
 from nexus3d.domain import Capability, RelationType, ResourceType, Status
 from nexus3d.domain.clock import Clock
 
@@ -317,16 +318,8 @@ async def tcp_check(host: str, port: int) -> tuple[Status, str]:
 
 
 def _connect_reason(exc: BaseException) -> str:
-    seen: BaseException | None = exc
-    for _ in range(10):  # the TLS error sits somewhere in the exception chain
-        if seen is None:
-            break
-        if isinstance(seen, ssl.SSLCertVerificationError):
-            return f"TLS error: {seen.verify_message}"
-        if isinstance(seen, ssl.SSLError) or "CERTIFICATE_VERIFY_FAILED" in str(seen):
-            return "TLS error: certificate not trusted"
-        seen = seen.__cause__ or seen.__context__
-    return "connection failed"
+    reason = tls_failure(exc)
+    return f"TLS error: {reason}" if reason else "connection failed"
 
 
 def evaluate_certificate(cert: Mapping[str, object], now: datetime) -> tuple[Status, str]:

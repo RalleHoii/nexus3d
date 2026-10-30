@@ -130,7 +130,15 @@ class ProxmoxConnector(Connector):
         self._clock = clock
         self._zone = zone
         self._ttl = ttl_seconds
-        verify: ssl.SSLContext | bool = ssl.create_default_context(cadata=ca) if ca else True
+        verify: ssl.SSLContext | bool = True
+        if ca:
+            verify = ssl.create_default_context(cadata=ca)
+            # Python 3.13 checks certificates by RFC 5280 strictly (VERIFY_X509_STRICT),
+            # which refuses Proxmox's own CA (/etc/pve/pve-root-ca.pem): it carries no
+            # keyUsage extension. Only for the CA the administrator pasted, that one rule
+            # is relaxed; the chain to exactly that CA, expiry and the host name are still
+            # checked (ADR 0031). Without a pasted CA the defaults stay as they are.
+            verify.verify_flags &= ~ssl.VERIFY_X509_STRICT
         # No proxy or certificate settings from the environment: the token goes only
         # to the address configured, verified as configured.
         self._client = http_client or httpx2.AsyncClient(

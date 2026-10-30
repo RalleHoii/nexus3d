@@ -46,3 +46,26 @@ among them the read-only `PVEAuditor`.
 - Proxmox appears in the city like Docker hosts, with load; incidents follow "runs on".
 - A token without `PVEAuditor` on `/` sees less; Nexus3d shows what it gets.
 - Storage, backups and HA state are not read yet; they can follow with more fixed paths.
+
+## Addendum (2026-10-30, maintainer's report from a real Proxmox VE 9)
+
+**Proxmox's own CA.** Python 3.13 verifies certificates strictly by RFC 5280
+(`ssl.VERIFY_X509_STRICT` in `ssl.create_default_context`). Proxmox's cluster CA
+(`/etc/pve/pve-root-ca.pem`, made with OpenSSL's `v3_ca`: critical `CA:TRUE` and key
+identifiers) carries no `keyUsage` extension, so every sync failed with "CA cert does
+not include key usage extension". Decision, approved by the maintainer: **only when a CA
+is pasted**, that one flag is cleared on the context built for it. Still checked: the
+chain up to exactly the pasted CA (no system CA, no other), validity dates and the host
+name or address. Still no "skip verification". Without a pasted CA nothing changes
+(the system's trust store, as before).
+
+**A refused certificate is not "unreachable".** A TLS failure now has its own sync code
+`tls`, with OpenSSL's reason (a fixed string of the library; addresses it quotes are
+left out), e.g. "certificate rejected: CA cert does not include key usage extension".
+The same reasoning names TLS failures of probes. Agents connect to the console, the
+console does not connect to them.
+
+**Zone.** Nodes, VMs and containers take the zone chosen in the form (a new host
+proposes its own name); without one they stand in "cross-zone". One zone per node was
+not taken: zones decide who sees what (ADR 0020) and come from the configuration, never
+from names the infrastructure reports.

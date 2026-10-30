@@ -10,6 +10,7 @@ const HINTS: Record<Code, string> = {
   unsupported: "this version or kind is not supported",
   invalid_data: "it answered, but not as expected: check that the address points at the API itself",
   internal: "an error in Nexus3d: see its log",
+  tls: "the secure connection was refused: paste the server's certificate authority (Proxmox: /etc/pve/pve-root-ca.pem) and use the name or address its certificate is for",
 };
 
 export function syncHint(code: Code): string {
