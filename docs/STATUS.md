@@ -1033,10 +1033,16 @@ Task 3 (bugs found by using it):
 - A long zone name pushed the list's source and tag columns off the screen (the zone
   column grew to 661 px) and ran under the detail panel's close button; it is now cut
   with an ellipsis (full text as a tooltip) and wraps in the panel.
-- The full end-to-end suite: 56 of 58 passed alone; `diagnosis.spec.ts` (an incident
-  click timed out) and `city-render.spec.ts` "Auto keeps shadows" (the software
-  renderer stalled) failed in the full run and passed when run on their own. Not
-  marked flaky; see the next entry when re-run.
+- The full end-to-end suite (59 tests) on this 4-CPU machine with software WebGL:
+  57 passed; "Auto keeps shadows" (`city-render.spec.ts`) and the incident click in
+  `diagnosis.spec.ts` timed out. Run alone, both pass. The same runs on `eaf8a06`
+  (before this pass) fail the same way (the full suite: "Auto keeps shadows" and
+  "renders without console errors"; the specs up to `diagnosis`: three of them), so
+  this is not new: the city, drawn in software, keeps the main thread busy for
+  seconds after a simulated outage, and tests with 3-second click timeouts or a
+  tight hover loop run out of time. Not marked flaky; to fix for good, either make
+  frames cheaper under software rendering or let these tests wait for an idle frame.
+  Open: check whether CI (also software WebGL) shows the same.
 
 Task 4, attack class by attack class against the code (details and residual risks in
 the threat model, T35–T39):
