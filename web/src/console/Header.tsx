@@ -14,56 +14,121 @@ import { syncHint } from "../ui/syncError";
 
 function Wordmark() {
   return (
-    <span className="inline-flex items-baseline gap-0.5 text-lg font-medium tracking-[-0.01em]">
+    <span className="inline-flex items-baseline gap-0.5 text-base font-medium tracking-[-0.01em] sm:text-lg">
       Nexus3d
       <span aria-hidden className="caret inline-block h-[0.18em] w-[0.55em] rounded-[1px] bg-ember" />
     </span>
   );
 }
 
-function SourcesStatus({ stacked = false }: { stacked?: boolean }) {
+/**
+ * The sources at a glance: a quiet dot while every source is read, a red count when one
+ * is not; the list (scrollable, any number of sources) opens on click.
+ */
+function SourcesButton() {
   const { data, isError } = useSources();
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const id = useId();
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: MouseEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    };
+    window.addEventListener("mousedown", close);
+    return () => {
+      window.removeEventListener("mousedown", close);
+    };
+  }, [open]);
   if (isError) {
     return (
-      <span className="mono-label flex items-center gap-2 text-down">
+      <span role="status" className="mono-label flex items-center gap-2 whitespace-nowrap text-down">
         <span aria-hidden className="h-1.5 w-1.5 rounded-[1px] bg-down" />
-        Backend unreachable
+        <span className="hidden sm:inline">Backend unreachable</span>
+        <span className="sm:hidden">Offline</span>
       </span>
     );
   }
-  if (!data) return <span className="mono-label text-faint">Connecting…</span>;
+  if (!data) return <span className="mono-label hidden text-faint sm:inline">Connecting…</span>;
+  const failing = data.filter((s) => s.last_sync_error);
+  const label =
+    failing.length > 0
+      ? `Sources: ${String(failing.length)} of ${String(data.length)} cannot be read`
+      : `Sources: all ${String(data.length)} read`;
   return (
-    <ul
-      className={stacked ? "flex flex-col items-start gap-1.5" : "flex min-w-0 items-center gap-4 overflow-hidden"}
-      aria-label="Sources"
+    <div
+      ref={root}
+      className="relative"
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !open) return;
+        event.stopPropagation();
+        setOpen(false);
+        trigger.current?.focus();
+      }}
     >
-      {data.map((source) => (
-        <li
-          key={source.id}
-          title={
-            source.last_sync_error
-              ? `${source.name}: ${source.last_sync_detail ? `${source.last_sync_detail}; ` : ""}${syncHint(source.last_sync_error)}`
-              : source.last_sync_at
-                ? `${source.name}: synced ${timeAgo(source.last_sync_at)}`
-                : `${source.name}: never synced`
-          }
-          className={`mono-label flex items-center gap-2 text-muted ${stacked ? "flex-wrap" : "whitespace-nowrap"}`}
+      <button
+        ref={trigger}
+        type="button"
+        aria-expanded={open}
+        aria-controls={id}
+        aria-label={label}
+        title={label}
+        onClick={() => {
+          setOpen((v) => !v);
+        }}
+        className={`mono-label flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md border px-1.5 sm:px-2 ${
+          failing.length > 0
+            ? "border-down/60 text-down"
+            : "border-transparent text-muted hover:border-line hover:text-fg aria-expanded:border-line"
+        }`}
+      >
+        <span aria-hidden className={`h-2 w-2 rounded-full ${failing.length > 0 ? "bg-down" : "bg-healthy"}`} />
+        {failing.length > 0 ? (
+          <span>
+            {failing.length}
+            <span className="hidden 2xl:inline"> of {data.length}</span>
+            <span className="hidden sm:inline"> failing</span>
+          </span>
+        ) : null}
+      </button>
+      {open ? (
+        <div
+          id={id}
+          role="dialog"
+          aria-label="Sources"
+          className="fixed inset-x-0 bottom-0 z-30 max-h-[70svh] overflow-y-auto rounded-lg border border-line-strong bg-raised p-3 shadow-[0_20px_60px_-20px_rgb(0_0_0/0.9)] md:absolute md:inset-x-auto md:bottom-auto md:right-0 md:top-full md:mt-2 md:max-h-[60vh] md:w-96"
         >
-          <span
-            aria-hidden
-            className={`h-1.5 w-1.5 rounded-full ${source.last_sync_error ? "bg-down" : "bg-healthy"}`}
-          />
-          <span className="text-fg normal-case">{source.name}</span>
-          {source.last_sync_error ? (
-            <span className="text-down">sync failed: {source.last_sync_error.replace("_", " ")}</span>
-          ) : source.last_sync_at ? (
-            <span className={stacked ? "" : "hidden 2xl:inline"}>synced {timeAgo(source.last_sync_at)}</span>
-          ) : (
-            <span className={stacked ? "" : "hidden 2xl:inline"}>never synced</span>
-          )}
-        </li>
-      ))}
-    </ul>
+          <p className="mono-label mb-2 text-faint">
+            {failing.length > 0
+              ? `${String(failing.length)} of ${String(data.length)} sources cannot be read`
+              : `All ${String(data.length)} sources read`}
+          </p>
+          <ul aria-label="Sources" className="space-y-2">
+            {[...failing, ...data.filter((s) => !s.last_sync_error)].map((source) => (
+              <li key={source.id} className="flex items-start gap-2 text-sm">
+                <span
+                  aria-hidden
+                  className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${source.last_sync_error ? "bg-down" : "bg-healthy"}`}
+                />
+                <span className="min-w-0">
+                  <span className="block truncate text-fg">{source.name}</span>
+                  <span className={`block text-xs ${source.last_sync_error ? "text-down" : "text-faint"}`}>
+                    {source.last_sync_error
+                      ? `cannot be read (${source.last_sync_error.replace("_", " ")}): ${
+                          source.last_sync_detail ? `${source.last_sync_detail}; ` : ""
+                        }${syncHint(source.last_sync_error)}`
+                      : source.last_sync_at
+                        ? `read ${timeAgo(source.last_sync_at)}`
+                        : "not read yet"}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -138,11 +203,11 @@ export type View = "city" | "3d" | "list" | "audit";
 const VIEW_LABEL: Record<View, string> = { city: "City", "3d": "Topology", list: "List", audit: "Audit" };
 
 /**
- * What does not fit goes into "More": below 1536 px the sources, below 1280 px also the
- * update note, the assistant, settings, the account and signing out. A disclosure (not an ARIA menu):
+ * What does not fit goes into "More": below 1280 px the update note, the assistant,
+ * settings, the account and signing out. A disclosure (not an ARIA menu):
  * its entries are plain buttons in the tab order; Escape and a click outside close it.
  */
-function MoreMenu({ children, alert }: { children: (close: () => void) => ReactNode; alert: boolean }) {
+function MoreMenu({ children }: { children: (close: () => void) => ReactNode }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -160,7 +225,7 @@ function MoreMenu({ children, alert }: { children: (close: () => void) => ReactN
   return (
     <div
       ref={root}
-      className="relative 2xl:hidden"
+      className="relative xl:hidden"
       onKeyDown={(event) => {
         if (event.key !== "Escape" || !open) return;
         event.stopPropagation();
@@ -173,17 +238,16 @@ function MoreMenu({ children, alert }: { children: (close: () => void) => ReactN
         type="button"
         aria-expanded={open}
         aria-controls={id}
-        aria-label={alert ? "More: a source cannot be read" : "More"}
-        title="Sources, assistant, settings and account"
+        aria-label="More"
+        title="Assistant, settings and account"
         onClick={() => {
           setOpen((v) => !v);
         }}
-        className="relative flex h-8 w-8 items-center justify-center rounded-md border border-line text-muted hover:border-line-strong hover:text-fg aria-expanded:border-line-strong aria-expanded:text-fg"
+        className="relative flex h-8 w-7 items-center justify-center rounded-md border border-line sm:w-8 text-muted hover:border-line-strong hover:text-fg aria-expanded:border-line-strong aria-expanded:text-fg"
       >
         <svg aria-hidden viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.5">
           <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />
         </svg>
-        {alert ? <span aria-hidden className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-down ring-2 ring-bg" /> : null}
       </button>
       {open ? (
         <div
@@ -233,7 +297,6 @@ export function Header({ view, onView, canRender3d, onAdd, onPalette, onSettings
   assistant?: { open: boolean; toggle: () => void } | null;
 }) {
   const can = useCan();
-  const failing = useSources().data?.some((s) => s.last_sync_error) ?? false;
   return (
     // One row from 768 px; below, the view switch takes a second row of its own. Never
     // wider than the screen: what does not fit is under "More".
@@ -259,14 +322,14 @@ export function Header({ view, onView, canRender3d, onAdd, onPalette, onSettings
           </button>
         ))}
       </div>
-      <div className="ml-auto flex min-w-0 items-center gap-1.5 md:ml-0 md:gap-3">
+      <div className="ml-auto flex min-w-0 items-center gap-1 sm:gap-1.5 md:ml-0 md:gap-3">
         {can.change ? (
           <button
             type="button"
             onClick={onAdd}
             aria-keyshortcuts="N"
             title="Add (N)"
-            className="flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md bg-ember px-2.5 text-sm font-medium text-bg hover:brightness-110"
+            className="flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md bg-ember px-2 text-sm font-medium text-bg hover:brightness-110 sm:px-2.5"
           >
             <span aria-hidden>+</span>
             <span className="sr-only sm:not-sr-only">Add</span>
@@ -277,28 +340,29 @@ export function Header({ view, onView, canRender3d, onAdd, onPalette, onSettings
           onClick={onPalette}
           aria-keyshortcuts="Control+K Meta+K"
           title={`Search or run (${MOD}K)`}
-          className="flex h-8 items-center gap-2 whitespace-nowrap rounded-md border border-line px-2 text-left text-sm text-faint hover:border-line-strong hover:text-muted md:px-2.5 lg:w-48 2xl:w-56"
+          className="flex h-8 items-center gap-2 whitespace-nowrap rounded-md border border-line px-1.5 text-left text-sm text-faint hover:border-line-strong hover:text-muted sm:px-2 md:px-2.5 lg:w-48 2xl:w-56"
         >
           <svg aria-hidden viewBox="0 0 16 16" className="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.5">
             <circle cx="7" cy="7" r="4.25" />
             <path d="m10.25 10.25 3.25 3.25" />
           </svg>
-          <span className="sr-only flex-1 md:not-sr-only">Search<span className="hidden lg:inline"> or run…</span></span>
+          {/* not-sr-only sets white-space back to normal: kept on one line here. */}
+          <span className="sr-only min-w-0 flex-1 truncate md:not-sr-only md:whitespace-nowrap">
+            Search<span className="hidden lg:inline"> or run…</span>
+          </span>
           <kbd className="hidden font-mono text-[11px] lg:inline">{MOD}K</kbd>
         </button>
         <SimulationMenu />
         <AlertBell onSettings={onAlertSettings} />
       </div>
-      <div className="flex shrink-0 items-center gap-1.5 md:ml-auto md:gap-3">
+      <div className="flex shrink-0 items-center gap-1 sm:gap-1.5 md:ml-auto md:gap-3">
+        <SourcesButton />
         <div className="hidden min-w-0 items-center gap-3 xl:flex 2xl:gap-4">
           {can.admin ? <UpdateNote /> : null}
-          <div className="hidden min-w-0 2xl:block">
-            <SourcesStatus />
-          </div>
           {assistant ? <AssistantButton assistant={assistant} /> : null}
           <UserMenu onSettings={onSettings} onAccount={onAccount} />
         </div>
-        <MoreMenu alert={failing}>
+        <MoreMenu>
           {(close) => (
             <>
               {can.admin ? (
@@ -306,8 +370,7 @@ export function Header({ view, onView, canRender3d, onAdd, onPalette, onSettings
                   <UpdateNote />
                 </div>
               ) : null}
-              <SourcesStatus stacked />
-              <div className="flex flex-col items-stretch gap-2 border-t border-line pt-3 xl:hidden">
+              <div className="flex flex-col items-stretch gap-2">
                 {assistant ? <AssistantButton assistant={assistant} onDone={close} /> : null}
                 <UserMenu
                   stacked

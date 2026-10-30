@@ -275,7 +275,7 @@ export function AlertBell({ onSettings }: { onSettings: (() => void) | null }) {
         onClick={() => {
           setShown((v) => !v);
         }}
-        className={`flex h-8 items-center gap-1.5 rounded-md border px-2 ${firing > 0 ? "border-down/60 text-down" : "border-line text-muted hover:border-line-strong hover:text-fg"}`}
+        className={`flex h-8 items-center gap-1.5 rounded-md border px-1.5 sm:px-2 ${firing > 0 ? "border-down/60 text-down" : "border-line text-muted hover:border-line-strong hover:text-fg"}`}
       >
         <svg aria-hidden viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.5">
           <path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1.25 1.25H2.75z" />

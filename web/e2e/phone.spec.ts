@@ -69,23 +69,37 @@ for (const width of WIDTHS) {
     expect(report).toEqual({ wide: 0, outside: [], overlaps: [] });
     expect((await header.boundingBox())?.height).toBeLessThanOrEqual(width < 768 ? 90 : 48);
 
-    // Every function stays reachable: inline, or under "More" (all of it below 1280 px,
-    // the sources below 1536 px), which opens and closes from the keyboard.
-    const more = header.getByRole("button", { name: /^More/ });
-    await more.focus();
-    await page.keyboard.press("Enter");
-    await expect(more).toHaveAttribute("aria-expanded", "true");
-    const panel = page.locator(`[id="${(await more.getAttribute("aria-controls")) ?? ""}"]`);
-    const box = await panel.boundingBox();
-    expect(box && box.x >= 0 && box.x + box.width <= width).toBe(true);
-    await expect(panel.getByRole("list", { name: "Sources" })).toBeVisible();
+    // The sources: one small control at every width, their list on click.
+    const sources = header.getByRole("button", { name: /^Sources: / });
+    await sources.click();
+    const list = page.getByRole("dialog", { name: "Sources" });
+    await expect(list.getByRole("list", { name: "Sources" })).toBeVisible();
+    const listBox = await list.boundingBox();
+    expect(listBox && listBox.x >= 0 && listBox.x + listBox.width <= width).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(sources).toBeFocused();
+
+    // Every function stays reachable: inline, or under "More" below 1280 px, which
+    // opens and closes from the keyboard.
+    if (width < 1280) {
+      const more = header.getByRole("button", { name: "More" });
+      await more.focus();
+      await page.keyboard.press("Enter");
+      await expect(more).toHaveAttribute("aria-expanded", "true");
+      const panel = page.locator(`[id="${(await more.getAttribute("aria-controls")) ?? ""}"]`);
+      const box = await panel.boundingBox();
+      expect(box && box.x >= 0 && box.x + box.width <= width).toBe(true);
+    }
     for (const name of ["Settings", "Sign out"]) {
       await expect(header.getByRole("button", { name, exact: true })).toBeVisible();
     }
     await expect(header.getByRole("button", { name: /^Account of/ })).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(more).toHaveAttribute("aria-expanded", "false");
-    await expect(more).toBeFocused();
+    if (width < 1280) {
+      const more = header.getByRole("button", { name: "More" });
+      await page.keyboard.press("Escape");
+      await expect(more).toHaveAttribute("aria-expanded", "false");
+      await expect(more).toBeFocused();
+    }
     for (const name of [/^Simulate/, /^Alerts/, /^Search/, /^Add$/]) {
       await expect(header.getByRole("button", { name })).toBeVisible();
     }
@@ -127,3 +141,38 @@ test("a very long name or zone stays inside the list and the panel", async ({ pa
     await apiCall(page, "DELETE", `/api/v1/inventory/manual/${added.source}/${name}`);
   }
 });
+
+// Many sources, some failing (maintainer's homelab): the header keeps to one small
+// control, never a list that widens the page.
+for (const width of [320, 768, 1024, 1280, 1440, 2000]) {
+  test(`many sources keep the header in shape at ${String(width)} px`, async ({ page }) => {
+    const now = new Date().toISOString();
+    const sources = Array.from({ length: 14 }, (_, i) => ({
+      id: `00000000-0000-7000-8000-${String(i).padStart(12, "0")}`,
+      name: `docker-host-with-a-long-name-${String(i)}`,
+      kind: "docker",
+      capabilities: ["sync_resources"],
+      last_sync_at: now,
+      last_sync_error: i < 3 ? "tls" : null,
+      last_sync_detail: i < 3 ? "certificate rejected: certificate has expired" : null,
+      managed_by: "console",
+    }));
+    await page.route("**/api/v1/sources", (route) => route.fulfill({ json: sources }));
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/");
+    const button = page.locator("header").getByRole("button", { name: "Sources: 3 of 14 cannot be read" });
+    await expect(button).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+    const header = await page.locator("header").boundingBox();
+    expect(header?.height).toBeLessThanOrEqual(width < 768 ? 90 : 48);
+    const box = await button.boundingBox();
+    expect(box && box.x >= 0 && box.x + box.width <= width).toBe(true);
+    await button.click();
+    const dialog = page.getByRole("dialog", { name: "Sources" });
+    await expect(dialog.getByRole("listitem")).toHaveCount(14);
+    const shown = await dialog.boundingBox();
+    expect(shown && shown.x >= 0 && shown.x + shown.width <= width && shown.y + shown.height <= 800).toBe(true);
+    // The list scrolls inside itself.
+    expect(await dialog.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  });
+}

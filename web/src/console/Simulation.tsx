@@ -65,7 +65,7 @@ export function SimulationMenu() {
           setOpen((v) => !v);
         }}
         title="Simulate"
-        className="mono-label flex h-8 items-center gap-1 whitespace-nowrap rounded-md border border-line px-2 text-muted hover:border-line-strong hover:text-fg aria-expanded:border-line-strong aria-expanded:text-fg sm:px-2.5"
+        className="mono-label flex h-8 items-center gap-1 whitespace-nowrap rounded-md border border-line px-1.5 text-muted sm:px-2 hover:border-line-strong hover:text-fg aria-expanded:border-line-strong aria-expanded:text-fg sm:px-2.5"
       >
         <svg aria-hidden viewBox="0 0 16 16" className="h-3.5 w-3.5 sm:hidden" fill="none" stroke="currentColor" strokeWidth="1.5">
           <path d="M6 2h4M6.75 2v4.5L3 13a1 1 0 0 0 .87 1.5h8.26A1 1 0 0 0 13 13L9.25 6.5V2" />

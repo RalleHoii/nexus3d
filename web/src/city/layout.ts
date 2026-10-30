@@ -3,7 +3,10 @@ import { SHARED_ZONE } from "../topology/layout";
 import { LAYER_OF, LAYERS } from "../topology/vocabulary";
 
 /**
- * The city (ADR 0018): one district per zone, in a grid; inside, rows of buildings
+ * The city (ADR 0018): one district per zone, in a grid; resources without a zone get a
+ * district per source (a Docker host, a Proxmox cluster) instead of one heap, which is
+ * only a way to draw them: their zone, and so who sees them (ADR 0020), is unchanged.
+ * Inside, rows of buildings
  * by layer from the front (edge) to the back (infra). A row holds at most
  * `PER_ROW` buildings (more in a large district, so it stays roughly square), then
  * the layer continues in a second row behind it. Pure and
@@ -55,13 +58,20 @@ export function dependents(relations: readonly Relation[]): Map<string, number> 
 export interface Lot {
   x: number;
   z: number;
+  /** The key of its district. */
+  district: string;
   /** Position within its row; staggers the labels of neighbours. */
   slot: number;
   shape: Shape;
 }
 
 export interface District {
+  /** Unique: the zone, or the source for resources without a zone. */
+  key: string;
+  /** Shown on the district: the zone's or the source's name. */
   name: string;
+  /** The zone it stands for; null for resources without a zone. */
+  zone: string | null;
   minX: number;
   maxX: number;
   minZ: number;
@@ -79,11 +89,17 @@ function compare(a: Resource, b: Resource): number {
   return a.type.localeCompare(b.type) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
 }
 
+/** Key prefix of the districts of resources without a zone (cannot be a zone name). */
+const UNZONED = "\u0000";
+
+/** Zones first, in natural order; then the districts of sources without a zone. */
 function zoneOrder(a: string, b: string): number {
-  if (a === SHARED_ZONE) return 1;
-  if (b === SHARED_ZONE) return -1;
+  const ua = a.startsWith(UNZONED);
+  const ub = b.startsWith(UNZONED);
+  if (ua !== ub) return ua ? 1 : -1;
   return a.localeCompare(b, undefined, { numeric: true });
 }
+
 
 /** Buildings per row: PER_ROW, or about the square root of a large district. */
 export function perRow(count: number): number {
@@ -105,12 +121,15 @@ export function cityLayout(
   resources: readonly Resource[],
   declared: readonly string[] = [],
   relations: readonly Relation[] = [],
+  /** Source id -> name: without it, everything without a zone shares one district. */
+  sourceNames: ReadonlyMap<string, string> = new Map(),
 ): City {
   const leaning = dependents(relations);
   const byZone = new Map<string, Resource[]>();
   for (const name of declared) byZone.set(name, []);
   for (const r of resources) {
-    const zone = r.zone ?? SHARED_ZONE;
+    const source = sourceNames.get(r.source_id);
+    const zone = r.zone ?? `${UNZONED}${source ?? SHARED_ZONE}`;
     const list = byZone.get(zone);
     if (list) list.push(r);
     else byZone.set(zone, [r]);
@@ -144,11 +163,14 @@ export function cityLayout(
         row.forEach((r, slot) => {
           const base = SHAPE[r.type];
           const shape = { ...base, h: base.h * stature(leaning.get(r.id) ?? 0) };
-          lots.set(r.id, { x: x0 + offset + (slot + 0.5) * LOT, z, slot, shape });
+          lots.set(r.id, { x: x0 + offset + (slot + 0.5) * LOT, z, district: block.name, slot, shape });
         });
       });
+      const unzoned = block.name.startsWith(UNZONED);
       districts.push({
-        name: block.name,
+        key: block.name,
+        name: unzoned ? block.name.slice(UNZONED.length) : block.name,
+        zone: unzoned ? null : block.name,
         minX: x0 - PADDING,
         maxX: x0 + block.width + PADDING,
         minZ: z0 - PADDING,

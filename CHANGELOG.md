@@ -78,6 +78,9 @@ First version for self-hosters.
   address. Every channel's failure carries a fixed hint; a test button for web push.
   Names of channels, rules and hosts are lowercased as typed ("Test" was refused, as
   the form's own check was ignored by browsers).
+- A clearer city with many sources: a district per source for resources without a
+  zone, networks hidden unless asked for, fewer lines and labels; the header shows the
+  sources as one dot (red with a count when one fails) with a scrollable list.
 - Proxmox: the connector trusts Proxmox's own CA when it is pasted (it has no keyUsage
   extension, which Python 3.13 refused); a refused certificate shows as *tls* with the
   reason instead of *unreachable*; the form sets the zone of a host's resources.

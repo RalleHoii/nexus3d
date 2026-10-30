@@ -170,3 +170,22 @@ a socket proxy (ADR 0014) cannot read stats, so only agents report load.
   but denser (0.62).
 - The load column has a colour of its own per theme, apart from arcs, status and
   selection.
+
+## Addendum (2026-10-30, maintainer's report from a real homelab)
+
+With six Docker and Proxmox sources and no zones, the city was one district of about a
+hundred buildings, every Compose network a labelled building with a line from each of
+its containers, and the lines from every container to its host made a net. Decided at
+the maintainer's request:
+
+- **Districts:** resources without a zone stand in a district per source (labelled
+  "<source> · no zone"), after the zones. Only drawn so: their zone, and so who sees
+  them (ADR 0020), is unchanged.
+- **Networks** are left out of the city unless "Show networks" is ticked in the legend
+  (kept in this browser); the list and the topology show them.
+- **Lines on the ground** (runs on, member of) within one district are drawn only for
+  the selection or focus; between districts always.
+- **Labels:** from afar only hosts, failures (down, degraded) and the selection
+  ("unknown" is no failure: a network, a device without a check); where labels would
+  cover each other the more important one stays (selection, down, degraded, district,
+  host, the rest).

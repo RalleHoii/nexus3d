@@ -4,7 +4,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Color, Fog, Vector3 } from "three";
 
 import type { Load, Resource, Topology } from "../api/client";
-import { useLoad } from "../api/queries";
+import { useLoad, useSources } from "../api/queries";
 import { type Anchor, Animator, CameraRig,
   FocusRig, DragLine, LabelLayer, LabelProjector, TestProbe } from "../scene/common";
 import { CLICK_SLOP, type Drag, type Point2, useRightClick } from "../scene/gestures";
@@ -25,6 +25,7 @@ const Effects = lazy(() => import("./Effects"));
 
 const NO_COLORS: ReadonlyMap<string, string> = new Map();
 const NO_ZONES: readonly string[] = [];
+const NETWORKS_KEY = "city-networks";
 /** Healthy buildings other than hosts are named only nearby (and when hovered). */
 const NEAR = 30;
 /** How long the buildings take to rise on the first view, all together. */
@@ -93,6 +94,8 @@ function Legend({
   onEffects,
   slow,
   loads,
+  networks,
+  onNetworks,
 }: {
   light: boolean;
   effects: EffectsChoice;
@@ -100,6 +103,9 @@ function Legend({
   slow: boolean;
   /** Whether any building shows load. */
   loads: boolean;
+  /** How many networks there are, and whether they are drawn. */
+  networks: { count: number; shown: boolean };
+  onNetworks: (shown: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -128,6 +134,20 @@ function Legend({
               ? "The column of light on the front: the share of its host's CPU in use (another colour from 85 %), where an agent or the demo measures it; the details list CPU and memory."
               : "No source reports load yet; with an agent, a column of light shows the CPU in use."}
           </p>
+          {networks.count > 0 ? (
+            <label className="mt-3 flex items-center gap-2 text-fg">
+              <input
+                type="checkbox"
+                checked={networks.shown}
+                onChange={(e) => {
+                  onNetworks(e.target.checked);
+                }}
+                className="accent-[var(--ember)]"
+              />
+              Show networks ({networks.count})
+              <span className="text-faint">: Docker creates one per project; the list shows them</span>
+            </label>
+          ) : null}
           <fieldset className="mt-3">
             <legend className="mb-1 text-fg">Effects</legend>
             <div className="flex gap-1">
@@ -211,9 +231,18 @@ export default function CityScene({
   const loadColors = useMemo(() => ({ normal: theme.scene.load[0], hot: theme.scene.load[1] }), [theme]);
   const animate = useMemo(() => !prefersReducedMotion(), []);
   const shownIds = focusIds ?? visibleIds;
+  // Networks (Docker makes one per Compose project) are left out unless asked for: as
+  // buildings they crowded the city and added a line from every container.
+  const [networks, setNetworks] = useState(() => recall(NETWORKS_KEY) === "on");
+  const sources = useSources().data;
+  const sourceNames = useMemo(() => new Map((sources ?? []).map((s) => [s.id, s.name])), [sources]);
+  const drawn = useMemo(
+    () => (networks ? topology.resources : topology.resources.filter((r) => r.type !== "network")),
+    [topology.resources, networks],
+  );
   const city = useMemo(
-    () => cityLayout(topology.resources, declaredZones, topology.relations),
-    [topology.resources, declaredZones, topology.relations],
+    () => cityLayout(drawn, declaredZones, topology.relations, sourceNames),
+    [drawn, declaredZones, topology.relations, sourceNames],
   );
   const [effects, setEffects] = useEffectsChoice();
   const [slow, setSlow] = useState(false);
@@ -329,27 +358,32 @@ export default function CityScene({
   const elements = useRef(new Map<string, HTMLElement>());
   const anchors = useMemo(() => {
     const result: Anchor[] = city.districts.map((d) => ({
-      key: `zone:${d.name}`,
+      key: `zone:${d.key}`,
       x: d.minX + 0.3,
       y: BASE,
       z: d.maxZ - 0.3,
       centered: false,
       dimmed: false,
+      priority: 60,
       content: (
         <span className="mono-label flex items-center gap-1.5 pt-1 text-muted">
-          {zoneColors.get(d.name) ? (
-            <span aria-hidden className="h-2 w-2 rounded-full" style={{ background: zoneColors.get(d.name) }} />
+          {d.zone && zoneColors.get(d.zone) ? (
+            <span aria-hidden className="h-2 w-2 rounded-full" style={{ background: zoneColors.get(d.zone) }} />
           ) : null}
           {d.name}
+          {d.zone === null ? <span className="normal-case text-faint">· no zone</span> : null}
         </span>
       ),
     }));
     for (const r of topology.resources) {
       const lot = city.lots.get(r.id);
       if (!lot) continue;
-      // Hosts and what needs attention are named from afar, the rest nearby. The
-      // hovered one is shown by the projector (`always`), so hovering redraws no label.
-      const always = r.type === "host" || r.status !== "healthy" || r.id === selectedId;
+      // Hosts, failures and the selection are named from afar, the rest nearby ("unknown"
+      // is no failure: a network or a device without a check). Where labels would
+      // cover each other, the more important one stays. The hovered one is shown by
+      // the projector (`always`), so hovering redraws no label.
+      const failing = r.status === "down" || r.status === "degraded";
+      const always = r.type === "host" || failing || r.id === selectedId;
       result.push({
         key: `resource:${r.id}`,
         x: lot.x,
@@ -358,6 +392,8 @@ export default function CityScene({
         centered: true,
         dimmed: !shownIds.has(r.id),
         near: always ? undefined : NEAR,
+        priority:
+          r.id === selectedId ? 90 : r.status === "down" ? 80 : r.status === "degraded" ? 70 : r.type === "host" ? 50 : 10,
         content: <LabelChip resource={r} />,
       });
     }
@@ -439,13 +475,13 @@ export default function CityScene({
         <Streets scene={scene} span={span} shadows={full} onClick={deselect} onMenu={zoneMenuAt(null)} />
         {city.districts.map((d) => (
           <DistrictBlock
-            key={d.name}
+            key={d.key}
             district={d}
             scene={scene}
-            outline={zoneColors.get(d.name) ?? scene.edge}
+            outline={(d.zone && zoneColors.get(d.zone)) || scene.edge}
             shadows={full}
             onClick={deselect}
-            onMenu={zoneMenuAt(d.name)}
+            onMenu={zoneMenuAt(d.zone)}
           />
         ))}
         <StreetLamps districts={city.districts} scene={scene} glow={!theme.light} />
@@ -505,7 +541,18 @@ export default function CityScene({
         ) : null}
       </Canvas>
       <LabelLayer anchors={anchors} elements={elements} />
-      <Legend light={theme.light} effects={effects} onEffects={setEffects} slow={slow} loads={topology.resources.some((r) => shownIds.has(r.id) && shareOf(load.get(r.id)) !== null)} />
+      <Legend
+        light={theme.light}
+        effects={effects}
+        onEffects={setEffects}
+        slow={slow}
+        loads={topology.resources.some((r) => shownIds.has(r.id) && shareOf(load.get(r.id)) !== null)}
+        networks={{ count: topology.resources.filter((r) => r.type === "network").length, shown: networks }}
+        onNetworks={(shown) => {
+          setNetworks(shown);
+          remember(NETWORKS_KEY, shown ? "on" : null);
+        }}
+      />
     </div>
   );
 }

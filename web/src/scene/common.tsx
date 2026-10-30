@@ -30,6 +30,9 @@ export interface Anchor {
   content: ReactNode;
   /** Shown only while the camera is closer than this (city labels nearby). */
   near?: number;
+  /** With priorities, a label that would cover one of higher priority is hidden
+   * (decluttering); without, every label on screen is shown. */
+  priority?: number;
 }
 
 export type AnchorElements = RefObject<Map<string, HTMLElement>>;
@@ -77,17 +80,48 @@ export function LabelProjector({
   useEffect(() => {
     invalidate();
   }, [anchors, always, invalidate]);
+  // Highest priority first; the hovered label goes before all.
+  const ordered = useMemo(
+    () =>
+      anchors.some((a) => a.priority !== undefined)
+        ? [...anchors].sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0))
+        : null,
+    [anchors],
+  );
+  // Label sizes, measured once per label (reading them every frame forces layout).
+  const sizes = useRef(new Map<string, [number, number]>());
+  useEffect(() => {
+    sizes.current.clear();
+  }, [anchors]);
   useFrame(({ camera, size }) => {
-    for (const a of anchors) {
+    const placed: [number, number, number, number][] = [];
+    const list = ordered ? [...(always ? anchors.filter((a) => a.key === always) : []), ...ordered] : anchors;
+    const done = new Set<string>();
+    for (const a of list) {
+      if (done.has(a.key)) continue;
+      done.add(a.key);
       const el = elements.current.get(a.key);
       if (!el) continue;
       v.set(a.x, a.y, a.z);
       const close = a.near === undefined || a.key === always || camera.position.distanceTo(v) < a.near;
       v.project(camera);
-      const onScreen = close && v.z < 1 && Math.abs(v.x) <= 1.1 && Math.abs(v.y) <= 1.1;
-      el.style.visibility = onScreen ? "visible" : "hidden";
+      let onScreen = close && v.z < 1 && Math.abs(v.x) <= 1.1 && Math.abs(v.y) <= 1.1;
       const px = ((v.x + 1) / 2) * size.width;
       const py = ((1 - v.y) / 2) * size.height;
+      if (onScreen && ordered) {
+        let wh = sizes.current.get(a.key);
+        if (!wh) {
+          wh = [el.offsetWidth, el.offsetHeight];
+          sizes.current.set(a.key, wh);
+        }
+        const [w, h] = wh;
+        const left = a.centered ? px - w / 2 : px;
+        const top = a.centered ? py - h / 2 : py;
+        const box: [number, number, number, number] = [left - 2, top - 1, left + w + 2, top + h + 1];
+        if (placed.some((p) => box[0] < p[2] && p[0] < box[2] && box[1] < p[3] && p[1] < box[3])) onScreen = false;
+        else placed.push(box);
+      }
+      el.style.visibility = onScreen ? "visible" : "hidden";
       el.style.transform = `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px)${a.centered ? " translate(-50%, -50%)" : ""}`;
     }
   });

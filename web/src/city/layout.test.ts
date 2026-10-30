@@ -105,6 +105,31 @@ describe("the city layout (ADR 0018)", () => {
     expect(city.districts.map((d) => d.name)).toEqual(["zone-2", "zone-10", SHARED_ZONE]);
   });
 
+  it("gives resources without a zone a district per source, after the zones (not one heap)", () => {
+    const of = (id: string, type: ResourceType, zone: string | null, source: string) => ({
+      ...resource(id, type, zone),
+      source_id: source,
+    });
+    const resources = [
+      of("h1", "host", null, "s-nexus"), of("c1", "container", null, "s-nexus"),
+      of("h2", "host", null, "s-proxy"), of("c2", "container", null, "s-proxy"),
+      of("x", "host", "lab", "s-lab"),
+    ];  
+    const names = new Map([["s-nexus", "docker-nexus01"], ["s-proxy", "docker-proxy01"], ["s-lab", "lab"]]);
+    const city = cityLayout(resources, [], [], names);
+    expect(city.districts.map((d) => [d.name, d.zone])).toEqual([
+      ["lab", "lab"],
+      ["docker-nexus01", null],
+      ["docker-proxy01", null],
+    ]);
+    // A source named like a zone is still another district.
+    const clash = cityLayout([of("y", "host", null, "s-lab"), ...resources.slice(4)], [], [], names);
+    expect(new Set(clash.districts.map((d) => d.key)).size).toBe(2);
+    const nexus = city.districts.find((d) => d.name === "docker-nexus01");
+    expect(city.lots.get("c1")?.district).toBe(nexus?.key);
+    expect(overlaps(city)).toEqual([]);
+  });
+
   it("knows a shape for every type, lower than wide for flat ones", () => {
     for (const type of RESOURCE_TYPES) expect(SHAPE[type].h).toBeGreaterThan(0);
     expect(SHAPE.website.h).toBeGreaterThan(SHAPE.certificate.h);

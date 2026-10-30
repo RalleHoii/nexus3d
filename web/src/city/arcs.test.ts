@@ -37,9 +37,9 @@ describe("what moves in the city (review M8b #3)", () => {
   it("is still while nothing is selected and nothing is down", () => {
     const groups = classifyArcs(relations, city, byId, all, null, null);
     expect(groups.curves.normal).toHaveLength(1);
-    expect(groups.ground).toHaveLength(1);
     expect(moving(groups, resources, all)).toBe(false);
   });
+
 
   it("is still when the selection has no arcs", () => {
     expect(moving(classifyArcs(relations, city, byId, all, "lone", null), resources, all)).toBe(false);
@@ -54,6 +54,23 @@ describe("what moves in the city (review M8b #3)", () => {
     expect(moving(groups, down, all)).toBe(true);
     // Dimmed by a filter: no ring, nothing moves.
     expect(moving(groups, down, new Set(["app", "db"]))).toBe(false);
+  });
+});
+
+describe("lines on the ground", () => {
+  it("are drawn within a district only for the selection, between districts always", () => {
+    // Same district (no zone, one source): the district says where it runs.
+    expect(classifyArcs(relations, city, byId, all, null, null).ground).toHaveLength(0);
+    expect(classifyArcs(relations, city, byId, all, "app", null).ground).toHaveLength(1);
+    expect(classifyArcs(relations, city, byId, all, null, new Set(["app", "box"])).ground).toHaveLength(1);
+    // A VM in one zone that runs on a host in another: always shown.
+    const apart = [{ ...resource("vm", "vm"), zone: "lab" }, { ...resource("node", "host"), zone: "rack" }];
+    const apartCity = cityLayout(apart);
+    const lines = classifyArcs(
+      [relation("vm", "node", "runs_on")], apartCity, new Map(apart.map((r) => [r.id, r])),
+      new Set(["vm", "node"]), null, null,
+    );  
+    expect(lines.ground).toHaveLength(1);
   });
 });
 

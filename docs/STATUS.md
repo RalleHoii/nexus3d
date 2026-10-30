@@ -1020,6 +1020,27 @@ words were shown as they were.
 - Tests: every `pattern` in the console is compiled with the `v` flag; a channel
   typed as "My Phone" is sent as "my-phone"; both fail without the fix.
 
+### A clearer city and a quiet header (maintainer's report from the homelab 2026-10-30)
+
+With six real sources (Docker hosts, Proxmox, websites) and no zones the city was one
+heap of about a hundred buildings with a net of lines and a label on every Compose
+network, and the header listed every source with "synced … ago" until the page was
+wider than the screen (the console was cut off on the left).
+
+- City (ADR 0018 addendum): a district per source for resources without a zone;
+  networks hidden unless "Show networks" in the legend; ground lines within a district
+  only for the selection; labels from afar only for hosts, failures and the selection,
+  and where they would overlap the more important one stays.
+- Header: one small control for the sources: a green dot while all are read, a red
+  count ("3 failing") when not; the list (failing first, with the reason, scrollable,
+  a bottom sheet on phones) opens on click. It no longer widens the page at any width.
+- Found on the way: at 1280 px the search button wrapped into three lines
+  (`not-sr-only` resets `white-space`).
+- Tests: `layout.test.ts` (a district per source, keys apart from zone names),
+  `arcs.test.ts` (ground lines), `Header.test.tsx` (30 sources), `e2e/phone.spec.ts`
+  (14 sources, 3 failing, at 320 to 2000 px: no overflow, list on screen, scrolls).
+  Checked with screenshots of a faked homelab like the maintainer's.
+
 ### Proxmox's own CA, TLS errors, Proxmox zone (maintainer's report 2026-10-30)
 
 With a real Proxmox VE 9 every sync failed as "unreachable": Python 3.13 verifies

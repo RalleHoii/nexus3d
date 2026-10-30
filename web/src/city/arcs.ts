@@ -8,7 +8,8 @@ import { BASE } from "./looks";
 /** Points along each arc. */
 export const SAMPLES = 16;
 
-/** Relations drawn on the ground, not as arcs: what runs where, what belongs to what. */
+/** Relations drawn on the ground, not as arcs: what runs where, what belongs to what
+ * (between districts always; within one only for the selection or focus). */
 const GROUND = new Set(["runs_on", "member_of"]);
 
 export type ArcKind = "dim" | "normal" | "highlight" | "broken";
@@ -46,6 +47,13 @@ export function classifyArcs(
     const b = city.lots.get(rel.to_id);
     if (!a || !b || rel.from_id === rel.to_id) continue;
     if (GROUND.has(rel.type)) {
+      // Within one district the district says where it runs; drawn only for the
+      // selection or focus (a host with fifty containers drew a net of fifty lines).
+      const near = a.district === b.district;
+      const picked = focusIds
+        ? focusIds.has(rel.from_id) && focusIds.has(rel.to_id)
+        : rel.from_id === selectedId || rel.to_id === selectedId;
+      if (near && !picked) continue;
       const y = BASE + 0.03;
       const from = new Vector3(a.x, y, a.z);
       const to = new Vector3(b.x, y, b.z);

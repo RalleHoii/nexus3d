@@ -323,7 +323,13 @@ the statuses of the day and the CPU over the day. Investigations are kept 90 day
 the audit log 365 days (`NEXUS3D_RETENTION_INVESTIGATIONS_DAYS`,
 `NEXUS3D_RETENTION_AUDIT_DAYS`; 0 keeps for ever). The legend also chooses the **effects**: Auto
 (shadows and glow, dropped when frames get slow), Shadows and glow, or Plain for weak
-graphics. Without WebGL the console opens the list.
+graphics. Without WebGL the console opens the list. Resources without a zone stand in
+a district per source; Docker's networks are hidden in the city unless **Show
+networks** is ticked in the legend. Labels name hosts and what fails from afar, the
+rest nearby; hovering names any building.
+
+The dot in the header is the sources: green while all are read, red with a count when
+one is not; a click lists them with the reason.
 
 Each account chooses its theme in its account dialog (**Appearance**): Neon night,
 Miniature, Holo blueprint or Black and white (status without colour, also for printing).
