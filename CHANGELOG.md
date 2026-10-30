@@ -76,6 +76,8 @@ First version for self-hosters.
 - Telegram: refusals are explained (send the bot /start, add it to the group, a new
   supergroup id, a wrong token); the token is accepted as `bot<token>` or the API
   address. Every channel's failure carries a fixed hint; a test button for web push.
+  Names of channels, rules and hosts are lowercased as typed ("Test" was refused, as
+  the form's own check was ignored by browsers).
 - The header fits every width from 320 px: what does not fit is under "More"; panels
   lie over the list on tablets instead of crushing it.
 - Security hardening: request bodies are limited to 4 MiB; private keys in logs are

@@ -82,3 +82,45 @@ it("explains why a test message was refused, in fixed words", async () => {
   );
   expect(screen.queryByText(/Telegram cannot find this chat/)).toBeNull();
 });
+
+it("takes a name as typed: \"Test\" becomes \"test\", and the server's words are plain", async () => {
+  const posted: unknown[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string, init?: RequestInit) => {
+      if (url === "/api/v1/alerts/channels" && init?.method === "POST") {
+        posted.push(JSON.parse(init.body as string));
+        const problem = {
+          type: "about:blank", title: "Unprocessable Content", status: 422, detail: "Request validation failed",
+          errors: [{ loc: ["body", "name"], msg: "String should match pattern '^[a-z0-9][a-z0-9-]{0,62}$'", type: "x" }],
+        };
+        return Promise.resolve(Response.json(problem, { status: 422, headers: { "content-type": "application/problem+json" } }));
+      }
+      if (url.startsWith("/api/v1/alerts") || url === "/api/v1/zones") return Promise.resolve(Response.json([]));
+      if (url === "/api/v1/topology") {
+        return Promise.resolve(Response.json({ generated_at: "", resources: [], relations: [], truncated: false }));
+      }
+      return Promise.resolve(Response.json({}));
+    }),
+  );
+  render(
+    <QueryClientProvider client={signedIn()}>
+      <AlertsPanel />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: /New channel/ }));
+  const form = screen.getByRole("form", { name: "New channel" });
+  fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "My Phone" } });
+  expect(within(form).getByLabelText<HTMLInputElement>("Name").value).toBe("my-phone");
+  fireEvent.change(within(form).getByLabelText("Kind"), { target: { value: "telegram" } });
+  fireEvent.change(within(form).getByLabelText("Chat id"), { target: { value: "123456789" } });
+  fireEvent.change(within(form).getByLabelText("Bot token"), { target: { value: "123456789:" + "a".repeat(35) } });
+  fireEvent.submit(form);
+  await waitFor(() => {
+    expect(posted).toHaveLength(1);
+  });
+  expect((posted[0] as { name: string }).name).toBe("my-phone");
+  expect(
+    await within(form).findByText("Use only lowercase letters, digits and dashes, starting with a letter or digit (name)"),
+  ).toBeDefined();
+});

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { api, type ProxmoxSource, type SourceConfig } from "../api/client";
 import { Panel, type PanelProps, Submit, TextField } from "./kit";
 import { Shadowed, SourceCheck } from "./panels";
-import { errorText, inputClass } from "./save";
+import { errorText, inputClass, NAME_HINT, NAME_PATTERN, nameInput } from "./save";
 
 interface Draft {
   name: string;
@@ -99,10 +99,10 @@ export function ProxmoxPanel({ settings, submitLabel, onSaved, onReload }: Panel
                   <TextField
                     label="Name"
                     value={host.name}
-                    pattern="[a-z0-9][a-z0-9-]{0,62}"
-                    title="Lowercase letters, digits and dashes"
+                    pattern={NAME_PATTERN}
+                    title={NAME_HINT}
                     onChange={(e) => {
-                      update(index, { name: e.target.value });
+                      update(index, { name: nameInput(e.target.value) });
                     }}
                   />
                   <TextField

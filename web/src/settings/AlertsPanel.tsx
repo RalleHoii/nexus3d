@@ -14,7 +14,7 @@ import { reload } from "../api/refresh";
 import { localTime } from "../ui/time";
 import { deliveryHint } from "./deliveryHint";
 import { Panel } from "./kit";
-import { errorText, inputClass } from "./save";
+import { errorText, inputClass, NAME_HINT, NAME_PATTERN, nameInput } from "./save";
 
 type Kind = AlertChannel["kind"];
 type Trigger = AlertRule["trigger"];
@@ -174,7 +174,7 @@ function ChannelForm({ channel, onDone }: { channel: AlertChannel | null; onDone
     >
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Name">
-          <input required pattern="[a-z0-9][a-z0-9-]{0,62}" value={draft.name} onChange={(e) => { set("name", e.target.value); }} className={`mt-1 ${inputClass}`} />
+          <input required pattern={NAME_PATTERN} title={NAME_HINT} placeholder="e.g. my-phone" value={draft.name} onChange={(e) => { set("name", nameInput(e.target.value)); }} className={`mt-1 ${inputClass}`} />
         </Field>
         <Field label="Kind">
           <select disabled={channel !== null} value={draft.kind} onChange={(e) => { set("kind", e.target.value as Kind); }} className={select}>
@@ -425,7 +425,7 @@ function RuleForm({ rule, channels, onDone }: { rule: AlertRule | null; channels
     >
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Name">
-          <input required pattern="[a-z0-9][a-z0-9-]{0,62}" value={draft.name} onChange={(e) => { setDraft({ ...draft, name: e.target.value }); }} className={`mt-1 ${inputClass}`} />
+          <input required pattern={NAME_PATTERN} title={NAME_HINT} placeholder="e.g. outages" value={draft.name} onChange={(e) => { setDraft({ ...draft, name: nameInput(e.target.value) }); }} className={`mt-1 ${inputClass}`} />
         </Field>
         <Field label="When">
           <select

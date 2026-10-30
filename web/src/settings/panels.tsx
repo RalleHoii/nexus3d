@@ -13,7 +13,7 @@ import { timeAgo } from "../ui/time";
 import { ConnectionCheck } from "./ConnectionCheck";
 import { Choice, Panel, type PanelProps, Pinned, Submit, TextField } from "./kit";
 import { hostname, PRESETS, presetOf, type ProviderPreset } from "./providers";
-import { inputClass, useSave } from "./save";
+import { inputClass, NAME_HINT, NAME_PATTERN, nameInput, useSave } from "./save";
 
 export type { PanelProps } from "./kit";
 
@@ -292,10 +292,10 @@ export function DockerPanel({ settings, submitLabel, onSaved, onReload }: PanelP
               <TextField
                 label="Name"
                 value={host.name}
-                pattern="[a-z0-9][a-z0-9-]{0,62}"
-                title="Lowercase letters, digits and dashes"
+                pattern={NAME_PATTERN}
+                title={NAME_HINT}
                 onChange={(e) => {
-                  setHosts(hosts.map((h, i) => (i === index ? { ...h, name: e.target.value } : h)));
+                  setHosts(hosts.map((h, i) => (i === index ? { ...h, name: nameInput(e.target.value) } : h)));
                 }}
               />
               <TextField

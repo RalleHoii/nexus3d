@@ -14,6 +14,16 @@ export function useSave<T>(action: (value: T) => Promise<ConsoleSettings>) {
   });
 }
 
+/** Names of channels, rules and hosts. Browsers compile `pattern` with the `v` flag, in
+ * which an unescaped "-" in a class is an error: the whole pattern is then ignored. */
+export const NAME_PATTERN = "[a-z0-9][a-z0-9\\-]{0,62}";
+export const NAME_HINT = "Lowercase letters, digits and dashes, starting with a letter or digit";
+
+/** A name as typed, made fit: lowercase, spaces as dashes ("Home Lab" -> "home-lab"). */
+export function nameInput(value: string): string {
+  return value.toLowerCase().replace(/\s+/g, "-");
+}
+
 export function errorText(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.detail) return error.detail;

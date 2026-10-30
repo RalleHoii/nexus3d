@@ -110,6 +110,16 @@ export class ApiError extends Error {
   }
 }
 
+const NAME_RULE = "^[a-z0-9][a-z0-9-]{0,62}$";
+
+/** The validator's words without its regular expressions. */
+function readable(msg: string): string {
+  if (!msg.startsWith("String should match pattern")) return msg;
+  return msg.includes(`'${NAME_RULE}'`)
+    ? "Use only lowercase letters, digits and dashes, starting with a letter or digit"
+    : "Contains characters that are not allowed here";
+}
+
 async function problemDetail(response: Response): Promise<string | null> {
   if (!response.headers.get("content-type")?.includes("problem+json")) return null;
   try {
@@ -125,7 +135,8 @@ async function problemDetail(response: Response): Promise<string | null> {
       .map((part) => (typeof part === "number" ? `#${String(part + 1)}` : part))
       .join(" ")
       .replace(/ (?!#)/g, " › ");
-    return where ? `${first.msg} (${where})` : first.msg;
+    const message = readable(first.msg);
+    return where ? `${message} (${where})` : message;
   } catch {
     return null;
   }

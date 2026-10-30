@@ -1004,6 +1004,21 @@ pasted as `bot<token>` or as the API address was refused.
 - For the maintainer to try (no real service contacted here): a Telegram channel with
   a real bot, **Send test** once before and once after sending the bot `/start`.
 
+### Telegram, second report (maintainer's screenshot 2026-10-30)
+
+A Telegram channel named "Test" was refused with "String should match pattern
+'^[a-z0-9][a-z0-9-]{0,62}$' (name)". The form had the same rule as `pattern`, but
+browsers compile `pattern` with the `v` flag, in which an unescaped `-` in a class is
+invalid: the pattern was silently ignored in four fields (alert channel and rule
+names, Proxmox and Docker host names), so nothing stopped the form and the server's
+words were shown as they were.
+
+- One shared, valid pattern (`NAME_PATTERN`); names are made fit as they are typed
+  ("My Phone" becomes "my-phone"); the browser's message names the rule.
+- The server's pattern errors are shown in plain words, without the expression.
+- Tests: every `pattern` in the console is compiled with the `v` flag; a channel
+  typed as "My Phone" is sent as "my-phone"; both fail without the fix.
+
 ### Hardening pass, task 2: the header and the layout at every width
 
 Measured with Playwright at 320, 360, 390, 414, 600, 768, 820, 1024, 1280 and 1440 px
