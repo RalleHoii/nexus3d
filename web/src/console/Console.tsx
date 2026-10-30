@@ -464,6 +464,21 @@ function ConsoleView() {
     return (id ? byId.get(id) : undefined) ?? selected;
   };
 
+  const step = (by: 1 | -1): boolean => {
+    if (visible.length === 0) return false;
+    const at = selectedResource ? visible.findIndex((r) => r.id === selectedResource) : -1;
+    const next = visible[at === -1 ? (by === 1 ? 0 : visible.length - 1) : (at + by + visible.length) % visible.length];
+    if (!next) return false;
+    selectResource(next.id);
+    focusElement(`[data-resource-id="${CSS.escape(next.id)}"]`);
+    return true;
+  };
+  const showView = (next: View): boolean => {
+    if ((next === "city" || next === "3d") && !canRender3d) return false;
+    setView(next);
+    return true;
+  };
+
   useShortcuts({
     n: () => {
       if (!can.change) return false;
@@ -515,6 +530,18 @@ function ConsoleView() {
       openChat(!chatOpen);
       return true;
     },
+    // Through the resources as the list orders them, most urgent first.
+    j: () => step(1),
+    k: () => step(-1),
+    f: () => {
+      if (!show3d) return false;
+      fit();
+      return true;
+    },
+    "1": () => showView("city"),
+    "2": () => showView("3d"),
+    "3": () => showView("list"),
+    "4": () => showView("audit"),
   });
 
   const menuResource = menu?.kind === "resource" ? byId.get(menu.id) : undefined;

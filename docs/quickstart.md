@@ -27,6 +27,8 @@ Everything you watch is added, changed and deleted where you see it:
 | Edit the selected resource | **Edit** in its details, or `E` |
 | Delete the selected resource | **Delete**, or `Del`; then **Undo** or `Ctrl/⌘+Z` |
 | Find anything or run any action | `Ctrl/⌘+K` |
+| Go through the resources, most urgent first | `J` / `K` |
+| Switch between city, topology, list and audit log | `1` `2` `3` `4` |
 | See all shortcuts | `?` |
 | Share what you look at | The address bar, or **Copy link** in a resource's menu |
 | Hold alerts about one resource for an hour | **Mute alerts for an hour** in its menu |

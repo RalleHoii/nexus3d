@@ -872,7 +872,9 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   minute instead of every 15 s as a safety net; when the stream drops, those queries
   are fetched at once and poll every 15 s again (`api/live.ts`, `stream.test.tsx`).
   Load, zones and history keep their own intervals (no events for them).
-- Not done from the list: keyboard flows beyond the existing shortcuts.
+- Keyboard flows (2026-10-29): `J`/`K` select the next or previous resource in the
+  list's order (most urgent first) and bring it into view, also in 3D; `1`–`4` switch
+  city, topology, list and audit log; `F` fits the 3D view; all listed under `?`.
 - Independent review of links, channels and polish: 2 medium, 6 low; fixed with tests:
   stopping an answer cancelled its task from a worker thread (now on the event loop);
   a stop before the answer started let it run unseen, audited "answered" (now it does

@@ -2,7 +2,9 @@ import { useEffect, useRef } from "react";
 
 import { IS_MAC, isTyping } from "../ui/keys";
 
-export type ShortcutKey = "n" | "e" | "i" | "c" | "a" | "delete" | "/" | "?" | "mod+k" | "mod+z";
+export type ShortcutKey =
+  | "n" | "e" | "i" | "c" | "a" | "j" | "k" | "f" | "1" | "2" | "3" | "4"
+  | "delete" | "/" | "?" | "mod+k" | "mod+z";
 
 /** `ai`: shown only while AI is in use (ADR 0026). */
 export const SHORTCUTS: { keys: string; does: string; ai?: boolean }[] = [
@@ -12,6 +14,9 @@ export const SHORTCUTS: { keys: string; does: string; ai?: boolean }[] = [
   { keys: "I", does: "Investigate the focused or selected resource" },
   { keys: "C", does: "Connect the focused or selected resource: then pick the other one" },
   { keys: "A", does: "Open or close the assistant", ai: true },
+  { keys: "J / K", does: "Select the next or previous resource (most urgent first)" },
+  { keys: "1 2 3 4", does: "City, topology, list or audit log" },
+  { keys: "F", does: "Fit the 3D view" },
   { keys: "/", does: "Search the inventory" },
   { keys: "MOD K", does: "Command palette: resources, actions, settings" },
   { keys: "MOD Z", does: "Undo the last deletion or copy" },
@@ -29,6 +34,8 @@ function keyOf(event: KeyboardEvent): ShortcutKey | null {
   if (event.key === "Delete" || (IS_MAC && event.key === "Backspace")) return "delete";
   if (event.key === "?" || event.key === "/") return event.key;
   if (!event.shiftKey && (key === "n" || key === "e" || key === "i" || key === "c" || key === "a")) return key;
+  if (!event.shiftKey && (key === "j" || key === "k" || key === "f")) return key;
+  if (event.key === "1" || event.key === "2" || event.key === "3" || event.key === "4") return event.key;
   return null;
 }
 

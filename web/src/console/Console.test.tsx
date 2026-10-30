@@ -562,6 +562,29 @@ describe("Console", () => {
     expect(document.activeElement).toBe(trigger);
   });
 
+  it("walks the resources with J and K and switches views with numbers", async () => {
+    renderConsole();
+    await row("shop-api");
+    const current = () =>
+      document.querySelector('[aria-current="true"][data-resource-id]')?.getAttribute("data-resource-id");
+    fireEvent.keyDown(window, { key: "j" });
+    await waitFor(() => {
+      expect(current()).toBe("2"); // the most urgent first: postgres, degraded
+    });
+    fireEvent.keyDown(window, { key: "j" });
+    await waitFor(() => {
+      expect(current()).toBe("3"); // grafana, unknown
+    });
+    fireEvent.keyDown(window, { key: "k" });
+    await waitFor(() => {
+      expect(current()).toBe("2");
+    });
+    fireEvent.keyDown(window, { key: "1" }); // no WebGL here: the city is not offered
+    expect(screen.getByRole("button", { name: "List" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.keyDown(window, { key: "4" });
+    expect(screen.getByRole("button", { name: "Audit" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
   it("exports the rows shown as CSV", async () => {
     const blobs: Blob[] = [];
     vi.stubGlobal("URL", Object.assign(URL, {
