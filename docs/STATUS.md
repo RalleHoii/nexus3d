@@ -1138,6 +1138,15 @@ Task 6:
 
 ## Open (maintainer)
 
+Decided 2026-10-30: `main` fast-forwarded to `dev` (369badb) after a review of the
+range (22 commits): no secrets, key material only as cut-off test text, no real
+addresses or hosts besides the services the console sends to, no debug leftovers,
+no new dependencies, import contracts only added, new open routes only
+`/api/v1/auth/oidc/*` (ADR 0033). A real Telegram chat id had reached a test; with
+the maintainer's approval the two commits after 738eab4 were rewritten without it and
+`dev` force-pushed once (old clones of `dev` need `git fetch` and a reset). gitleaks
+could not run in that session; run it once locally over the history.
+
 From the hardening pass (2026-10-30), decisions for the maintainer:
 
 - **Retention to add to ADR 0030** (proposed, not built): (1) resources removed from
