@@ -118,6 +118,41 @@ one from the same menu. `NEXUS3D_SIMULATION=false` turns all simulation off.
 Mattermost or Rocket.Chat on your own network: choose Slack and list the host in
 `NEXUS3D_ALERT_WEBHOOK_HOSTS`. The same for your own ntfy or Gotify server.
 
+**Telegram, step by step.** In Telegram, ask @BotFather for `/newbot` and copy the
+token (the bare token, `bot<token>` or the whole `https://api.telegram.org/bot…` address
+all work). Then decide where the messages go:
+
+- to you: open your bot and send it `/start` (a bot may not write first); your numeric
+  id is shown by `https://api.telegram.org/bot<token>/getUpdates` after that message;
+- to a group: add the bot to the group; its id starts with `-` (a supergroup's with
+  `-100`), and changes when Telegram upgrades the group to a supergroup;
+- to a channel: make the bot an administrator that may post, and enter `@channelname`
+  or `https://t.me/channelname`.
+
+**Send test** says what Telegram answered, as a fixed hint ("send the bot /start
+first", "add the bot to the group", "the token is wrong", ...). Telegram's own words are
+never shown or stored.
+
+**Outbound connections.** The console sends only to these, from the server it runs on,
+so a firewall or egress filter must allow them (HTTPS on port 443 unless noted):
+
+| What | Where to |
+|---|---|
+| Telegram | `api.telegram.org` |
+| Discord, Slack | `discord.com` (also `discordapp.com`), `hooks.slack.com` |
+| ntfy, Gotify, Mattermost | `ntfy.sh`, or your own server as listed in `NEXUS3D_ALERT_WEBHOOK_HOSTS` |
+| E-mail | your SMTP server and port |
+| Push to browsers | `fcm.googleapis.com` (Chrome, Edge, Android), `updates.push.services.mozilla.com` (Firefox), `web.push.apple.com` (Safari), `*.notify.windows.com` |
+| Update notice (if turned on) | `api.github.com` |
+| Single sign-on (if set up) | your OIDC provider |
+| AI (if set up) | the provider you chose |
+
+Behind an outbound proxy, set `HTTPS_PROXY` (and `NO_PROXY` for your own servers) in
+the container's environment; the console uses it. Redirects are never followed: a
+webhook URL must be the final address. A test that says *connect* or *timeout* means
+the server could not reach the service (DNS, firewall, proxy), not that the token is
+wrong.
+
 **Links:** set `NEXUS3D_PUBLIC_URL` to the address people open the console at (e.g.
 `https://nexus.example`) and every message ends with a link to its incident. The
 console's address bar does the same: it always shows a link to what is selected
@@ -572,4 +607,6 @@ console never shows) are in the log: `docker compose logs nexus3d`.
 | Everyone is slowed down at sign-in | The proxy is not trusted: **Settings → Proxy** or `NEXUS3D_FORWARDED_ALLOW_IPS` |
 | It does not start: "from a newer Nexus3d" | The database was upgraded by a newer version: start that one, or restore a copy made before the upgrade |
 | It does not start: "No copy of the database could be made" | The backup folder is full or not writable: free space or set `NEXUS3D_BACKUP_DIR`. The database was not changed |
+| A channel's test: *connect* or *timeout* | The server's outbound access to the service (section "Alerts", outbound connections): DNS, firewall, proxy |
+| A channel's test: *telegram_…* | The hint next to it; usually the bot was never sent `/start`, or is not in the group |
 | Locked out with a lost phone | `nexus3d reset-2fa <name>` on the host (section "Accounts") |

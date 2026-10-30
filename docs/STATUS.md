@@ -974,6 +974,36 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   browser vendor account in this environment).
 - Review: by Claude (the review subagent hit the spend limit).
 
+### Hardening pass, task 1: Telegram and every channel (maintainer's report 2026-10-30)
+
+The maintainer reported "Telegram does not work", without details. The request itself
+was right (checked byte for byte against a fake: `POST`, JSON, the bot path, `chat_id`
+as text, which the Bot API accepts, and `link_preview_options`). What made it look
+broken: every refusal of Telegram reached the console only as `http_400`, `http_401`
+or `http_403`, with no hint that the usual cause is a bot that was never sent
+`/start`, is not in the group, or a group that became a supergroup. Also a token
+pasted as `bot<token>` or as the API address was refused.
+
+- Telegram's refusals become fixed codes (`telegram_start`, `telegram_chat`,
+  `telegram_member`, `telegram_rights`, `telegram_supergroup`, `telegram_blocked`,
+  `telegram_token`, `rate_limited`); its own words are never stored or shown.
+- The token is accepted bare, as `bot<token>` or as the API address; the chat id with
+  spaces or as a `t.me` link of a public channel.
+- Every channel's test result and last failure carry a fixed hint in the console
+  (`deliveryHint.ts`), by kind: a deleted webhook, a refused token, DNS or firewall.
+- Web push had a test endpoint but no button: "Send a test notification" under the
+  bell, with what happened per browser.
+- The quickstart says how to set up Telegram and which outbound hosts a firewall must
+  allow; `HTTPS_PROXY` is honoured.
+- Tests: `test_channels_wire.py` (each channel's exact request, every failure code;
+  e-mail with STARTTLS, TLS and none against a local SMTP server with a test CA and
+  `AUTH PLAIN`); the other connections already had such tests against fakes
+  (`test_push*.py`, `test_oidc*.py`, `test_forward_auth.py`, `test_docker.py`,
+  `test_proxmox.py`, `test_probe.py`, `test_agents*.py`, `test_discovery.py`,
+  `test_manual.py`), and source failures already carry hints (`ui/syncError.ts`).
+- For the maintainer to try (no real service contacted here): a Telegram channel with
+  a real bot, **Send test** once before and once after sending the bot `/start`.
+
 ## Open (maintainer)
 
 Decided 2026-10-25: `main` fast-forwarded to `dev` (6405e76) after a security pass of

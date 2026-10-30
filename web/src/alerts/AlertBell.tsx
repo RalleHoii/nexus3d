@@ -9,6 +9,7 @@ import { useCan } from "../auth/session";
 import { errorText, inputClass } from "../settings/save";
 import { linkFor } from "../console/link";
 import { useIncidentNotifications, useNotifySetting } from "./notify";
+import { pushTestText } from "./push";
 import { StatusIcon } from "../ui/StatusIcon";
 import { localTime, timeAgo } from "../ui/time";
 
@@ -29,6 +30,25 @@ function stateLabel(alert: Alert): string {
   if (alert.state === "resolved") return "resolved";
   if (alert.silenced) return "silenced";
   return alert.acknowledged_at ? "acknowledged" : "firing";
+}
+
+function PushTest() {
+  const [result, setResult] = useState<string | null>(null);
+  const test = useMutation({
+    mutationFn: () => api.testPush(),
+    onSuccess: (r) => {
+      setResult(pushTestText(r));
+    },
+  });
+  return (
+    <div className="flex flex-wrap items-center gap-2 px-2 pb-1">
+      <button type="button" className={small} disabled={test.isPending} onClick={() => { setResult(null); test.mutate(); }}>
+        {test.isPending ? "Sending…" : "Send a test notification"}
+      </button>
+      {result ? <span role="status" className="text-xs text-muted">{result}</span> : null}
+      {test.error ? <span className="text-xs text-down">{errorText(test.error)}</span> : null}
+    </div>
+  );
 }
 
 function AlertItem({ alert, canAct }: { alert: Alert; canAct: boolean }) {
@@ -325,6 +345,7 @@ export function AlertBell({ onSettings }: { onSettings: (() => void) | null }) {
               {notify.denied ? <span className="text-xs text-down">(blocked in the browser's site settings)</span> : null}
             </label>
           ) : null}
+          {notify.push ? <PushTest /> : null}
         </div>
       ) : null}
     </div>

@@ -157,7 +157,9 @@ describe("the alerts settings", () => {
     renderPanel();
     const channels = await screen.findByRole("region", { name: "Channels" });
     fireEvent.click(await within(channels).findByRole("button", { name: "Send test" }));
-    expect(await within(channels).findByText("Not sent (smtp_auth).")).toBeDefined();
+    expect(
+      await within(channels).findByText("Not sent (smtp_auth). The mail server refused the user name or password."),
+    ).toBeDefined();
   });
 
   it("adds a rule for zones with a delay and a channel", async () => {

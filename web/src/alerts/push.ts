@@ -36,4 +36,19 @@ export async function unsubscribePush(): Promise<void> {
   await subscription.unsubscribe();
 }
 
+const PUSH_FAILURE: Record<string, string> = {
+  gone: "a browser had unsubscribed; turn notifications off and on there",
+  unreachable: "the server could not reach the browser's push service (check its outbound access)",
+  invalid_keys: "a browser sent unusable keys; turn notifications off and on there",
+};
+
+/** What a test notification to this account's browsers did, in fixed words. */
+export function pushTestText(result: { sent: number; failed: readonly string[] }): string {
+  if (result.sent === 0 && result.failed.length === 0) return "No browser of yours is subscribed. Turn notifications off and on.";
+  const sent = result.sent === 1 ? "Sent to 1 browser." : `Sent to ${String(result.sent)} browsers.`;
+  const reasons = [...new Set(result.failed)].map((code) => PUSH_FAILURE[code] ?? `the push service answered ${code}`);
+  return reasons.length ? `${sent} Not delivered: ${reasons.join("; ")}.` : sent;
+}
+
 export { keyBytes };
+

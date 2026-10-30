@@ -1,4 +1,6 @@
-"""A minimal SMTP server that keeps what it receives, for tests (no TLS, no relay).
+"""A minimal SMTP server that keeps what it receives, for tests (no relay). With a TLS
+context it offers STARTTLS, or speaks TLS from the start (``implicit``); with
+``credentials`` it takes ``AUTH PLAIN`` and refuses mail before it.
 
 As a program (end-to-end tests) it also takes webhook calls (any ``POST`` on the
 webhook port, answered ``200 ok``) and answers ``GET /messages`` on an HTTP port with
@@ -13,8 +15,10 @@ plus two operations as if it had followed injected text; and for the assistant c
 
 import argparse
 import asyncio
+import base64
 import json
 import re
+import ssl
 import threading
 from dataclasses import dataclass, field
 from email import message_from_bytes, policy
@@ -33,6 +37,11 @@ class SmtpSink:
     host: str = "127.0.0.1"
     port: int = 0
     messages: list[Received] = field(default_factory=list)
+    tls: ssl.SSLContext | None = None
+    implicit: bool = False
+    credentials: tuple[str, str] | None = None
+    secured: list[bool] = field(default_factory=list)
+    """Per message: whether it came over TLS."""
     _server: asyncio.Server | None = None
 
     async def _session(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -42,11 +51,36 @@ class SmtpSink:
         reply("220 sink.example ESMTP")
         sender = ""
         recipients: list[str] = []
+        secure = self.implicit
+        signed_in = self.credentials is None
         while line := await reader.readline():
             command = line.decode(errors="replace").strip()
             verb = command.split(" ", 1)[0].upper()
             if verb in ("EHLO", "HELO"):
-                reply("250 sink.example")
+                offers = ["sink.example"]
+                if self.tls is not None and not secure:
+                    offers.append("STARTTLS")
+                if self.credentials is not None:
+                    offers.append("AUTH PLAIN")
+                for i, offer in enumerate(offers):
+                    reply(f"250{'-' if i < len(offers) - 1 else ' '}{offer}")
+            elif verb == "STARTTLS" and self.tls is not None and not secure:
+                reply("220 Ready to start TLS")
+                await writer.drain()
+                await writer.start_tls(self.tls)
+                secure = True
+                continue
+            elif verb == "AUTH" and self.credentials is not None:
+                words = command.split(" ")
+                given = base64.b64decode(words[2]).split(b"\0") if len(words) == 3 else []
+                user, password = self.credentials
+                if given[1:] == [user.encode(), password.encode()]:
+                    signed_in = True
+                    reply("235 Authentication successful")
+                else:
+                    reply("535 Authentication credentials invalid")
+            elif verb == "MAIL" and not signed_in:
+                reply("530 Authentication required")
             elif verb == "MAIL":
                 sender, recipients = command.split(":", 1)[1].strip(" <>"), []
                 reply("250 OK")
@@ -69,6 +103,7 @@ class SmtpSink:
                         body=body.get_content() if body else "",
                     )
                 )
+                self.secured.append(secure)
                 reply("250 OK")
             elif verb == "QUIT":
                 reply("221 Bye")
@@ -80,7 +115,9 @@ class SmtpSink:
         writer.close()
 
     async def start(self) -> None:
-        self._server = await asyncio.start_server(self._session, self.host, self.port)
+        self._server = await asyncio.start_server(
+            self._session, self.host, self.port, ssl=self.tls if self.implicit else None
+        )
         self.port = self._server.sockets[0].getsockname()[1]
 
     def run_in_thread(self) -> "SmtpSink":

@@ -10,7 +10,7 @@ import smtplib
 import socket
 import ssl
 import unicodedata
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from email.message import EmailMessage
@@ -33,6 +33,12 @@ HOST = re.compile(
 ADDRESS = re.compile(r"^[^@\s<>\"',;:()\[\]\\]{1,64}@[A-Za-z0-9.-]{1,253}$")
 CHAT_ID = re.compile(r"^(-?\d{1,20}|@[A-Za-z][A-Za-z0-9_]{4,31})$")
 BOT_TOKEN = re.compile(r"^\d{5,15}:[A-Za-z0-9_-]{30,64}$")
+# What people paste instead of the bare token or chat id: the token with the "bot" of
+# the API's path, or the whole API address; a public channel's t.me link.
+TOKEN_URL = re.compile(r"^(?:https://api\.telegram\.org/)?bot([^/]{1,100})(?:/[A-Za-z]{0,40})?$")
+CHANNEL_LINK = re.compile(
+    r"^(?:https?://)?(?:www\.)?t(?:elegram)?\.me/([A-Za-z][A-Za-z0-9_]{4,31})/?$"
+)
 DISCORD_HOSTS = frozenset(
     {"discord.com", "discordapp.com", "ptb.discord.com", "canary.discord.com"}
 )
@@ -79,8 +85,11 @@ class TelegramSettings(BaseModel):
     @field_validator("chat_id")
     @classmethod
     def _chat(cls, value: str) -> str:
+        value = "".join(value.split())  # "-100 123 456", as some apps show it
+        if link := CHANNEL_LINK.fullmatch(value):
+            value = f"@{link[1]}"
         if not CHAT_ID.fullmatch(value):
-            raise ValueError("must be a numeric chat id or a @channel name")
+            raise ValueError("must be a numeric chat id (groups start with -) or a @channel name")
         return value
 
 
@@ -183,6 +192,8 @@ def check_secret(
             raise ValueError("not an access token (8 to 128 letters, digits, . _ -)")
         return secret
     if kind is ChannelKind.TELEGRAM:
+        if pasted := TOKEN_URL.fullmatch(secret):
+            secret = pasted[1]
         if not BOT_TOKEN.fullmatch(secret):
             raise ValueError("not a Telegram bot token (digits, a colon, then the key)")
         return secret
@@ -362,7 +373,7 @@ async def send(
             "text": message.text[:4000],
             "link_preview_options": {"is_disabled": True},
         }
-        await _post(http, f"{TELEGRAM_API}/bot{secret}/sendMessage", body)
+        await _post(http, f"{TELEGRAM_API}/bot{secret}/sendMessage", body, failed=telegram_error)
     elif kind is ChannelKind.GOTIFY:
         await _post(http, *gotify_request(str(settings.get("url", "")), secret, message))
 
@@ -408,8 +419,46 @@ def gotify_request(
     return f"{url}/message", body, {"X-Gotify-Key": token}
 
 
+# Telegram says why it refused a message in English; the words are matched to a fixed
+# code, and the answer itself is never stored or shown (it is the server's text).
+_TELEGRAM_REASONS = (
+    ("chat not found", "telegram_chat"),
+    ("can't initiate conversation", "telegram_start"),
+    ("blocked by the user", "telegram_blocked"),
+    ("upgraded to a supergroup", "telegram_supergroup"),
+    ("not a member", "telegram_member"),
+    ("was kicked", "telegram_member"),
+    ("rights", "telegram_rights"),
+)
+
+
+def telegram_error(response: httpx.Response) -> str:
+    """A fixed code for a refused Telegram message."""
+    if response.status_code in (401, 404):  # 404: the API knows no bot by that token
+        return "telegram_token"
+    if response.status_code == 429:
+        return "rate_limited"
+    description = ""
+    if len(response.content) <= 4096:
+        try:
+            answer = response.json()
+        except ValueError:
+            answer = None
+        if isinstance(answer, dict) and isinstance(answer.get("description"), str):
+            description = answer["description"].lower()
+    for words, code in _TELEGRAM_REASONS:
+        if words in description:
+            return code
+    return f"http_{response.status_code}"
+
+
 async def _post(
-    http: httpx.AsyncClient, url: str, body: dict[str, Any], headers: dict[str, str] | None = None
+    http: httpx.AsyncClient,
+    url: str,
+    body: dict[str, Any],
+    headers: dict[str, str] | None = None,
+    *,
+    failed: Callable[[httpx.Response], str] | None = None,
 ) -> None:
     try:
         response = await http.post(url, json=body, headers=headers, timeout=TIMEOUT_SECONDS)
@@ -420,7 +469,12 @@ async def _post(
     except httpx.HTTPError:
         raise DeliveryError("connect") from None  # the URL holds the secret: not logged
     if not 200 <= response.status_code < 300:
-        raise DeliveryError(f"http_{response.status_code}")
+        raise DeliveryError(failed(response) if failed else f"http_{response.status_code}")
+
+
+def tls_context() -> ssl.SSLContext:
+    """Certificates checked against the system's authorities (tests trust their own)."""
+    return ssl.create_default_context()
 
 
 def _send_mail(settings: EmailSettings, password: str | None, message: Message) -> None:
@@ -431,7 +485,7 @@ def _send_mail(settings: EmailSettings, password: str | None, message: Message) 
     mail["Date"] = formatdate(localtime=False)
     mail["Message-ID"] = make_msgid(domain="nexus3d.invalid")
     mail.set_content("\n".join((*message.lines, *message.link_lines)) + "\n")
-    context = ssl.create_default_context()
+    context = tls_context()
     try:
         if settings.tls == "tls":
             client: smtplib.SMTP = smtplib.SMTP_SSL(

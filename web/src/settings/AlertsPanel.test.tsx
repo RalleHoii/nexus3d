@@ -42,3 +42,43 @@ it("adds an ntfy channel with its topic and no token", async () => {
     expect(posted).toEqual([{ name: "phone", kind: "ntfy", enabled: true, settings: { url: "https://ntfy.sh/nexus-7f3" } }]);
   });
 });
+
+it("explains why a test message was refused, in fixed words", async () => {
+  const channel = {
+    id: "c1",
+    name: "phone",
+    kind: "telegram",
+    enabled: true,
+    settings: { chat_id: "42" },
+    secret_set: true,
+    last_state: "failed",
+    last_error: "telegram_chat",
+    last_at: null,
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string, init?: RequestInit) => {
+      if (url === "/api/v1/alerts/channels/c1/test" && init?.method === "POST") {
+        return Promise.resolve(Response.json({ sent: false, error: "telegram_start" }));
+      }
+      if (url === "/api/v1/alerts/channels") return Promise.resolve(Response.json([channel]));
+      if (url.startsWith("/api/v1/alerts") || url === "/api/v1/zones") return Promise.resolve(Response.json([]));
+      if (url === "/api/v1/topology") {
+        return Promise.resolve(Response.json({ generated_at: "", resources: [], relations: [], truncated: false }));
+      }
+      return Promise.resolve(Response.json({}));
+    }),
+  );
+  render(
+    <QueryClientProvider client={signedIn()}>
+      <AlertsPanel />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText(/Telegram cannot find this chat/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Send test" }));
+  const status = await screen.findByRole("status");
+  expect(status.textContent).toBe(
+    "Not sent (telegram_start). The bot may not write to you yet. Open the bot in Telegram and send it /start.",
+  );
+  expect(screen.queryByText(/Telegram cannot find this chat/)).toBeNull();
+});

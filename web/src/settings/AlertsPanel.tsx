@@ -12,6 +12,7 @@ import {
 import { useTopology, useZones } from "../api/queries";
 import { reload } from "../api/refresh";
 import { localTime } from "../ui/time";
+import { deliveryHint } from "./deliveryHint";
 import { Panel } from "./kit";
 import { errorText, inputClass } from "./save";
 
@@ -39,7 +40,7 @@ const SECRET_HINT: Record<Kind, string> = {
   email: "Only with TLS. Stored encrypted; never shown again.",
   discord: "Server settings → Integrations → Webhooks → Copy Webhook URL. Stored encrypted; never shown again.",
   slack: "An incoming webhook (https://hooks.slack.com/services/…). Stored encrypted; never shown again.",
-  telegram: "From @BotFather. Stored encrypted; never shown again.",
+  telegram: "From @BotFather (/newbot, or /mybots → API Token). Stored encrypted; never shown again.",
   ntfy: "Only for a topic with access control (tk_…). Stored encrypted; never shown again.",
   gotify: "Apps → Create application → its token. Stored encrypted; never shown again.",
 };
@@ -216,7 +217,10 @@ function ChannelForm({ channel, onDone }: { channel: AlertChannel | null; onDone
         </div>
       ) : null}
       {draft.kind === "telegram" ? (
-        <Field label="Chat id" hint="A numeric id (groups start with -) or @channelname.">
+        <Field
+          label="Chat id"
+          hint="Your own numeric id (send the bot /start first), a group's id (starts with -, supergroups with -100; add the bot to it) or @channelname (the bot must be an administrator)."
+        >
           <input required value={draft.chatId} onChange={(e) => { set("chatId", e.target.value); }} className={`mt-1 ${inputClass}`} />
         </Field>
       ) : null}
@@ -274,9 +278,17 @@ function ChannelItem({ channel, onEdit }: { channel: AlertChannel; onEdit: () =>
   const test = useMutation({
     mutationFn: () => api.testAlertChannel(channel.id),
     onSuccess: (r) => {
-      setResult(r.sent ? "Test message sent." : `Not sent (${r.error ?? "error"}).`);
+      if (r.sent) {
+        setResult("Test message sent.");
+        return;
+      }
+      const code = r.error ?? "error";
+      const hint = deliveryHint(channel.kind, code);
+      setResult(`Not sent (${code}).${hint ? ` ${hint}` : ""}`);
     },
   });
+  const lastHint =
+    channel.last_state !== "sent" && channel.last_error && !result ? deliveryHint(channel.kind, channel.last_error) : null;
   const remove = useChange(() => api.deleteAlertChannel(channel.id));
   const [confirm, setConfirm] = useState(false);
   return (
@@ -309,6 +321,7 @@ function ChannelItem({ channel, onEdit }: { channel: AlertChannel; onEdit: () =>
         )}
       </div>
       {result ? <p role="status" className={`text-xs ${result.startsWith("Test") ? "text-healthy" : "text-down"}`}>{result}</p> : null}
+      {lastHint ? <p className="text-xs text-muted">{lastHint}</p> : null}
       <Problem error={test.error ?? remove.error} />
     </li>
   );

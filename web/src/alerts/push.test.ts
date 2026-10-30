@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 
-import { keyBytes, pushSupported, subscribePush, unsubscribePush } from "./push";
+import { keyBytes, pushSupported, pushTestText, subscribePush, unsubscribePush } from "./push";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -71,4 +71,13 @@ it("unsubscribes this browser and tells the console", async () => {
   await unsubscribePush();
   expect(fetches).toEqual(["/api/v1/push/unsubscribe"]);
   expect(unsubscribe).toHaveBeenCalled();
+});
+
+it("says what a test notification did, in fixed words", () => {
+  expect(pushTestText({ sent: 0, failed: [] })).toMatch(/No browser of yours/);
+  expect(pushTestText({ sent: 1, failed: [] })).toBe("Sent to 1 browser.");
+  expect(pushTestText({ sent: 2, failed: ["gone", "gone", "unreachable"] })).toBe(
+    "Sent to 2 browsers. Not delivered: a browser had unsubscribed; turn notifications off and on there; the server could not reach the browser's push service (check its outbound access).",
+  );
+  expect(pushTestText({ sent: 0, failed: ["http_403"] })).toBe("Sent to 0 browsers. Not delivered: the push service answered http_403.");
 });
