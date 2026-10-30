@@ -11,8 +11,10 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, aliased
 
 from nexus3d.audit.models import AuditEventRow
+from nexus3d.auth.models import SessionRow
 from nexus3d.diagnosis.models import DiagnosisRunRow
 from nexus3d.history.models import LoadSampleRow, StatusChangeRow
+from nexus3d.push.models import PushSubscriptionRow
 from nexus3d.tools.models import EvidenceRow, ToolCallRow
 
 STATUS_DAYS = 35
@@ -126,6 +128,24 @@ def prune_batch(session: Session, now: datetime, keep: Keep, limit: int = BATCH)
         if audit:
             session.execute(delete(AuditEventRow).where(AuditEventRow.id.in_(audit)))
             gone["audit entries"] += len(audit)
+    # Ended sign-ins (also those nobody signs in after) and the browsers subscribed by
+    # them: those receive nothing any more (ADR 0034); the console subscribes again
+    # after the next sign-in.
+    ended = _ids(session, select(SessionRow.token_hash).where(SessionRow.expires_at <= now), limit)
+    if ended:
+        session.execute(delete(SessionRow).where(SessionRow.token_hash.in_(ended)))
+        gone["sessions"] += len(ended)
+    orphans = _ids(
+        session,
+        select(PushSubscriptionRow.id).where(
+            PushSubscriptionRow.session_id.is_(None)
+            | PushSubscriptionRow.session_id.not_in(select(SessionRow.id))
+        ),
+        limit,
+    )
+    if orphans:
+        session.execute(delete(PushSubscriptionRow).where(PushSubscriptionRow.id.in_(orphans)))
+        gone["push subscriptions"] += len(orphans)
     return +gone
 
 

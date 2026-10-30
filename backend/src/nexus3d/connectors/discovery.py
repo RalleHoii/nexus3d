@@ -100,7 +100,10 @@ def _items(value: Any, limit: int) -> list[Any]:
 def parse_report(body: bytes) -> Report:
     """The checked report; entries that do not fit are left out. Raises ``ValueError``
     when the body is not a report at all."""
-    data = json.loads(body)
+    try:
+        data = json.loads(body)
+    except RecursionError:
+        raise ValueError("nested too deeply") from None
     if not isinstance(data, dict):
         raise ValueError("not a report")
     macs: set[str] = set()

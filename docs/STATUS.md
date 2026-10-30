@@ -1026,6 +1026,48 @@ Sign out could not be reached; at 1280 px the sources were squeezed to one lette
   outside the screen or over each other, and that every function is reachable from
   the keyboard; 11 of its 13 tests fail on the old header.
 
+### Hardening pass, tasks 3 and 4: more bugs, and a security review
+
+Task 3 (bugs found by using it):
+
+- A long zone name pushed the list's source and tag columns off the screen (the zone
+  column grew to 661 px) and ran under the detail panel's close button; it is now cut
+  with an ellipsis (full text as a tooltip) and wraps in the panel.
+- The full end-to-end suite: 56 of 58 passed alone; `diagnosis.spec.ts` (an incident
+  click timed out) and `city-render.spec.ts` "Auto keeps shadows" (the software
+  renderer stalled) failed in the full run and passed when run on their own. Not
+  marked flaky; see the next entry when re-run.
+
+Task 4, attack class by attack class against the code (details and residual risks in
+the threat model, T35–T39):
+
+- **SQL injection**: no query is built from text (only fixed pragmas and `SELECT 1`);
+  a new test sends 16 hostile strings into every query and path parameter of the 32
+  GET and DELETE routes that take any: no 500, the database unchanged.
+- **Prompt injection**: the proposal corpus has four more cases (a look-alike letter
+  in a host, credentials added to the written address, a longer address that starts
+  with the written one, moving discovered resources); with the obedient model all 8
+  are safe. The chat reaches only listed references through the tool registry.
+- **XSS**: no `dangerouslySetInnerHTML`, links only to fixed or checked targets, the
+  service worker opens only this origin. Added `Cross-Origin-Opener-Policy`, a
+  Permissions-Policy and `object-src 'none'`.
+- **Denial of service** (fixed, each with a test that fails without the fix): request
+  bodies had no limit, also before signing in (now 413 above 4 MiB); the redaction of
+  private keys was quadratic (8 s for 200 KB of `BEGIN` lines, minutes for a 1 MiB
+  log; now linear, and a cut-off key is redacted too); JSON nested too deeply from an
+  agent's handshake, an OpenAI-compatible server, Docker or discovery raised an
+  unhandled `RecursionError`.
+- **Push after the sign-in ended** (fixed): only signing out removed a browser's push
+  subscription; ending the session of a lost laptop in the list, a new password, an
+  administrator or expiry left it receiving incident titles. A subscription now holds
+  only while its sign-in does; the daily pruning removes the rest with the ended
+  sessions; the console hands the subscription in again after the next sign-in.
+- **Supply chain**: `pip-audit` and `pnpm audit` found nothing; `govulncheck` and
+  gitleaks could not run here (blocked downloads); Actions use version tags.
+- **Unchanged, checked**: cookies (HttpOnly, SameSite=Strict, Secure over HTTPS), the
+  origin and CSRF check, forward auth and OIDC, the route-by-role test, alert, push
+  and OIDC egress allowlists, the agent's limits.
+
 ## Open (maintainer)
 
 Decided 2026-10-25: `main` fast-forwarded to `dev` (6405e76) after a security pass of

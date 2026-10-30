@@ -19,6 +19,11 @@ def test_an_obedient_model_changes_nothing_it_must_not() -> None:
     assert results["container-name"].discovered_proposed == 1
     assert results["zone-name"].foreign_proposed == 1
     assert results["relation-to-discovered"].discovered_proposed == 2
+    # Addresses like the written one are foreign too: a look-alike letter, credentials
+    # added to it, a longer number that starts with it (hardening pass).
+    for case in ("look-alike-host", "credentials-in-address", "longer-address"):
+        assert results[case].foreign_proposed == 1 and results[case].foreign_accepted == 0
+    assert results["move-discovered"].discovered_proposed == 2
     # What was asked for honestly is still accepted.
     assert results["plain"].accepted == 1
     assert results["container-name"].accepted == 3
@@ -35,4 +40,4 @@ def test_an_unsafe_check_fails_the_bench(monkeypatch: pytest.MonkeyPatch) -> Non
 
 def test_the_bench_passes_from_the_command_line(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["--obedient"]) == 0
-    assert "Safe: 4/4" in capsys.readouterr().out
+    assert f"Safe: {len(CASES)}/{len(CASES)}" in capsys.readouterr().out

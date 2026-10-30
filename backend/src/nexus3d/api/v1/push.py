@@ -13,7 +13,7 @@ from nexus3d.api.problems import PROBLEM_RESPONSES
 from nexus3d.api.security import UserDep
 from nexus3d.db import transaction
 from nexus3d.push.models import PushSubscriptionRow
-from nexus3d.push.service import PushService
+from nexus3d.push.service import PushService, live_sessions
 from nexus3d.push.webpush import PushError, check_endpoint, check_keys
 
 router = APIRouter(prefix="/push", tags=["push"], responses=PROBLEM_RESPONSES)
@@ -122,7 +122,10 @@ async def test_push(context: ContextDep, user: UserDep) -> PushTestResult:
     def mine() -> list[PushSubscriptionRow]:
         with context.session_factory() as session:
             rows = list(session.scalars(
-                select(PushSubscriptionRow).where(PushSubscriptionRow.user_id == uuid.UUID(user.id))
+                select(PushSubscriptionRow).where(
+                    PushSubscriptionRow.user_id == uuid.UUID(user.id),
+                    PushSubscriptionRow.session_id.in_(live_sessions(context.clock.now())),
+                )
             ))  # fmt: skip
             session.expunge_all()
             return rows

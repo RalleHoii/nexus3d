@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 
+import { apiCall, apiPost } from "./helpers";
+
 // The console on a phone (product review): one column that scrolls, panels over the
 // whole screen, nothing wider than the screen.
 
@@ -99,4 +101,29 @@ test("a panel at tablet width lies over the list instead of crushing it", async 
   const list = await page.getByRole("region", { name: "Inventory" }).boundingBox();
   expect(list?.width).toBeGreaterThan(300);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+});
+
+test("a very long name or zone stays inside the list and the panel", async ({ page }) => {
+  const zone = `zone-${"z".repeat(90)}`;
+  const name = `n${"x".repeat(99)}`;
+  const added = await apiPost<{ source: string }>(page, "/api/v1/inventory/manual", {
+    resource: { name, type: "service", zone },
+  });
+  try {
+    await page.goto("/");
+    await page.locator("header").getByRole("button", { name: "List", exact: true }).click();
+    const table = page.getByRole("table", { name: "Resources" });
+    await expect(table.getByRole("button", { name, exact: true })).toBeVisible();
+    // The zone is cut with an ellipsis instead of widening its column (it pushed the
+    // source and tags off the screen).
+    const zoneColumn = await table.getByRole("columnheader", { name: "Zone" }).boundingBox();
+    expect(zoneColumn?.width).toBeLessThan(260);
+    await table.getByRole("button", { name, exact: true }).click();
+    const details = page.getByRole("complementary", { name: "Resource details" });
+    const close = await details.getByRole("button", { name: /Close/ }).boundingBox();
+    const eyebrow = await details.getByText(zone).boundingBox();
+    expect(close && eyebrow && eyebrow.x + eyebrow.width <= close.x + 1).toBe(true);
+  } finally {
+    await apiCall(page, "DELETE", `/api/v1/inventory/manual/${added.source}/${name}`);
+  }
 });

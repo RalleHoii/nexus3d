@@ -25,6 +25,14 @@ export function useNotifySetting(): {
   );
   const [push, setPush] = useState(() => recall(KEY) === "push");
   const [denied, setDenied] = useState(() => supported() && Notification.permission === "denied");
+  // A subscription holds only as long as the sign-in that made it (ADR 0034): after
+  // signing in again, this browser's subscription is handed in again (no prompt, the
+  // permission stands).
+  const [renew] = useState(() => recall(KEY) === "push");
+  useEffect(() => {
+    if (!renew || !pushSupported() || Notification.permission !== "granted") return;
+    void subscribePush().catch(() => undefined);
+  }, [renew]);
   const set = (next: boolean) => {
     if (!next || !supported()) {
       if (push) void unsubscribePush();

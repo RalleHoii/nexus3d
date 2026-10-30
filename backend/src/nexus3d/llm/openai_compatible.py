@@ -64,7 +64,7 @@ def _arguments(raw: Any) -> dict[str, Any]:
     if isinstance(raw, str):
         try:
             value = json.loads(raw or "{}")
-        except ValueError:
+        except (ValueError, RecursionError):
             return {}
         return value if isinstance(value, dict) else {}
     return {}
@@ -145,7 +145,7 @@ class OpenAICompatibleProvider:
             )
         try:
             data = response.json()
-        except ValueError:
+        except (ValueError, RecursionError):
             raise LLMError(LLMFailure.INVALID_OUTPUT) from None
         if not isinstance(data, dict):
             raise LLMError(LLMFailure.INVALID_OUTPUT)
@@ -157,7 +157,7 @@ def _error_message(response: httpx2.Response, secret: str | None) -> str:
     start of the body; bounded and masked."""
     try:
         data = response.json()
-    except ValueError:
+    except (ValueError, RecursionError):
         return provider_detail(response.text[:1000], secret=secret)
     error = data.get("error") if isinstance(data, dict) else None
     if isinstance(error, dict):

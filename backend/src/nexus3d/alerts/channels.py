@@ -442,7 +442,7 @@ def telegram_error(response: httpx.Response) -> str:
     if len(response.content) <= 4096:
         try:
             answer = response.json()
-        except ValueError:
+        except (ValueError, RecursionError):
             answer = None
         if isinstance(answer, dict) and isinstance(answer.get("description"), str):
             description = answer["description"].lower()

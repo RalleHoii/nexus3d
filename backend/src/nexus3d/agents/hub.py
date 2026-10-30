@@ -214,7 +214,7 @@ class AgentHub:
         try:
             text = await asyncio.wait_for(channel.receive(), HANDSHAKE_SECONDS)
             message = json.loads(text) if len(text) <= MAX_MESSAGE else None
-        except (TimeoutError, ValueError, ConnectionError):
+        except (TimeoutError, ValueError, RecursionError, ConnectionError):
             return None
         if not isinstance(message, dict) or message.get("v") != VERSION:
             return None
@@ -336,7 +336,7 @@ class AgentHub:
                 return
             try:
                 message = json.loads(text)
-            except ValueError:
+            except (ValueError, RecursionError):  # also nested deeper than the parser goes
                 continue  # dropped
             if not isinstance(message, dict) or message.get("v") != VERSION:
                 continue

@@ -10,10 +10,10 @@ from collections.abc import Callable
 from datetime import datetime
 
 import httpx2 as httpx
-from sqlalchemy import delete, select
+from sqlalchemy import Select, delete, select
 from sqlalchemy.orm import Session
 
-from nexus3d.auth.models import UserRow
+from nexus3d.auth.models import SessionRow, UserRow
 from nexus3d.db import SessionFactory, transaction
 from nexus3d.domain import IncidentState, Status
 from nexus3d.domain.clock import Clock
@@ -35,6 +35,15 @@ _RANK = {Status.UNKNOWN: 1, Status.DEGRADED: 2, Status.DOWN: 3}
 TTL_SECONDS = 24 * 3600
 
 Scope = Callable[[Session, UserRow], frozenset[str] | None]
+
+
+def live_sessions(now: datetime) -> Select[uuid.UUID]:
+    """Ids of finished sign-ins that have not ended: a browser's subscription holds only
+    while the sign-in that made it does (ADR 0034). Ended on a lost device, by a new
+    password, by an administrator or by expiry, its incidents stop too."""
+    return select(SessionRow.id).where(
+        SessionRow.expires_at > now, SessionRow.pending_mfa.is_(False)
+    )
 
 
 def vapid(session: Session, vault: Vault, now: datetime) -> Vapid:
@@ -111,7 +120,10 @@ class PushService:
             ):
                 members[m.incident_id].add(m.resource_id)
             out: list[tuple[PushSubscriptionRow, dict[str, str]]] = []
-            for sub in session.scalars(select(PushSubscriptionRow)):
+            live = live_sessions(self._clock.now())
+            for sub in session.scalars(
+                select(PushSubscriptionRow).where(PushSubscriptionRow.session_id.in_(live))
+            ):
                 user = session.get(UserRow, sub.user_id)
                 if user is None or user.disabled_at is not None:
                     continue

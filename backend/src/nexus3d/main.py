@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import json
 import logging
 import os
 from collections import Counter
@@ -322,6 +323,7 @@ def create_app(
     app = FastAPI(title="Nexus3d", version=__version__, lifespan=lifespan)
     install_problem_handlers(app)
     app.include_router(v1.router)
+    app.add_middleware(BodyLimit)
     app.add_middleware(SecurityHeaders)
     app.add_middleware(TrustedProxies)
     if settings.web_dir is not None:
@@ -340,8 +342,64 @@ def create_app(
 CONTENT_SECURITY_POLICY = (
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; "
-    "frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+    "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
 )
+# Nothing the console uses; a page that got script into it still could not ask for them.
+PERMISSIONS_POLICY = (
+    "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), "
+    "bluetooth=(), hid=(), midi=(), display-capture=()"
+)
+
+
+MAX_BODY_BYTES = 4 * 1024 * 1024
+"""A request's body; the largest one needed is an imported configuration (1 MiB of text,
+more once escaped as JSON)."""
+
+
+class BodyLimit:
+    """Pure ASGI middleware: a body above the limit is refused with 413 before it is
+    read into memory, by its declared length or, without one, while it streams in.
+    Without it, anyone (also before signing in) could make the server buffer any size."""
+
+    def __init__(self, app: ASGIApp, limit: int = MAX_BODY_BYTES) -> None:
+        self.app = app
+        self.limit = limit
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        for name, value in scope["headers"]:
+            if name == b"content-length" and (not value.isdigit() or int(value) > self.limit):
+                await _too_large(send)
+                return
+        seen = 0
+
+        async def counted() -> Message:
+            nonlocal seen
+            message = await receive()
+            if message["type"] == "http.request":
+                seen += len(message.get("body", b""))
+                if seen > self.limit:
+                    raise HTTPException(413, "The request is too large")
+            return message
+
+        await self.app(scope, counted, send)
+
+
+_TOO_LARGE = json.dumps({
+    "type": "about:blank", "title": "Content Too Large", "status": 413,
+    "detail": "The request is too large",
+}).encode()  # fmt: skip
+
+
+async def _too_large(send: Send) -> None:
+    headers = [
+        (b"content-type", b"application/problem+json"),
+        (b"content-length", str(len(_TOO_LARGE)).encode()),
+    ]
+    await send({"type": "http.response.start", "status": 413, "headers": headers})
+    await send({"type": "http.response.body", "body": _TOO_LARGE})
 
 
 class SecurityHeaders:
@@ -352,6 +410,9 @@ class SecurityHeaders:
         (b"referrer-policy", b"no-referrer"),
         (b"x-frame-options", b"DENY"),
         (b"content-security-policy", CONTENT_SECURITY_POLICY.encode()),
+        # A window this console opens (a release page) cannot reach back into it.
+        (b"cross-origin-opener-policy", b"same-origin"),
+        (b"permissions-policy", PERMISSIONS_POLICY.encode()),
     ]
 
     def __init__(self, app: ASGIApp) -> None:

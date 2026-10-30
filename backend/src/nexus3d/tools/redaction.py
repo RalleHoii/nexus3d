@@ -1,18 +1,18 @@
 """Remove credentials from untrusted text before it is stored or shown."""
 
+import bisect
 import re
 from typing import Any
 
 REDACTED = "[REDACTED]"
 
+# Private key blocks are found by their two lines, not by one pattern across them: a
+# lazy ".*?" from every BEGIN to its END takes quadratic time on a log full of BEGIN
+# lines without an END (seconds for 200 KB; logs are read up to 1 MiB).
+_KEY_BEGIN = re.compile(r"-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----")
+_KEY_END = re.compile(r"-----END [A-Z ]{0,40}PRIVATE KEY-----")
+
 _PATTERNS: list[tuple[re.Pattern[str], str]] = [
-    # Private key blocks.
-    (
-        re.compile(
-            r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.DOTALL
-        ),
-        REDACTED,
-    ),
     # Credentials in URLs: scheme://user:password@host
     (re.compile(r"(?<=://)[^/\s:@]+:[^/\s@]+(?=@)"), REDACTED),
     # Authorization headers / bearer tokens.
@@ -35,8 +35,23 @@ _PATTERNS: list[tuple[re.Pattern[str], str]] = [
 ]
 
 
+def _redact_keys(text: str) -> tuple[str, int]:
+    """Each block from a BEGIN line to the next END line, or to the end of the text (a
+    cut-off key is still a secret). Linear: every END is looked up once."""
+    ends = [m.end() for m in _KEY_END.finditer(text)]
+    parts: list[str] = []
+    count = pos = 0
+    while (begin := _KEY_BEGIN.search(text, pos)) is not None:
+        after = bisect.bisect_right(ends, begin.end())
+        end = ends[after] if after < len(ends) else len(text)
+        parts += (text[pos : begin.start()], REDACTED)
+        count += 1
+        pos = end
+    return "".join((*parts, text[pos:])), count
+
+
 def redact_text(text: str) -> tuple[str, int]:
-    count = 0
+    text, count = _redact_keys(text)
     for pattern, replacement in _PATTERNS:
         text, n = pattern.subn(replacement, text)
         count += n

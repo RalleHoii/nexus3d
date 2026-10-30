@@ -140,12 +140,13 @@ export function DetailPanel({ resourceId, byId, onSelect, onInvestigation, onClo
       <div className="flex items-start justify-between gap-3 p-4">
         {data ? (
           <div className="min-w-0">
-            <p className="mono-label text-faint">
+            <p className="mono-label text-faint [overflow-wrap:anywhere]">
               {TYPE_LABEL[data.type]} · {data.zone ?? SHARED_ZONE}
             </p>
             <h2
               ref={heading}
               tabIndex={-1}
+              title={data.name}
               className="mt-1 truncate text-xl font-medium tracking-[-0.02em] focus:outline-none"
             >
               {data.name}

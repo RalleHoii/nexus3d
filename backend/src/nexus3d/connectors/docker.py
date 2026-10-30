@@ -250,7 +250,7 @@ class DockerConnector(Connector):
     async def _json(self, op: str) -> Any:
         try:
             return json.loads(await self._call(op))
-        except ValueError:
+        except (ValueError, RecursionError):
             return None
 
     async def _containers(self) -> list[Mapping[str, Any]]:

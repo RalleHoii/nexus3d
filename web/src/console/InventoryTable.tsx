@@ -326,8 +326,16 @@ export function InventoryTable({ resources, sourceById, selectedId, onSelect, on
                   </button>
                 </td>
                 <td className="px-2 py-1.5 text-muted">{TYPE_LABEL[r.type]}</td>
-                <td className="px-2 py-1.5 text-muted">{r.zone ?? SHARED_ZONE}</td>
-                <td className="px-2 py-1.5 font-mono text-xs text-faint">{sourceName(r)}</td>
+                <td className="max-w-[12rem] px-2 py-1.5 text-muted">
+                  <span className="block truncate" title={r.zone ?? SHARED_ZONE}>
+                    {r.zone ?? SHARED_ZONE}
+                  </span>
+                </td>
+                <td className="max-w-[10rem] px-2 py-1.5 font-mono text-xs text-faint">
+                  <span className="block truncate" title={sourceName(r)}>
+                    {sourceName(r)}
+                  </span>
+                </td>
                 <td className="px-2 py-1.5">
                   <span className="flex flex-wrap gap-1">
                     {(r.tags ?? []).map((t) => (

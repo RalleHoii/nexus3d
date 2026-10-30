@@ -52,3 +52,17 @@ it("stays quiet while switched off", () => {
   rerender({ list: [incident("b", "redis down")] });
   expect(shown).toEqual([]);
 });
+
+it("hands this browser's push subscription in again after a new sign-in", async () => {
+  vi.resetModules();
+  const subscribe = vi.fn(() => Promise.resolve(true));
+  vi.doMock("./push", () => ({ pushSupported: () => true, subscribePush: subscribe, unsubscribePush: vi.fn() }));
+  vi.stubGlobal("Notification", { permission: "granted", requestPermission: vi.fn() });
+  window.localStorage.setItem("nexus3d.notify", "push");
+  const { useNotifySetting } = await import("./notify");
+  const { result } = renderHook(() => useNotifySetting());
+  expect(result.current.push).toBe(true);
+  expect(subscribe).toHaveBeenCalledTimes(1);
+  window.localStorage.removeItem("nexus3d.notify");
+  vi.doUnmock("./push");
+});
