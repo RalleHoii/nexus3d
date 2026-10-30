@@ -1004,6 +1004,28 @@ pasted as `bot<token>` or as the API address was refused.
 - For the maintainer to try (no real service contacted here): a Telegram channel with
   a real bot, **Send test** once before and once after sending the bot `/start`.
 
+### Hardening pass, task 2: the header and the layout at every width
+
+Measured with Playwright at 320, 360, 390, 414, 600, 768, 820, 1024, 1280 and 1440 px
+(and landscape 568–932 px): below 768 px the header wrapped into three rows and "Sign
+out" (at 320 px also the account) lay outside the screen; from 768 to 1279 px it was
+one row that ran 200–465 px past the edge, so Assistant, Settings, the account and
+Sign out could not be reached; at 1280 px the sources were squeezed to one letter.
+
+- One row from 768 px, two below (the view switch gets its own row). What does not fit
+  is under **More** (a disclosure: plain buttons in the tab order, Escape and a click
+  outside close it, focus returns): below 1280 px the update note, assistant,
+  settings, account and sign-out, below 1536 px the sources. A red dot on More says
+  that a source cannot be read.
+- On phones Add, Search and Simulate are icons with their names for screen readers;
+  the simulation menu is a bottom sheet like the bell's.
+- Found on the way: from 768 to 1023 px an open detail, incident, investigation or
+  chat panel crushed the list to 28 px; there the panels now lie over the content as
+  a drawer. On screens under 500 px high the timeline under the 3D view is smaller.
+- Tests: `e2e/phone.spec.ts` checks every width for horizontal overflow, controls
+  outside the screen or over each other, and that every function is reachable from
+  the keyboard; 11 of its 13 tests fail on the old header.
+
 ## Open (maintainer)
 
 Decided 2026-10-25: `main` fast-forwarded to `dev` (6405e76) after a security pass of

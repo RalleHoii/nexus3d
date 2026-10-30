@@ -64,14 +64,19 @@ export function SimulationMenu() {
         onClick={() => {
           setOpen((v) => !v);
         }}
-        className="mono-label rounded-md border border-line px-2.5 py-1 text-muted hover:border-line-strong hover:text-fg aria-expanded:border-line-strong aria-expanded:text-fg"
+        title="Simulate"
+        className="mono-label flex h-8 items-center gap-1 whitespace-nowrap rounded-md border border-line px-2 text-muted hover:border-line-strong hover:text-fg aria-expanded:border-line-strong aria-expanded:text-fg sm:px-2.5"
       >
-        Simulate{running > 0 && ` (${String(running)})`}
+        <svg aria-hidden viewBox="0 0 16 16" className="h-3.5 w-3.5 sm:hidden" fill="none" stroke="currentColor" strokeWidth="1.5">
+          <path d="M6 2h4M6.75 2v4.5L3 13a1 1 0 0 0 .87 1.5h8.26A1 1 0 0 0 13 13L9.25 6.5V2" />
+        </svg>
+        <span className="sr-only sm:not-sr-only">Simulate</span>
+        {running > 0 && ` (${String(running)})`}
       </button>
       {open && (
         <div
           id="simulation-menu"
-          className="absolute left-0 top-full z-20 mt-2 max-h-[80svh] w-80 overflow-y-auto rounded-lg border border-line-strong bg-raised p-2 shadow-[0_20px_60px_-20px_rgb(0_0_0/0.9)]"
+          className="fixed inset-x-0 bottom-0 z-30 max-h-[70svh] overflow-y-auto md:absolute md:inset-x-auto md:bottom-auto md:right-0 md:top-full lg:left-0 lg:right-auto md:mt-2 md:max-h-[80svh] md:w-80 rounded-lg border border-line-strong bg-raised p-2 shadow-[0_20px_60px_-20px_rgb(0_0_0/0.9)]"
         >
           {simulation ? (
             <section aria-label="Demo faults">

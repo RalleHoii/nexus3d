@@ -244,7 +244,7 @@ export function ChatPanel({
   return (
     <aside
       aria-label="Assistant"
-      className="fixed inset-0 z-40 flex flex-col bg-bg md:static md:z-auto md:w-[380px] md:shrink-0 md:border-l md:border-line"
+      className="fixed inset-0 z-40 flex flex-col bg-bg md:inset-auto md:bottom-0 md:right-0 md:top-12 md:w-[380px] md:border-l md:border-line md:shadow-[-20px_0_60px_-20px_rgb(0_0_0/0.6)] lg:static lg:z-auto lg:shrink-0 lg:shadow-none"
     >
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line px-3">
         <h2 className="text-sm font-medium text-fg">Assistant</h2>

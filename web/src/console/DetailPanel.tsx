@@ -135,7 +135,7 @@ export function DetailPanel({ resourceId, byId, onSelect, onInvestigation, onClo
   return (
     <aside
       aria-label="Resource details"
-      className="fixed inset-0 z-30 flex flex-col overflow-y-auto bg-raised md:static md:z-auto md:w-[380px] md:shrink-0 md:border-l md:border-line"
+      className="fixed inset-0 z-30 flex flex-col overflow-y-auto bg-raised md:inset-auto md:bottom-0 md:right-0 md:top-12 md:w-[380px] md:border-l md:border-line md:shadow-[-20px_0_60px_-20px_rgb(0_0_0/0.6)] lg:static lg:z-auto lg:shrink-0 lg:shadow-none"
     >
       <div className="flex items-start justify-between gap-3 p-4">
         {data ? (

@@ -742,7 +742,7 @@ function ConsoleView() {
             <Timeline
               onSelectResource={selectResource}
               onSelectIncident={selectIncident}
-              className={show3d ? "h-44 shrink-0 border-t border-line" : "h-80 min-h-0 md:h-auto md:flex-1"}
+              className={show3d ? "h-44 shrink-0 border-t border-line [@media(max-height:500px)]:h-24" : "h-80 min-h-0 md:h-auto md:flex-1"}
             />
           </div>
           {selectedResource && selected && (

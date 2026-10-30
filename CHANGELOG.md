@@ -76,6 +76,8 @@ First version for self-hosters.
 - Telegram: refusals are explained (send the bot /start, add it to the group, a new
   supergroup id, a wrong token); the token is accepted as `bot<token>` or the API
   address. Every channel's failure carries a fixed hint; a test button for web push.
+- The header fits every width from 320 px: what does not fit is under "More"; panels
+  lie over the list on tablets instead of crushing it.
 - Links: the address bar links to what is selected, **Copy link**, and alert messages
   link to their incident (`NEXUS3D_PUBLIC_URL`).
 - Proxmox VE (ADR 0031): nodes, VMs and containers with status and load through the API
