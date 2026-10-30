@@ -14,6 +14,7 @@ import { reload } from "../api/refresh";
 import { localTime } from "../ui/time";
 import { deliveryHint } from "./deliveryHint";
 import { Panel } from "./kit";
+import { sendStandardAlerts } from "./standardRules";
 import { errorText, inputClass, NAME_HINT, NAME_PATTERN, nameInput } from "./save";
 
 type Kind = AlertChannel["kind"];
@@ -160,9 +161,14 @@ function ChannelForm({ channel, onDone }: { channel: AlertChannel | null; onDone
   const set = <K extends keyof ChannelDraft>(key: K, value: ChannelDraft[K]) => {
     setDraft((d) => ({ ...d, [key]: value }));
   };
-  const save = useChange((input: AlertChannelInput) =>
-    channel ? api.updateAlertChannel(channel.id, input) : api.addAlertChannel(input),
-  );
+  // A new channel gets the standard alerts unless unticked: without a rule nothing is sent.
+  const [standard, setStandard] = useState(true);
+  const save = useChange(async (input: AlertChannelInput) => {
+    if (channel) return api.updateAlertChannel(channel.id, input);
+    const added = await api.addAlertChannel(input);
+    if (standard) await sendStandardAlerts([added.id]);
+    return added;
+  });
   return (
     <form
       aria-label={channel ? `Edit channel ${channel.name}` : "New channel"}
@@ -260,6 +266,17 @@ function ChannelForm({ channel, onDone }: { channel: AlertChannel | null; onDone
         <input type="checkbox" checked={draft.enabled} onChange={(e) => { set("enabled", e.target.checked); }} className="accent-[var(--ember)]" />
         Enabled
       </label>
+      {channel ? null : (
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" checked={standard} onChange={(e) => { setStandard(e.target.checked); }} className="mt-1 accent-[var(--ember)]" />
+          <span>
+            Send the standard alerts here
+            <span className="block text-xs text-faint">
+              Every outage, a source that cannot be read and an expiring certificate (rules outages, sources and certificates; change them below).
+            </span>
+          </span>
+        </label>
+      )}
       <Problem error={save.error} />
       <div className="flex gap-2">
         <button type="submit" disabled={save.isPending} className={primary}>
@@ -527,6 +544,7 @@ function scopeText(scope: AlertScope | undefined): string {
 function Rules({ rules, channels }: { rules: readonly AlertRule[]; channels: readonly AlertChannel[] }) {
   const [editing, setEditing] = useState<string | null>(null);
   const remove = useChange((ruleId: string) => api.deleteAlertRule(ruleId));
+  const standard = useChange(() => sendStandardAlerts(channels.map((c) => c.id)));
   const names = new Map(channels.map((c) => [c.id, c.name]));
   return (
     <section aria-label="Rules" className="space-y-3">
@@ -543,7 +561,18 @@ function Rules({ rules, channels }: { rules: readonly AlertRule[]; channels: rea
       </p>
       {editing === "" ? <RuleForm rule={null} channels={channels} onDone={() => { setEditing(null); }} /> : null}
       <ul className="divide-y divide-line rounded-md border border-line">
-        {rules.length === 0 ? <li className="p-3 text-sm text-faint">No rules yet: nothing is sent.</li> : null}
+        {rules.length === 0 ? (
+          <li className="flex flex-wrap items-center gap-3 p-3 text-sm text-faint">
+            <span className="min-w-0 flex-1">No rules yet: nothing is sent.</span>
+            {channels.length > 0 ? (
+              <button type="button" className={small} disabled={standard.isPending} onClick={() => { standard.mutate(undefined); }}>
+                Add the standard rules
+              </button>
+            ) : (
+              <span>Add a channel first.</span>
+            )}
+          </li>
+        ) : null}
         {rules.map((r) =>
           editing === r.id ? (
             <li key={r.id} className="p-2">
@@ -570,7 +599,7 @@ function Rules({ rules, channels }: { rules: readonly AlertRule[]; channels: rea
           ),
         )}
       </ul>
-      <Problem error={remove.error} />
+      <Problem error={remove.error ?? standard.error} />
     </section>
   );
 }

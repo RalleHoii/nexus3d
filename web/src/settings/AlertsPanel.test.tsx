@@ -124,3 +124,45 @@ it("takes a name as typed: \"Test\" becomes \"test\", and the server's words are
     await within(form).findByText("Use only lowercase letters, digits and dashes, starting with a letter or digit (name)"),
   ).toBeDefined();
 });
+
+it("sends the standard alerts to a new channel unless unticked, and offers them to an empty list", async () => {
+  const posted: { url: string; body: { name?: string; channel_ids?: string[] } }[] = [];
+  const channels: unknown[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string, init?: RequestInit) => {
+      if (init?.method === "POST" && url.startsWith("/api/v1/alerts/")) {
+        posted.push({ url, body: JSON.parse(init.body as string) as { name?: string } });
+        return Promise.resolve(Response.json({ id: `id${String(posted.length)}` }, { status: 201 }));
+      }
+      if (url === "/api/v1/alerts/channels") return Promise.resolve(Response.json(channels));
+      if (url.startsWith("/api/v1/alerts") || url === "/api/v1/zones") return Promise.resolve(Response.json([]));
+      if (url === "/api/v1/topology") {
+        return Promise.resolve(Response.json({ generated_at: "", resources: [], relations: [], truncated: false }));
+      }
+      return Promise.resolve(Response.json({}));
+    }),
+  );
+  render(
+    <QueryClientProvider client={signedIn()}>
+      <AlertsPanel />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("Add a channel first.")).toBeDefined();
+  fireEvent.click(await screen.findByRole("button", { name: /New channel/ }));
+  const form = screen.getByRole("form", { name: "New channel" });
+  fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "phone" } });
+  fireEvent.change(within(form).getByLabelText("Kind"), { target: { value: "ntfy" } });
+  fireEvent.change(within(form).getByLabelText("Topic address"), { target: { value: "https://ntfy.sh/nexus-7f3" } });
+  expect(within(form).getByLabelText<HTMLInputElement>(/Send the standard alerts here/).checked).toBe(true);
+  fireEvent.submit(form);
+  await waitFor(() => {
+    expect(posted.map((p) => [p.url, p.body.name])).toEqual([
+      ["/api/v1/alerts/channels", "phone"],
+      ["/api/v1/alerts/rules", "outages"],
+      ["/api/v1/alerts/rules", "sources"],
+      ["/api/v1/alerts/rules", "certificates"],
+    ]);
+  });
+  expect(posted[1]?.body.channel_ids).toEqual(["id1"]);
+});

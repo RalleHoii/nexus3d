@@ -78,6 +78,8 @@ First version for self-hosters.
   address. Every channel's failure carries a fixed hint; a test button for web push.
   Names of channels, rules and hosts are lowercased as typed ("Test" was refused, as
   the form's own check was ignored by browsers).
+- Standard alert rules: a new channel gets outages, unreadable sources and expiring
+  certificates unless unticked; an empty rule list offers them.
 - The header fits every width from 320 px: what does not fit is under "More"; panels
   lie over the list on tablets instead of crushing it.
 - Security hardening: request bodies are limited to 4 MiB; private keys in logs are

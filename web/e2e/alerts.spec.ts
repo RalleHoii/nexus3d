@@ -30,6 +30,8 @@ test("a simulated outage sends one message and its end one", async ({ page }, te
   await form.getByLabel("Encryption").selectOption("none");
   await form.getByLabel("From").fill("nexus3d@example.org");
   await form.getByLabel(/^To/).fill("ops@example.org");
+  // This test is about one rule made by hand (the standard rules have their own tests).
+  await form.getByLabel(/Send the standard alerts here/).uncheck();
   await form.getByRole("button", { name: "Add channel" }).click();
   await expect(channels.getByText("ops-mail")).toBeVisible();
 
@@ -38,6 +40,7 @@ test("a simulated outage sends one message and its end one", async ({ page }, te
   await form.getByLabel("Name", { exact: true }).fill("ops-chat");
   await form.getByLabel("Kind").selectOption("slack");
   await form.getByLabel(/Webhook URL/).fill(`http://127.0.0.1:${String(SINK.webhook)}/hooks/e2e`);
+  await form.getByLabel(/Send the standard alerts here/).uncheck();
   await form.getByRole("button", { name: "Add channel" }).click();
   await expect(channels.getByText("ops-chat")).toBeVisible();
 

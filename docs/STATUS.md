@@ -1019,6 +1019,17 @@ words were shown as they were.
 - Tests: every `pattern` in the console is compiled with the `v` flag; a channel
   typed as "My Phone" is sent as "my-phone"; both fail without the fix.
 
+### Standard alert rules (maintainer's suggestion 2026-10-30)
+
+Without a rule nothing is sent, which a new channel did not say. A new channel now
+offers "Send the standard alerts here" (ticked): the rules `outages` (every incident,
+2 minutes against flapping), `sources` (a source that cannot be read, 5 minutes) and
+`certificates` (expiring certificates), on everything, with the resolution. Missing
+ones are made; existing ones of those names get the channel added and keep their own
+settings; other rules are left alone. An empty rule list offers "Add the standard
+rules" for all channels. Built from the existing rule API (no server change).
+Tests: `standardRules.test.ts`, `AlertsPanel.test.tsx`.
+
 ### Hardening pass, task 2: the header and the layout at every width
 
 Measured with Playwright at 320, 360, 390, 414, 600, 768, 820, 1024, 1280 and 1440 px
