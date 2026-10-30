@@ -2,14 +2,16 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, type Rehearsal, type Simulation, type TargetKind } from "./client";
 
-// The event stream invalidates queries on change; polling is the fallback.
-const REFRESH_MS = 15_000;
+import { liveInterval, REFRESH_MS } from "./live";
+
+// The event stream invalidates queries on change; polling is the fallback (fast only
+// while the stream is down).
 
 export function useTopology() {
   return useQuery({
     queryKey: ["topology"],
     queryFn: ({ signal }) => api.topology(signal),
-    refetchInterval: REFRESH_MS,
+    refetchInterval: liveInterval,
   });
 }
 
@@ -17,7 +19,7 @@ export function useSources() {
   return useQuery({
     queryKey: ["sources"],
     queryFn: ({ signal }) => api.sources(signal),
-    refetchInterval: REFRESH_MS,
+    refetchInterval: liveInterval,
   });
 }
 
@@ -45,7 +47,7 @@ export function useResource(id: string | null) {
     queryKey: ["resource", id],
     queryFn: ({ signal }) => api.resource(id ?? "", signal),
     enabled: id !== null,
-    refetchInterval: REFRESH_MS,
+    refetchInterval: liveInterval,
   });
 }
 
@@ -53,7 +55,7 @@ export function useOpenIncidents() {
   return useQuery({
     queryKey: ["incidents", "open"],
     queryFn: ({ signal }) => api.openIncidents(signal),
-    refetchInterval: REFRESH_MS,
+    refetchInterval: liveInterval,
   });
 }
 
@@ -62,7 +64,7 @@ export function useResolvedIncidents(enabled: boolean) {
   return useQuery({
     queryKey: ["incidents", "resolved"],
     queryFn: ({ signal }) => api.resolvedIncidents(signal),
-    refetchInterval: REFRESH_MS,
+    refetchInterval: liveInterval,
     enabled,
   });
 }
@@ -72,7 +74,7 @@ export function useIncident(id: string | null) {
     queryKey: ["incident", id],
     queryFn: ({ signal }) => api.incident(id ?? "", signal),
     enabled: id !== null,
-    refetchInterval: REFRESH_MS,
+    refetchInterval: liveInterval,
   });
 }
 
@@ -80,7 +82,7 @@ export function useEvents() {
   return useQuery({
     queryKey: ["events"],
     queryFn: ({ signal }) => api.events(signal),
-    refetchInterval: REFRESH_MS,
+    refetchInterval: liveInterval,
   });
 }
 
@@ -88,7 +90,7 @@ export function useSimulation() {
   return useQuery({
     queryKey: ["simulation"],
     queryFn: ({ signal }) => api.simulation(signal),
-    refetchInterval: REFRESH_MS,
+    refetchInterval: liveInterval,
   });
 }
 
@@ -97,7 +99,7 @@ export function useRehearsal() {
   return useQuery({
     queryKey: ["rehearsal"],
     queryFn: ({ signal }) => api.rehearsal(signal),
-    refetchInterval: (query) => (query.state.data?.running ? 3000 : REFRESH_MS),
+    refetchInterval: (query) => (query.state.data?.running ? 3000 : liveInterval()),
     retry: false,
   });
 }

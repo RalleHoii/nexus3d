@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { type Alert, api, type Silence } from "../api/client";
 import { useOpenIncidents, useZones } from "../api/queries";
+import { liveInterval } from "../api/live";
 import { reload } from "../api/refresh";
 import { useCan } from "../auth/session";
 import { errorText, inputClass } from "../settings/save";
@@ -11,7 +12,6 @@ import { useIncidentNotifications, useNotifySetting } from "./notify";
 import { StatusIcon } from "../ui/StatusIcon";
 import { localTime, timeAgo } from "../ui/time";
 
-const REFRESH_MS = 15_000;
 
 const small =
   "mono-label rounded-md border border-line px-2 py-1 text-muted hover:border-line-strong hover:text-fg disabled:opacity-40";
@@ -20,7 +20,7 @@ function useAlerts(state: "open" | "resolved") {
   return useQuery({
     queryKey: ["alerts", state],
     queryFn: ({ signal }) => api.alerts(state, signal),
-    refetchInterval: REFRESH_MS,
+    refetchInterval: liveInterval,
   });
 }
 

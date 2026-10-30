@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
+import { setLive } from "./live";
 import { LIVE_QUERY_KEYS } from "./queries";
 
 const BATCH_MS = 150;
@@ -27,11 +28,19 @@ export function useEventStream(): void {
     source.onmessage = refresh;
     // After a reconnect (backend restart, network drop) events may have been missed.
     source.onopen = () => {
+      setLive(true);
       if (connectedBefore) refresh();
       connectedBefore = true;
     };
+    // Without the stream, the queries poll fast again: fetched now, they are scheduled
+    // with the short interval.
+    source.onerror = () => {
+      setLive(false);
+      refresh();
+    };
     return () => {
       clearTimeout(timer);
+      setLive(false);
       source.close();
     };
   }, [client]);
