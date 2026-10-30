@@ -20,3 +20,6 @@ class PushSubscriptionRow(Base):
     p256dh: Mapped[str] = mapped_column(String(200))
     auth: Mapped[str] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    session_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    """The sign-in that subscribed it: signing out removes it, so the next person on a
+    shared browser does not receive the previous one's incidents."""

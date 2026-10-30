@@ -169,6 +169,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/account/sso/unlink": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Unlink Single Sign On
+         * @description Single sign-on no longer signs this account in (ADR 0033); link again any time.
+         */
+        post: operations["unlinkSingleSignOn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/account/theme": {
         parameters: {
             query?: never;
@@ -730,9 +750,9 @@ export interface paths {
         };
         /**
          * Finish Single Sign On
-         * @description Where the provider sends the browser back: check everything, then a session for
-         *     the existing account the provider names (with Nexus3d's second factor if it has
-         *     one). Failures go back to the sign-in screen with a short reason.
+         * @description Where the provider sends the browser back: check everything, then link the
+         *     identity to the account that asked, or sign in the account it is linked to (with
+         *     Nexus3d's second factor if it has one). Failures go back with a short reason.
          */
         get: operations["finishSingleSignOn"];
         put?: never;
@@ -753,6 +773,8 @@ export interface paths {
         /**
          * Start Single Sign On
          * @description Send the browser to the provider (ADR 0033); 404 when single sign-on is off.
+         *     ``link``: the signed-in account links the identity the provider vouches for (only
+         *     a linked identity ever signs in).
          */
         get: operations["startSingleSignOn"];
         put?: never;
@@ -2352,6 +2374,13 @@ export interface components {
             role: components["schemas"]["Role"];
             /** Second Factor */
             second_factor: boolean;
+            /**
+             * Sso Linked
+             * @default false
+             */
+            sso_linked: boolean;
+            /** Sso Name */
+            sso_name?: string | null;
             /** Username */
             username: string;
             /** Zones */
@@ -5383,6 +5412,54 @@ export interface operations {
             };
         };
     };
+    unlinkSingleSignOn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
     setMyTheme: {
         parameters: {
             query?: never;
@@ -7191,7 +7268,9 @@ export interface operations {
     };
     startSingleSignOn: {
         parameters: {
-            query?: never;
+            query?: {
+                link?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;

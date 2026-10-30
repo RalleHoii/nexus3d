@@ -121,6 +121,48 @@ function SessionsTab() {
   );
 }
 
+/** Link the provider identity that signs this account in (ADR 0033), or unlink it. */
+function SingleSignOn({ name, linked }: { name: string; linked: boolean }) {
+  const client = useQueryClient();
+  const unlink = useMutation({
+    mutationFn: () => api.unlinkSingleSignOn(),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["account"] });
+    },
+  });
+  return (
+    <section aria-label="Single sign-on" className="mt-6 border-t border-line pt-4">
+      <h3 className="mono-label text-faint">Single sign-on</h3>
+      {linked ? (
+        <p className="mt-2 flex items-center justify-between gap-3 text-sm">
+          <span>Linked with {name}: “Sign in with {name}” signs in this account.</span>
+          <button
+            type="button"
+            disabled={unlink.isPending}
+            onClick={() => {
+              unlink.mutate();
+            }}
+            className="mono-label rounded-md border border-line px-2 py-1 text-muted hover:border-line-strong hover:text-fg"
+          >
+            Unlink
+          </button>
+        </p>
+      ) : (
+        <p className="mt-2 flex items-center justify-between gap-3 text-sm text-muted">
+          <span>Sign in with {name} instead of the password: link your account there once.</span>
+          <a
+            href="/api/v1/auth/oidc/start?link=true"
+            className="mono-label whitespace-nowrap rounded-md border border-line px-2 py-1 text-fg hover:border-line-strong"
+          >
+            Link {name}
+          </a>
+        </p>
+      )}
+      {unlink.error ? <p role="alert" className="mt-1 text-sm text-down">{errorText(unlink.error)}</p> : null}
+    </section>
+  );
+}
+
 export function AccountDialog({ onClose, initialTab = "Two-factor" }: { onClose: () => void; initialTab?: Tab }) {
   const [tab, setTab] = useState<Tab>(initialTab);
   const { data: account } = useQuery({ queryKey: ["account"], queryFn: ({ signal }) => api.account(signal) });
@@ -164,7 +206,10 @@ export function AccountDialog({ onClose, initialTab = "Two-factor" }: { onClose:
         {tab === "Two-factor" ? (
           <SecondFactorsPanel />
         ) : tab === "Password" ? (
-          <PasswordTab />
+          <>
+            <PasswordTab />
+            {account?.sso_name ? <SingleSignOn name={account.sso_name} linked={account.sso_linked} /> : null}
+          </>
         ) : tab === "Appearance" ? (
           <MyTheme />
         ) : (

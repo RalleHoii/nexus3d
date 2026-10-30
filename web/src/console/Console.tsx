@@ -175,6 +175,17 @@ function ConsoleView() {
   const settings = useSettings().data;
   const toasts = useToasts();
   const can = useCan();
+  // Back from linking single sign-on (ADR 0033): say how it went, once.
+  useEffect(() => {
+    const outcome = new URLSearchParams(window.location.search).get("sso");
+    if (outcome === null) return;
+    window.history.replaceState(null, "", window.location.pathname + window.location.hash);
+    const said: Record<string, string> = {
+      linked: "Single sign-on is linked: it signs in this account from now on.",
+      linked_elsewhere: "That identity is linked to another account already; nothing changed.",
+    };
+    toasts.show({ message: said[outcome] ?? "Single sign-on was not linked.", tone: outcome === "linked" ? "success" : "error" });
+  }, [toasts]);
   const settingsTabs = tabsFor(can.role);
   const canRender3d = useMemo(() => supportsWebGL(), []);
   const [view, setViewState] = useState<View>(() => initialView(canRender3d));

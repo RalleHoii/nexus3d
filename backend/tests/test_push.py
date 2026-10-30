@@ -54,6 +54,8 @@ def test_a_browser_reads_what_is_sent_and_nobody_else() -> None:
         ("https://user@fcm.googleapis.com/x", False),
         ("https://169.254.169.254/latest", False),
         ("https://localhost/x", False),
+        ("https://fcm.googleapis.com:abc/x", False),  # review: was a 500, not a refusal
+        ("https://fcm.googleapis.com:99999/x", False),
     ],
 )
 def test_only_known_push_services(url: str, ok: bool) -> None:

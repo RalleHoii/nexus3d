@@ -23,7 +23,9 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const url = new URL(event.notification.data && event.notification.data.url ? event.notification.data.url : "/", self.location.origin);
+  let url = new URL(event.notification.data && event.notification.data.url ? event.notification.data.url : "/", self.location.origin);
+  // Only this console: "/\\host" and the like parse to another origin.
+  if (url.origin !== self.location.origin) url = new URL("/", self.location.origin);
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
       for (const client of windows) {

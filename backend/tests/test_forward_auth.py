@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
+import nexus3d.api.v1.incidents as incidents_api
 from nexus3d.domain.clock import FixedClock
 from nexus3d.main import create_app
 from tests.support import make_settings, sign_in
@@ -123,6 +124,10 @@ def test_the_portals_second_factor_counts(database_url: str, clock: FixedClock) 
         view = client.get("/api/v1/auth/session", headers=_portal("admin")).json()
         assert view["authenticated"] is True and view["needs_second_factor"] is False
         assert client.get("/api/v1/topology", headers=_portal("admin")).status_code == 200
+        # Review: the live stream closed at once for such a session.
+        context = client.app.state.context  # type: ignore[attr-defined]
+        viewer = incidents_api._viewer(context, client.cookies["nexus3d_session"])
+        assert viewer() is not None
 
 
 def test_off_unless_set(database_url: str, clock: FixedClock) -> None:

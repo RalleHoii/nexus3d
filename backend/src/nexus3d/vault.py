@@ -73,6 +73,11 @@ class Vault:
         sealed = self._current.encrypt(nonce, plaintext.encode(), name.encode())
         return f"{PREFIX}{self.key_id}:{_b64(nonce)}:{_b64(sealed)}"
 
+    def open_sealed(self, name: str, value: str) -> str | None:
+        """Like ``open``, but only what this vault sealed: never plain text (for values
+        a browser brings back, such as the single sign-on flow cookie)."""
+        return self.open(name, value) if value.startswith(PREFIX) else None
+
     def open(self, name: str, value: str) -> str | None:
         """The plain text; None when no configured key opens it (never the reason why
         in detail: the value is not logged)."""

@@ -85,7 +85,7 @@ function useSubmit(kind: Action, action: () => Promise<SessionInfo>) {
 }
 
 const SSO_FAILURE: Record<string, string> = {
-  no_account: "The provider signed you in, but no account here has that name. Ask an administrator to invite it under the same name.",
+  not_linked: "The provider signed you in, but no account here is linked to it. Sign in with your password once and link it under Account → Password.",
   provider_refused: "The provider did not sign you in.",
   wrong_browser: "The sign-in was started in another browser or tab, or took too long. Try again.",
   expired_flow: "The sign-in took too long or was already used. Try again.",

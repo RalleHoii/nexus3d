@@ -5,6 +5,7 @@ import { useSources } from "../api/queries";
 import { ROLE_LABEL, useCan, useSession } from "../auth/session";
 import { MOD } from "../ui/keys";
 import { AlertBell } from "../alerts/AlertBell";
+import { unsubscribePush } from "../alerts/push";
 import { UpdateNote } from "../settings/Updates";
 import { SimulationMenu } from "./Simulation";
 import { timeAgo } from "../ui/time";
@@ -100,8 +101,10 @@ function UserMenu({ onSettings, onAccount }: { onSettings: (() => void) | null; 
       <button
         type="button"
         onClick={() => {
-          void api
-            .logout()
+          // This browser's push subscription ends with the sign-in (ADR 0034).
+          void unsubscribePush()
+            .catch(() => undefined)
+            .then(() => api.logout())
             .catch(() => null)
             .then(() => {
               // Drop all data of the session, then show the sign-in screen.

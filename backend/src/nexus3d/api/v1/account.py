@@ -37,6 +37,10 @@ class AccountView(BaseModel):
     second_factor: bool
     needs_second_factor: bool
     """An administrator who must set up a second factor before anything else."""
+    sso_name: str | None = None
+    """Single sign-on is offered (the provider's name, ADR 0033)."""
+    sso_linked: bool = False
+    """This account has linked an identity at the provider."""
 
 
 class ThemeChange(BaseModel):
@@ -59,7 +63,7 @@ def _row(session: SessionDep, user_id: str) -> UserRow:
 
 
 @router.get("", operation_id="getAccount")
-def get_account(session: SessionDep, user: AccountDep) -> AccountView:
+def get_account(session: SessionDep, user: AccountDep, context: ContextDep) -> AccountView:
     row = _row(session, user.id)
     return AccountView(
         username=user.username,
@@ -67,7 +71,23 @@ def get_account(session: SessionDep, user: AccountDep) -> AccountView:
         zones=None if user.zones is None else sorted(user.zones),
         second_factor=has_second_factor(session, row),
         needs_second_factor=user.needs_second_factor,
+        sso_name=context.oidc_name if context.oidc is not None else None,
+        sso_linked=row.oidc_subject is not None,
     )
+
+
+@router.post(
+    "/sso/unlink", operation_id="unlinkSingleSignOn", status_code=status.HTTP_204_NO_CONTENT
+)
+def unlink_single_sign_on(session: SessionDep, user: AccountDep, context: ContextDep) -> None:
+    """Single sign-on no longer signs this account in (ADR 0033); link again any time."""
+    row = _row(session, user.id)
+    if row.oidc_subject is not None:
+        row.oidc_issuer, row.oidc_subject = None, None
+        record(session, at=context.clock.now(), actor=user.username,
+               action=AuditAction.ACCOUNT_CHANGED, outcome=AuditOutcome.SUCCESS,
+               detail="single sign-on unlinked")  # fmt: skip
+    session.commit()
 
 
 @router.put("/theme", operation_id="setMyTheme", status_code=status.HTTP_204_NO_CONTENT)

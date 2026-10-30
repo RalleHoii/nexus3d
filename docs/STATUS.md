@@ -867,8 +867,12 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
 - Tests: `Timeline.test.tsx`, `Console.test.tsx` (resolved, mute, CSV, links),
   `Alerts.test.tsx`, `csv.test.ts`, `inView.test.ts`, `GettingStarted.test.tsx`,
   `notify.test.tsx`, `Chat.test.tsx`, `test_chat.py`, `phone.spec.ts`.
-- Not done from the list: keyboard flows beyond the existing shortcuts, fewer
-  refreshes (polling next to the live stream stays for now).
+- Fewer refreshes (2026-10-29): while the live stream is connected, what it reports
+  (topology, sources, incidents, events, alerts, simulation, rehearsal) is polled once a
+  minute instead of every 15 s as a safety net; when the stream drops, those queries
+  are fetched at once and poll every 15 s again (`api/live.ts`, `stream.test.tsx`).
+  Load, zones and history keep their own intervals (no events for them).
+- Not done from the list: keyboard flows beyond the existing shortcuts.
 - Independent review of links, channels and polish: 2 medium, 6 low; fixed with tests:
   stopping an answer cancelled its task from a worker thread (now on the event loop);
   a stop before the answer started let it run unseen, audited "answered" (now it does
@@ -921,8 +925,24 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   per browser, PKCE, discovery issuer) and `test_oidc_api.py` (round trip through a fake
   provider, unknown names, second factor, stolen callback, forged token, provider
   refusal, settings), `AuthGate.test.tsx`.
-- Review: the subagent was not available (spend limit); reviewed by Claude, which added
-  the audit restriction for callbacks without a flow.
+- Review: first by Claude (the subagent was at its spend limit), then by an independent
+  subagent over forward auth, OIDC and push: no way found to sign in as someone else
+  through forward auth or the token checks; 2 medium, 6 low, all fixed with tests:
+  OIDC matched accounts by `preferred_username`, which people can often change at the
+  provider (now the account's owner links the provider identity, issuer and `sub`,
+  while signed in, and only that signs in; migration 0023); a stranger could fill the
+  server's table of sign-in flows and stop single sign-on for everyone (now the flow is
+  sealed in the browser's cookie by the vault; `Vault.open_sealed` refuses plain text,
+  which `open` passes for old secrets); any cookie made a failed callback write an
+  audit entry (now only a sealed flow does); the token answer was read whole before
+  its limit (now in chunks); push subscriptions outlived signing out on a shared
+  browser (now removed with the sign-in, migration 0024, and the browser unsubscribes);
+  a notification's link like `/\evil.example` could open another site (the service
+  worker now checks the origin, tested by running `sw.js`); a push address with a port
+  that is not one gave a 500 (now refused); the live stream closed for a portal
+  session where administrators must have a second factor (now the same rule as every
+  request). Not changed: an open live stream ends only when it is reopened after the
+  portal signs someone out.
 
 ### A server's change during a sync was missed (found 2026-10-29)
 

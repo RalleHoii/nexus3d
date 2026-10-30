@@ -4,13 +4,15 @@ The authorization code flow with PKCE, ``state`` and ``nonce``. Everything about
 provider comes from the operator's settings; the provider's answers are untrusted and
 checked: its discovery document must name the configured issuer, ID tokens are
 verified against its keys (RS256 or ES256 only), issuer, audience, expiry and nonce.
-Only existing accounts are signed in."""
+An account is signed in only through the provider identity (issuer and ``sub``) its
+owner linked to it while signed in; names from the provider are never matched, since
+users can often change them. The flow's secrets travel in a cookie sealed by the
+vault, so the server keeps no state a stranger could fill."""
 
 import base64
 import hashlib
 import json
 import secrets
-import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -27,10 +29,11 @@ TIMEOUT_SECONDS = 10.0
 MAX_BYTES = 512 * 1024
 FLOW_SECONDS = 600
 """How long a sign-in may take at the provider."""
-MAX_FLOWS = 1000
 LEEWAY_SECONDS = 60
 CACHE_SECONDS = 3600
-SCOPES = "openid profile email"
+SCOPES = "openid"
+OIDC_FLOW = "oidc-flow"
+"""The vault's name for flow cookies (binds a sealed cookie to this use)."""
 
 
 class OidcError(Exception):
@@ -151,9 +154,22 @@ def check_claims(
 
 @dataclass(frozen=True, slots=True)
 class Flow:
+    """One sign-in under way, as sealed into the browser's cookie."""
+
+    state: str
     nonce: str
     verifier: str
     started: float
+    link: str | None = None
+    """The id of the signed-in account that links this identity; None: a sign-in."""
+
+
+@dataclass(frozen=True, slots=True)
+class Identity:
+    """Who the provider vouches for: stable, unlike any name it sends."""
+
+    issuer: str
+    subject: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,21 +187,22 @@ class OidcClient:
         client_id: str,
         client_secret: str,
         redirect_uri: str,
-        claim: str,
+        seal: Callable[[str], str],
+        unseal: Callable[[str], str | None],
         http: Callable[[], httpx.AsyncClient] | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
+        """``seal``/``unseal``: authenticated encryption of the flow cookie (the vault)."""
         self.issuer = issuer
         self._client_id = client_id
         self._secret = client_secret
         self.redirect_uri = redirect_uri
-        self.claim = claim
+        self._seal = seal
+        self._unseal = unseal
         self._http = http or (
             lambda: httpx.AsyncClient(timeout=TIMEOUT_SECONDS, follow_redirects=False)
         )
         self._clock = clock
-        self._flows: dict[str, Flow] = {}
-        self._lock = threading.Lock()
         self._provider: tuple[float, Provider] | None = None
         self._keys: tuple[float, dict[str, dict[str, Any]]] | None = None
 
@@ -242,55 +259,64 @@ class OidcClient:
         self._keys = (now, keys)
         return keys
 
-    async def start(self) -> tuple[str, str]:
-        """(the provider's address to send the browser to, the state)."""
+    async def start(self, link: str | None = None) -> tuple[str, str]:
+        """(the provider's address to send the browser to, the sealed flow cookie)."""
         provider = await self.provider()
-        state = secrets.token_urlsafe(32)
-        flow = Flow(nonce=secrets.token_urlsafe(32), verifier=secrets.token_urlsafe(48),
-                    started=self._clock())  # fmt: skip
-        with self._lock:
-            self._expire()
-            if len(self._flows) >= MAX_FLOWS:
-                raise OidcError("busy")
-            self._flows[state] = flow
+        flow = Flow(
+            state=secrets.token_urlsafe(32),
+            nonce=secrets.token_urlsafe(32),
+            verifier=secrets.token_urlsafe(48),
+            started=self._clock(),
+            link=link,
+        )
         challenge = base64.urlsafe_b64encode(hashlib.sha256(flow.verifier.encode()).digest())
         query = urlencode({
             "response_type": "code",
             "client_id": self._client_id,
             "redirect_uri": self.redirect_uri,
             "scope": SCOPES,
-            "state": state,
+            "state": flow.state,
             "nonce": flow.nonce,
             "code_challenge": challenge.decode().rstrip("="),
             "code_challenge_method": "S256",
         })  # fmt: skip
         separator = "&" if "?" in provider.authorization_endpoint else "?"
-        return f"{provider.authorization_endpoint}{separator}{query}", state
+        cookie = self._seal(json.dumps({"s": flow.state, "n": flow.nonce, "v": flow.verifier,
+                                        "t": flow.started, "l": flow.link}))  # fmt: skip
+        return f"{provider.authorization_endpoint}{separator}{query}", cookie
 
-    def _expire(self) -> None:
-        now = self._clock()
-        for key in [k for k, f in self._flows.items() if now - f.started > FLOW_SECONDS]:
-            del self._flows[key]
-
-    def _take(self, state: str) -> Flow:
-        with self._lock:
-            self._expire()
-            flow = self._flows.pop(state, None)  # once
-        if flow is None:
+    def flow(self, *, state: str, cookie: str | None) -> Flow:
+        """The flow this browser started, if the provider's ``state`` is its own and it
+        is recent; OidcError otherwise (a stranger's call: not worth an audit entry)."""
+        opened = self._unseal(cookie) if cookie and len(cookie) < 4096 else None
+        try:
+            data = json.loads(opened) if opened else None
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            raise OidcError("wrong_browser")
+        try:
+            flow = Flow(state=str(data["s"]), nonce=str(data["n"]), verifier=str(data["v"]),
+                        started=float(data["t"]),
+                        link=str(data["l"]) if data.get("l") else None)  # fmt: skip
+        except (KeyError, TypeError, ValueError):
+            raise OidcError("wrong_browser") from None
+        if not state or not secrets.compare_digest(state, flow.state):
+            raise OidcError("wrong_browser")
+        if not 0 <= self._clock() - flow.started <= FLOW_SECONDS:
             raise OidcError("expired_flow")
         return flow
 
-    async def finish(self, *, state: str, cookie_state: str | None, code: str) -> str:
-        """The account name the provider vouches for, after every check."""
-        if not cookie_state or not secrets.compare_digest(state, cookie_state):
-            raise OidcError("wrong_browser")
-        flow = self._take(state)
+    async def finish(self, flow: Flow, code: str) -> Identity:
+        """The provider identity the code stands for, after every check."""
         if not code or len(code) > 2048:
             raise OidcError("invalid_answer")
         provider = await self.provider()
         try:
-            async with self._http() as http:
-                response = await http.post(
+            async with (
+                self._http() as http,
+                http.stream(
+                    "POST",
                     provider.token_endpoint,
                     data={
                         "grant_type": "authorization_code",
@@ -300,14 +326,20 @@ class OidcClient:
                     },
                     auth=(self._client_id, self._secret),
                     headers={"Accept": "application/json"},
-                )
+                ) as response,
+            ):
+                if response.status_code != 200:
+                    raise OidcError("token_refused")
+                data = b""
+                async for chunk in response.aiter_bytes():
+                    data += chunk
+                    if len(data) > MAX_BYTES:
+                        raise OidcError("invalid_answer")
         except httpx.HTTPError:
             raise OidcError("provider_unavailable") from None
-        if response.status_code != 200 or len(response.content) > MAX_BYTES:
-            raise OidcError("token_refused")
         try:
-            body = response.json()
-        except ValueError:
+            body = json.loads(data)
+        except (ValueError, RecursionError):
             raise OidcError("invalid_answer") from None
         token = body.get("id_token") if isinstance(body, dict) else None
         if not isinstance(token, str):
@@ -320,7 +352,7 @@ class OidcClient:
             claims = verify_signature(token, await self._jwks(fresh=True))  # keys rotated
         check_claims(claims, issuer=self.issuer, client_id=self._client_id,
                      nonce=flow.nonce, now=self._clock())  # fmt: skip
-        name = claims.get(self.claim)
-        if not isinstance(name, str):
-            raise OidcError("no_account_name")
-        return name
+        subject = claims.get("sub")
+        if not isinstance(subject, str) or not 0 < len(subject) <= 255:
+            raise OidcError("invalid_token")
+        return Identity(issuer=self.issuer, subject=subject)

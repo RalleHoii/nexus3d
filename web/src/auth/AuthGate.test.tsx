@@ -129,12 +129,12 @@ describe("AuthGate", () => {
   });
 
   it("offers single sign-on and says why it failed", async () => {
-    window.history.replaceState(null, "", "/?sso=no_account");
+    window.history.replaceState(null, "", "/?sso=not_linked");
     stub({ "/api/v1/auth/session": () => Response.json({ ...signedOut, sso_name: "Authentik" }) });
     renderGate();
     const link = await screen.findByRole("link", { name: "Sign in with Authentik" });
     expect(link.getAttribute("href")).toBe("/api/v1/auth/oidc/start");
-    expect((await screen.findByRole("alert")).textContent).toContain("no account here has that name");
+    expect((await screen.findByRole("alert")).textContent).toContain("no account here is linked to it");
     expect(window.location.search).toBe(""); // read once
     window.history.replaceState(null, "", "/");
   });

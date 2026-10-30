@@ -176,3 +176,14 @@ def test_ten_browsers_per_account(client: TestClient) -> None:
         client.post("/api/v1/push/subscriptions", json=Browser("b10").subscription()).status_code
         == 409
     )
+
+
+def test_signing_out_ends_this_browsers_subscription(client: TestClient) -> None:
+    """Review: on a shared browser the next person kept receiving the previous one's
+    incidents."""
+    _capture(client)
+    client.post("/api/v1/push/subscriptions", json=Browser("shared").subscription())
+    assert client.get("/api/v1/push").json()["subscriptions"] == 1
+    assert client.post("/api/v1/auth/logout").status_code == 200
+    _as_admin(client)
+    assert client.get("/api/v1/push").json()["subscriptions"] == 0

@@ -26,7 +26,7 @@ from nexus3d.api.problems import install_problem_handlers
 from nexus3d.api.security import scope_of
 from nexus3d.audit.log import record
 from nexus3d.auth.mfa import reseal_totp
-from nexus3d.auth.oidc import OidcClient
+from nexus3d.auth.oidc import OIDC_FLOW, OidcClient
 from nexus3d.auth.service import SETUP_WINDOW_SECONDS, LoginThrottle, SetupToken, has_users
 from nexus3d.backup import BackupError, NewerDatabaseError, backup_service, before_upgrade
 from nexus3d.chat.service import ChatService
@@ -258,7 +258,8 @@ def create_app(
                     client_id=settings.oidc_client_id,
                     client_secret=settings.oidc_client_secret.get_secret_value(),
                     redirect_uri=f"{settings.public_url}/api/v1/auth/oidc/callback",
-                    claim=settings.oidc_username_claim,
+                    seal=lambda text: vault.seal(OIDC_FLOW, text),
+                    unseal=lambda value: vault.open_sealed(OIDC_FLOW, value),
                 )
                 if settings.oidc_issuer
                 and settings.oidc_client_id

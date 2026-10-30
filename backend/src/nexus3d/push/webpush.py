@@ -51,7 +51,11 @@ def check_endpoint(url: str) -> str:
         raise PushError("not a push service address")
     parts = urlsplit(url)
     host = (parts.hostname or "").lower()
-    if parts.scheme != "https" or parts.username or parts.password or parts.port not in (None, 443):
+    try:
+        port = parts.port
+    except ValueError:  # ":abc", ":99999"
+        raise PushError("not a push service address") from None
+    if parts.scheme != "https" or parts.username or parts.password or port not in (None, 443):
         raise PushError("not a push service address")
     if host not in PUSH_HOSTS and not host.endswith(PUSH_SUFFIXES):
         raise PushError("not a push service address")

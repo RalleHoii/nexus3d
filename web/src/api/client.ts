@@ -340,6 +340,7 @@ export const api = {
     request<SessionInfo>("POST", "/api/v1/auth/invitation/accept", undefined, { token, username, password }),
   // --- one's own account ---
   account: (signal?: AbortSignal) => getJson<Account>("/api/v1/account", signal),
+  unlinkSingleSignOn: () => request<undefined>("POST", "/api/v1/account/sso/unlink"),
   changePassword: (current: string, next: string) =>
     request<undefined>("PUT", "/api/v1/account/password", undefined, { current, new: next }),
   mySessions: (signal?: AbortSignal) => getJson<AccountSession[]>("/api/v1/account/sessions", signal),

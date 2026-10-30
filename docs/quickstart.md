@@ -534,9 +534,7 @@ Authelia, Zitadel, Google, …; ADR 0033):
 
 1. At the provider, create a confidential client (authorization code flow) with the
    redirect address `https://nexus.example/api/v1/auth/oidc/callback`.
-2. Create the accounts in Nexus3d with the names the provider sends in
-   `preferred_username` (or the claim you choose). Nothing is created from a sign-in.
-3. In `.env`:
+2. In `.env`:
 
    ```sh
    NEXUS3D_PUBLIC_URL=https://nexus.example
@@ -544,11 +542,15 @@ Authelia, Zitadel, Google, …; ADR 0033):
    NEXUS3D_OIDC_CLIENT_ID=nexus3d
    NEXUS3D_OIDC_CLIENT_SECRET=<from the provider>
    NEXUS3D_OIDC_NAME=Authentik                 # the button: "Sign in with Authentik"
-   # NEXUS3D_OIDC_USERNAME_CLAIM=preferred_username
    ```
 
-The sign-in screen then offers **Sign in with …**; passwords keep working beside it.
-An account with a Nexus3d second factor still enters it after the provider.
+3. Each person signs in once with the password and links their account under
+   **Account → Password → Link Authentik**. From then on **Sign in with Authentik**
+   signs in exactly that account. Names at the provider are never matched, so
+   renaming oneself there changes nothing.
+
+Passwords keep working beside it. An account with a Nexus3d second factor still enters
+it after the provider.
 
 ## Troubleshooting
 

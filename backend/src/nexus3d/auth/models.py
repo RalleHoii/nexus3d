@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, ForeignKey, LargeBinary, String
+from sqlalchemy import JSON, Boolean, ForeignKey, LargeBinary, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from nexus3d.db import Base, UTCDateTime, str_enum
@@ -12,6 +12,7 @@ from nexus3d.domain.ids import uuid7
 
 class UserRow(Base):
     __tablename__ = "users"
+    __table_args__ = (UniqueConstraint("oidc_issuer", "oidc_subject", name="uq_users_oidc"),)
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid7)
     username: Mapped[str] = mapped_column(String(64), unique=True)
@@ -29,6 +30,9 @@ class UserRow(Base):
     """The last time step accepted: a code counts once."""
     theme: Mapped[str | None] = mapped_column(String(32))
     """The account's own theme (ADR 0018); None: the installation's."""
+    oidc_issuer: Mapped[str | None] = mapped_column(String(500))
+    oidc_subject: Mapped[str | None] = mapped_column(String(255))
+    """The provider identity its owner linked for single sign-on (ADR 0033)."""
 
 
 class SessionRow(Base):

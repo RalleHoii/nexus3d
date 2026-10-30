@@ -2,53 +2,77 @@
 
 import asyncio
 import json
+import os
 import time
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from nexus3d.auth.oidc import OidcClient, OidcError, check_claims, verify_signature
+from nexus3d.auth.oidc import OIDC_FLOW, OidcClient, OidcError, check_claims, verify_signature
+from nexus3d.vault import Vault
 from tests.oidc_fake import CLIENT_ID, CLIENT_SECRET, ISSUER, FakeProvider, b64
 
 REDIRECT = "https://nexus.example/api/v1/auth/oidc/callback"
 
 
 def _client(fake: FakeProvider) -> OidcClient:
+    vault = Vault(os.urandom(32))
     return OidcClient(
         issuer=ISSUER,
         client_id=CLIENT_ID,
         client_secret=CLIENT_SECRET,
         redirect_uri=REDIRECT,
-        claim="preferred_username",
+        seal=lambda text: vault.seal(OIDC_FLOW, text),
+        unseal=lambda value: vault.open_sealed(OIDC_FLOW, value),
         http=fake.client,
     )
 
 
 def _sign_in(fake: FakeProvider, client: OidcClient) -> str:
-    url, state = asyncio.run(client.start())
+    url, cookie = asyncio.run(client.start())
     code = fake.authorize(url)
-    return asyncio.run(client.finish(state=state, cookie_state=state, code=code))
+    state = parse_qs(urlsplit(url).query)["state"][0]
+    flow = client.flow(state=state, cookie=cookie)
+    return asyncio.run(client.finish(flow, code)).subject
 
 
 def test_a_full_sign_in_with_rs256_and_es256() -> None:
     fake = FakeProvider()
     client = _client(fake)
-    assert _sign_in(fake, client) == "otto"
+    assert _sign_in(fake, client) == "u1"  # the provider's stable subject, not a name
     fake.alg = "ES256"
-    assert _sign_in(fake, client) == "otto"
+    assert _sign_in(fake, client) == "u1"
 
 
-def test_state_is_once_and_bound_to_the_browser() -> None:
+def test_the_flow_is_this_browsers_sealed_and_recent() -> None:
     fake = FakeProvider()
     client = _client(fake)
-    url, state = asyncio.run(client.start())
-    code = fake.authorize(url)
+    url, cookie = asyncio.run(client.start())
+    state = parse_qs(urlsplit(url).query)["state"][0]
+    for bad in (None, "", "garbage", cookie[:-4] + "AAAA"):
+        with pytest.raises(OidcError, match="wrong_browser"):
+            client.flow(state=state, cookie=bad)
+    # Review: the vault's open() passes plain text through; a forged plain flow is refused.
+    forged = json.dumps({"s": state, "n": "n", "v": "v", "t": time.time(), "l": None})
     with pytest.raises(OidcError, match="wrong_browser"):
-        asyncio.run(client.finish(state=state, cookie_state="other", code=code))
+        client.flow(state=state, cookie=forged)
     with pytest.raises(OidcError, match="wrong_browser"):
-        asyncio.run(client.finish(state=state, cookie_state=None, code=code))
-    assert asyncio.run(client.finish(state=state, cookie_state=state, code=code)) == "otto"
+        client.flow(state="other", cookie=cookie)
+    assert client.flow(state=state, cookie=cookie).state == state
+    later = _client(fake)
+    later._unseal = client._unseal
+    later._clock = lambda: time.time() + 3600
     with pytest.raises(OidcError, match="expired_flow"):
-        asyncio.run(client.finish(state=state, cookie_state=state, code=code))
+        later.flow(state=state, cookie=cookie)
+
+
+def test_starting_keeps_nothing_on_the_server() -> None:
+    """Review: a stranger could fill a table of flows and stop everyone's sign-in."""
+    fake = FakeProvider()
+    client = _client(fake)
+    for _ in range(2000):
+        asyncio.run(client.start())
+    assert not any(isinstance(v, dict) and len(v) > 10 for v in vars(client).values())
 
 
 @pytest.mark.parametrize("tamper", ["none", "hs256", "other_key", "wrong_kid_alg", "garbage"])
@@ -112,6 +136,7 @@ def test_the_token_request_carries_pkce_and_the_secret_only_in_basic_auth() -> N
     client = _client(fake)
     _sign_in(fake, client)
     token = next(r for r in fake.requests if r.method == "POST")
+    assert token.url.path.endswith("/token")
     assert b"code_verifier=" in token.content and CLIENT_SECRET.encode() not in token.content
     start = next(iter(fake.codes.values()), None)
     assert start is None  # the code was used up

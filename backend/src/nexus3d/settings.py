@@ -91,10 +91,6 @@ class Settings(BaseSettings):
     Needs ``oidc_client_id``, ``oidc_client_secret`` and ``public_url``."""
     oidc_client_id: str | None = Field(default=None, max_length=200)
     oidc_client_secret: SecretStr | None = None
-    oidc_username_claim: str = Field(
-        default="preferred_username", pattern=r"^[A-Za-z0-9_.:-]{1,64}$"
-    )
-    """The claim of the ID token that holds the Nexus3d user name."""
     oidc_name: str = Field(default="single sign-on", min_length=1, max_length=40)
     """Shown on the sign-in button: "Sign in with <name>"."""
     update_check: bool | None = None

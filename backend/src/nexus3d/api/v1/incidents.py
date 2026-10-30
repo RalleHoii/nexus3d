@@ -111,7 +111,8 @@ def _viewer(context: AppContext, token: str) -> Callable[[], CurrentUser | None]
             row, held = resolved
             if row.disabled_at is not None or held.pending_mfa:
                 return None
-            if second_factor_required(context, session, row):
+            # As for every other request: a portal's own sign-in counts instead (ADR 0033).
+            if not held.via_proxy and second_factor_required(context, session, row):
                 return None
             return CurrentUser(
                 id=str(row.id), username=row.username, role=row.role, zones=scope_of(session, row)

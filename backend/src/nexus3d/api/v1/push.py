@@ -95,6 +95,7 @@ def subscribe_push(body: Subscription, context: ContextDep, user: UserDep) -> Re
             session.add(row)
         # A browser belongs to whoever subscribed it last (one profile, one account).
         row.user_id = uuid.UUID(user.id)
+        row.session_id = user.session_id
         row.p256dh, row.auth = body.keys.p256dh, body.keys.auth
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

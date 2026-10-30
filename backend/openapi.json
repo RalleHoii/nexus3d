@@ -42,6 +42,22 @@
             "title": "Second Factor",
             "type": "boolean"
           },
+          "sso_linked": {
+            "default": false,
+            "title": "Sso Linked",
+            "type": "boolean"
+          },
+          "sso_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sso Name"
+          },
           "username": {
             "title": "Username",
             "type": "string"
@@ -7928,6 +7944,54 @@
         ]
       }
     },
+    "/api/v1/account/sso/unlink": {
+      "post": {
+        "description": "Single sign-on no longer signs this account in (ADR 0033); link again any time.",
+        "operationId": "unlinkSingleSignOn",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Unlink Single Sign On",
+        "tags": [
+          "account"
+        ]
+      }
+    },
     "/api/v1/account/theme": {
       "put": {
         "description": "One's own theme (ADR 0018): stored with the account, on every device.",
@@ -10087,7 +10151,7 @@
     },
     "/api/v1/auth/oidc/callback": {
       "get": {
-        "description": "Where the provider sends the browser back: check everything, then a session for\nthe existing account the provider names (with Nexus3d's second factor if it has\none). Failures go back to the sign-in screen with a short reason.",
+        "description": "Where the provider sends the browser back: check everything, then link the\nidentity to the account that asked, or sign in the account it is linked to (with\nNexus3d's second factor if it has one). Failures go back with a short reason.",
         "operationId": "finishSingleSignOn",
         "parameters": [
           {
@@ -10181,8 +10245,20 @@
     },
     "/api/v1/auth/oidc/start": {
       "get": {
-        "description": "Send the browser to the provider (ADR 0033); 404 when single sign-on is off.",
+        "description": "Send the browser to the provider (ADR 0033); 404 when single sign-on is off.\n``link``: the signed-in account links the identity the provider vouches for (only\na linked identity ever signs in).",
         "operationId": "startSingleSignOn",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "link",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Link",
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "303": {
             "content": {

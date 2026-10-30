@@ -7,7 +7,7 @@ from typing import Annotated, Any, cast, get_args
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from nexus3d.api.context import AppContext, ContextDep, SessionDep
@@ -31,9 +31,10 @@ from nexus3d.auth.models import (
     SessionRow,
     UserRow,
 )
-from nexus3d.auth.oidc import FLOW_SECONDS, OidcError
+from nexus3d.auth.oidc import FLOW_SECONDS, Identity, OidcError
 from nexus3d.config import Theme
 from nexus3d.domain import AuditAction, AuditOutcome, Role
+from nexus3d.push.models import PushSubscriptionRow
 
 THEMES = get_args(Theme)
 
@@ -175,12 +176,21 @@ def _sso(context: AppContext) -> str | None:
 
 
 @router.get("/oidc/start", operation_id="startSingleSignOn", status_code=303)
-async def start_single_sign_on(request: Request, context: ContextDep) -> RedirectResponse:
-    """Send the browser to the provider (ADR 0033); 404 when single sign-on is off."""
+async def start_single_sign_on(
+    request: Request, context: ContextDep, link: bool = False
+) -> RedirectResponse:
+    """Send the browser to the provider (ADR 0033); 404 when single sign-on is off.
+    ``link``: the signed-in account links the identity the provider vouches for (only
+    a linked identity ever signs in)."""
     if context.oidc is None:
         raise HTTPException(404, "Single sign-on is not set up")
+    linking: str | None = None
+    if link:
+        linking = await asyncio.to_thread(_signed_in_account, request, context)
+        if linking is None:
+            raise HTTPException(401, "Sign in first to link single sign-on")
     try:
-        url, state = await context.oidc.start()
+        url, cookie = await context.oidc.start(linking)
     except OidcError as exc:
         log.warning("single sign-on could not start: %s", exc.code)
         return RedirectResponse(f"/?sso={exc.code}", status_code=303)
@@ -188,7 +198,7 @@ async def start_single_sign_on(request: Request, context: ContextDep) -> Redirec
     # Lax: the provider sends the browser back with a top-level GET from its own site.
     response.set_cookie(
         OIDC_COOKIE,
-        state,
+        cookie,
         max_age=FLOW_SECONDS,
         httponly=True,
         samesite="lax",
@@ -196,6 +206,21 @@ async def start_single_sign_on(request: Request, context: ContextDep) -> Redirec
         path=OIDC_PATH,
     )
     return response
+
+
+def _signed_in_account(request: Request, context: AppContext) -> str | None:
+    """The id of the account signed in with a full session in this browser, or None."""
+    token = request.cookies.get(SESSION_COOKIE)
+    if not token:
+        return None
+    with context.session_factory() as session:
+        resolved = service.resolve_session(session, token, context.clock.now())
+        if resolved is None:
+            return None
+        user, row = resolved
+        if user.disabled_at is not None or row.pending_mfa:
+            return None
+        return str(user.id)
 
 
 @router.get("/oidc/callback", operation_id="finishSingleSignOn", status_code=303)
@@ -206,9 +231,9 @@ async def finish_single_sign_on(
     code: Annotated[str, Query(max_length=2048)] = "",
     error: Annotated[str | None, Query(max_length=200)] = None,
 ) -> RedirectResponse:
-    """Where the provider sends the browser back: check everything, then a session for
-    the existing account the provider names (with Nexus3d's second factor if it has
-    one). Failures go back to the sign-in screen with a short reason."""
+    """Where the provider sends the browser back: check everything, then link the
+    identity to the account that asked, or sign in the account it is linked to (with
+    Nexus3d's second factor if it has one). Failures go back with a short reason."""
     if context.oidc is None:
         raise HTTPException(404, "Single sign-on is not set up")
     oidc = context.oidc
@@ -219,20 +244,24 @@ async def finish_single_sign_on(
         return response
 
     try:
+        # Only a flow this browser started (a sealed cookie) is worth an audit entry:
+        # anyone can call this address.
+        flow = oidc.flow(state=state, cookie=request.cookies.get(OIDC_COOKIE))
+    except OidcError as exc:
+        return back(exc.code)
+    try:
         if error is not None:
             raise OidcError("provider_refused")
-        name = await oidc.finish(
-            state=state, cookie_state=request.cookies.get(OIDC_COOKIE), code=code
-        )
+        identity = await oidc.finish(flow, code)
     except OidcError as exc:
-        # Audited only for a sign-in started in this browser: anyone can call this
-        # address, and must not fill the audit log by doing so.
-        if request.cookies.get(OIDC_COOKIE):
-            await asyncio.to_thread(_sso_denied, context, exc.code)
+        await asyncio.to_thread(_sso_denied, context, exc.code)
         return back(exc.code)
-    new = await asyncio.to_thread(_sso_session, request, context, name)
+    if flow.link is not None:
+        outcome = await asyncio.to_thread(_sso_link, context, flow.link, identity)
+        return back(outcome)
+    new = await asyncio.to_thread(_sso_session, request, context, identity)
     if new is None:
-        return back("no_account")
+        return back("not_linked")
     response = RedirectResponse("/", status_code=303)
     response.delete_cookie(OIDC_COOKIE, path=OIDC_PATH)
     _set_cookie(request, response, new, context)
@@ -251,12 +280,48 @@ def _sso_denied(context: AppContext, why: str) -> None:
         )
 
 
-def _sso_session(request: Request, context: AppContext, name: str) -> service.NewSession | None:
-    """A session for the existing, active account the provider names; pending its second
+def _sso_link(context: AppContext, user_id: str, identity: Identity) -> str:
+    """Link the identity to the account that started the flow: "linked", or why not."""
+    now = context.clock.now()
+    with context.session_factory() as session, session.begin():
+        user = session.get(UserRow, uuid.UUID(user_id))
+        if user is None or user.disabled_at is not None:
+            return "not_linked"
+        taken = session.scalar(
+            select(UserRow).where(
+                UserRow.oidc_issuer == identity.issuer,
+                UserRow.oidc_subject == identity.subject,
+                UserRow.id != user.id,
+            )
+        )
+        if taken is not None:
+            record(
+                session,
+                at=now,
+                actor=user.username,
+                action=AuditAction.ACCOUNT_CHANGED,
+                outcome=AuditOutcome.DENIED,
+                detail="single sign-on not linked: the identity belongs to another account",
+            )
+            return "linked_elsewhere"
+        user.oidc_issuer, user.oidc_subject = identity.issuer, identity.subject
+        record(session, at=now, actor=user.username, action=AuditAction.ACCOUNT_CHANGED,
+               outcome=AuditOutcome.SUCCESS, detail="single sign-on linked")  # fmt: skip
+        return "linked"
+
+
+def _sso_session(
+    request: Request, context: AppContext, identity: Identity
+) -> service.NewSession | None:
+    """A session for the active account this identity is linked to; pending its second
     factor when it has one (the provider's sign-in replaces the password only)."""
     now = context.clock.now()
     with context.session_factory() as session, session.begin():
-        user = session.scalar(select(UserRow).where(UserRow.username == name))
+        user = session.scalar(
+            select(UserRow).where(
+                UserRow.oidc_issuer == identity.issuer, UserRow.oidc_subject == identity.subject
+            )
+        )
         if user is None or user.disabled_at is not None:
             record(
                 session,
@@ -264,7 +329,7 @@ def _sso_session(request: Request, context: AppContext, name: str) -> service.Ne
                 actor="single sign-on",
                 action=AuditAction.LOGIN,
                 outcome=AuditOutcome.DENIED,
-                detail="the provider named no active account",
+                detail="the identity is linked to no active account",
             )
             return None
         pending = has_second_factor(session, user)
@@ -471,7 +536,10 @@ def logout(
     signed_in: Annotated[tuple[UserRow, SessionRow], Depends(require_pending)],
 ) -> SessionView:
     """Also from a sign-in still waiting for its second factor."""
-    user, _ = signed_in
+    user, row = signed_in
+    # This browser's push subscription goes with the sign-in (ADR 0034): the next
+    # person on a shared browser does not receive this one's incidents.
+    session.execute(delete(PushSubscriptionRow).where(PushSubscriptionRow.session_id == row.id))
     token = request.cookies.get(SESSION_COOKIE)
     if token:
         service.end_session(session, token)

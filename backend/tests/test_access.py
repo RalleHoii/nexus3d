@@ -87,6 +87,7 @@ REQUIRED: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/invitations"): "admin",
     ("DELETE", "/api/v1/invitations/{invitation_id}"): "admin",
     ("GET", "/api/v1/account"): "viewer",
+    ("POST", "/api/v1/account/sso/unlink"): "viewer",
     ("PUT", "/api/v1/account/password"): "viewer",
     ("GET", "/api/v1/account/sessions"): "viewer",
     ("DELETE", "/api/v1/account/sessions/{session_id}"): "viewer",
