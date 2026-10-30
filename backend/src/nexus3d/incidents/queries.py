@@ -132,6 +132,8 @@ def event_views(
 
 
 SCAN_BATCH = 200
+MEMBER_EVENTS = 200
+"""Status changes of its members an incident's details show at most."""
 SCAN_LIMIT = 5000
 """Events looked at for one page of a scoped user at most."""
 
@@ -287,6 +289,22 @@ def get_incident(
             select(EventRow).where(EventRow.incident_id == incident_id).order_by(EventRow.id)
         )
     )
+    # And how its members' statuses went while it lasted (the product review: the panel
+    # told when the incident opened and closed, not what happened in between).
+    during = select(EventRow).where(
+        EventRow.kind == EventKind.STATUS_CHANGED,
+        EventRow.resource_id.in_([m.resource_id for m in members]),
+        EventRow.at >= row.opened_at,
+    )
+    if row.resolved_at is not None:
+        during = during.where(EventRow.at <= row.resolved_at)
+    seen = {e.id for e in events}
+    events += [
+        e
+        for e in session.scalars(during.order_by(EventRow.id).limit(MEMBER_EVENTS))
+        if e.id not in seen
+    ]
+    events.sort(key=lambda e: e.id)
     base = _incident_view(row, members)
     if scope is not None:
         base = _scoped_view(base, members, scope.resources, title)

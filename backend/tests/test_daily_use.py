@@ -249,3 +249,16 @@ def _old_database(path: Path) -> str:
         command.upgrade(config, "0019")
     engine.dispose()
     return url
+
+
+def test_an_incident_shows_how_its_members_went(client: TestClient, clock: FixedClock) -> None:
+    """Product review: the incident's details told when it opened and closed, not what
+    its members did in between."""
+    assert client.put("/api/v1/simulation/faults/database-outage").status_code == 200
+    incident = next(
+        i for i in client.get("/api/v1/incidents?state=open").json() if "postgres" in i["title"]
+    )
+    detail = client.get(f"/api/v1/incidents/{incident['id']}").json()
+    changes = [e for e in detail["events"] if e["kind"] == "status_changed"]
+    assert any(e["resource_name"] == "postgres" for e in changes)
+    assert [e["id"] for e in detail["events"]] == sorted(e["id"] for e in detail["events"])

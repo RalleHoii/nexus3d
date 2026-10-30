@@ -71,9 +71,14 @@ def test_stopping_a_fault_resolves_its_incident(client: TestClient, clock: Fixed
     detail = client.get(f"/api/v1/incidents/{incident['id']}").json()
     assert detail["state"] == "resolved"
     assert detail["impacted_ids"] == []
-    kinds = [e["kind"] for e in detail["events"]]
-    assert kinds[0] == "incident_opened"
-    assert kinds[-1] == "incident_resolved"
+    # Its own events open and close it; the members' status changes (since
+    # 2026-10-30) stand between them in time, the one that opened it first.
+    own = [e["kind"] for e in detail["events"] if e["kind"].startswith("incident_")]
+    assert own[0] == "incident_opened"
+    assert own[-1] == "incident_resolved"
+    times = [e["at"] for e in detail["events"]]
+    assert times == sorted(times)
+    assert any(e["kind"] == "status_changed" for e in detail["events"])
 
 
 def test_timeline_records_simulation_and_status_changes(

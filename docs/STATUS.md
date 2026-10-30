@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-10-25_
+_Last updated: 2026-10-30_
 
 ## Done
 
@@ -872,6 +872,8 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   minute instead of every 15 s as a safety net; when the stream drops, those queries
   are fetched at once and poll every 15 s again (`api/live.ts`, `stream.test.tsx`).
   Load, zones and history keep their own intervals (no events for them).
+- Incident details (2026-10-30): besides opened/updated/resolved, the status changes of
+  the incident's members while it lasted (up to 200, scoped like every event list).
 - Keyboard flows (2026-10-29): `J`/`K` select the next or previous resource in the
   list's order (most urgent first) and bring it into view, also in 3D; `1`–`4` switch
   city, topology, list and audit log; `F` fits the 3D view; all listed under `?`.
@@ -1018,7 +1020,6 @@ chooses; publishing the agent image is approved but waits for GitHub Actions;
   hardware (`/?perf=300`, ADR 0008).
 - Labels in dense rows (e.g. five edge resources in one zone) can still overlap.
 - `THREE.Clock` deprecation warning comes from React Three Fiber internals.
-- The incident panel lists incident events only, not the status changes of its members.
 - Throttling (sign-in, second factor, invitations) and the diagnosis run queue are in
   memory, per process (ADR 0010/0011).
 - Redaction is pattern-based; connectors must still drop secret fields at the source.
