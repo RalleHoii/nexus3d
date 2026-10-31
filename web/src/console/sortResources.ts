@@ -1,7 +1,7 @@
 import type { Resource, Status } from "../api/client";
 import { TYPE_LABEL } from "../topology/vocabulary";
 
-const SEVERITY: Record<Status, number> = { down: 0, degraded: 1, unknown: 2, healthy: 3 };
+const SEVERITY: Record<Status, number> = { down: 0, degraded: 1, unknown: 2, healthy: 3, none: 4 };
 
 export type SortKey = "status" | "name" | "type" | "zone" | "source" | "tags";
 

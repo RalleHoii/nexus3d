@@ -28,7 +28,13 @@ from nexus3d.incidents.models import IncidentMemberRow, IncidentRow
 from nexus3d.inventory.models import ResourceRow, SourceRow
 from nexus3d.inventory.queries import current_state
 
-_SEVERITY = {Status.HEALTHY: 0, Status.UNKNOWN: 1, Status.DEGRADED: 2, Status.DOWN: 3}
+_SEVERITY = {
+    Status.NONE: 0,
+    Status.HEALTHY: 0,
+    Status.UNKNOWN: 1,
+    Status.DEGRADED: 2,
+    Status.DOWN: 3,
+}
 MAX_SILENCE = timedelta(days=7)
 
 

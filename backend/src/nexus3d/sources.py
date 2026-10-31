@@ -14,6 +14,7 @@ from sqlalchemy import select
 from nexus3d.agents.hub import AgentHub
 from nexus3d.config import (
     AgentSourceConfig,
+    DockerSourceConfig,
     ManualSourceConfig,
     ProbeSourceConfig,
     ProxmoxSourceConfig,
@@ -23,14 +24,14 @@ from nexus3d.config import (
 from nexus3d.connectors.agent import AgentConnector
 from nexus3d.connectors.base import CapabilityNotSupportedError, Connector, ConnectorDataError
 from nexus3d.connectors.discovery import Neighbourhood
-from nexus3d.connectors.docker import DockerConnector
+from nexus3d.connectors.docker import HOST_ID, DockerConnector
 from nexus3d.connectors.manual import ManualCheck, ManualConnector, ManualEntry
 from nexus3d.connectors.mock import MockConnector, load_scenario
 from nexus3d.connectors.probe import ProbeConnector, ProbeEndpoint
 from nexus3d.connectors.proxmox import ProxmoxConnector
 from nexus3d.connectors.tls import tls_failure
 from nexus3d.db import SessionFactory, transaction
-from nexus3d.domain import Capability, EventKind, Load, SyncErrorCode
+from nexus3d.domain import Capability, EventKind, Load, RelationType, SyncErrorCode
 from nexus3d.domain.clock import Clock
 from nexus3d.history.queries import record_load
 from nexus3d.incidents.broadcast import Broadcaster
@@ -102,7 +103,7 @@ def build_sources(
     """The sources of the environment and ``nexus.yaml`` alone (no console settings)."""
     sources = [demo_source(settings, clock)] if settings.demo else []
     ttl = source_ttl(settings)
-    for source in file_sources(settings):
+    for source in with_default_zones(file_sources(settings)):
         sources.append(ConfiguredSource(source.name, build_connector(source, clock, ttl, agents)))
     return sources
 
@@ -177,11 +178,45 @@ def build_connector(
     return DockerConnector(source.url, clock, zone=source.zone, ttl_seconds=ttl)
 
 
+_ZONED_BY_DEFAULT = (DockerSourceConfig, AgentSourceConfig, ProxmoxSourceConfig, ProbeSourceConfig)
+
+
+def with_default_zones(sources: Sequence[SourceConfig]) -> list[SourceConfig]:
+    """The sources with the zone their resources get when none is set: a Docker host that
+    runs on a guest of another source, that guest's source's zone; otherwise the
+    source's own name (homelab feedback: every district was called "no zone"). An
+    explicit zone is never replaced; manual sources keep their own per resource."""
+    by_name = {s.name: s for s in sources}
+
+    def zone_of(source: SourceConfig, seen: frozenset[str]) -> str | None:
+        if source.zone or not isinstance(source, _ZONED_BY_DEFAULT):
+            return source.zone
+        guest = getattr(source, "runs_on", None)
+        host = by_name.get(guest.split("/", 1)[0]) if guest else None
+        if host is not None and host.name not in seen:
+            return zone_of(host, seen | {source.name}) or host.name
+        return source.name
+
+    return [
+        s
+        if s.zone or not isinstance(s, _ZONED_BY_DEFAULT)
+        else s.model_copy(update={"zone": zone_of(s, frozenset())})
+        for s in sources
+    ]
+
+
 def declared_relations(sources: Sequence[SourceConfig]) -> list[DeclaredRelation]:
     """Relations declared by hand (ADR 0016, ADR 0017): ``name`` in the same source,
     or ``<source>/<external id>`` in another one."""
     declared: list[DeclaredRelation] = []
     for source in sources:
+        guest = getattr(source, "runs_on", None)
+        if isinstance(source, (DockerSourceConfig, AgentSourceConfig)) and guest:
+            # The Docker host is that guest of another source (ADR 0017 addendum).
+            to_source, _, to_id = guest.partition("/")
+            declared.append(
+                DeclaredRelation(source.name, HOST_ID, to_source, to_id, RelationType.RUNS_ON)
+            )
         if not isinstance(source, ManualSourceConfig):
             continue
         for r in source.resources:

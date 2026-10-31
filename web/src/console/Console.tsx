@@ -28,6 +28,7 @@ import { tabsFor } from "../settings/tabs";
 import type { MenuEntry } from "../ui/Menu";
 import { useSettings } from "../settings/useSettings";
 import { type Filters, isFiltering, matches, NO_FILTERS } from "../topology/filters";
+import { NamesContext, namesOf } from "../topology/names";
 import { SHARED_ZONE } from "../topology/layout";
 import { supportsWebGL } from "../scene/webgl";
 import { download } from "../ui/download";
@@ -63,7 +64,7 @@ function initialView(canRender3d: boolean): View {
   return !canRender3d && (view === "city" || view === "3d") ? "list" : view;
 }
 
-const SEVERITY: Record<Status, number> = { down: 0, degraded: 1, unknown: 2, healthy: 3 };
+const SEVERITY: Record<Status, number> = { down: 0, degraded: 1, unknown: 2, healthy: 3, none: 4 };
 
 function byAttention(a: Resource, b: Resource): number {
   return SEVERITY[a.status] - SEVERITY[b.status] || a.name.localeCompare(b.name);
@@ -256,14 +257,18 @@ function ConsoleView() {
   }, []);
   const byId = useMemo(() => new Map(resources.map((r) => [r.id, r])), [resources]);
   const sourceById = useMemo(() => new Map((sourcesQuery.data ?? []).map((s) => [s.id, s])), [sourcesQuery.data]);
+  const names = useMemo(
+    () => namesOf(resources, topology?.relations ?? [], sourcesQuery.data ?? []),
+    [resources, topology, sourcesQuery.data],
+  );
   const visible = useMemo(
-    () => resources.filter((r) => matches(r, filters)).sort(byAttention),
-    [resources, filters],
+    () => resources.filter((r) => matches(r, filters, names.hostOf(r.id))).sort(byAttention),
+    [resources, filters, names],
   );
   const visibleIds = useMemo(() => new Set(visible.map((r) => r.id)), [visible]);
   const presentTypes = useMemo(() => new Set(resources.map((r) => r.type)), [resources]);
   const counts = useMemo(() => {
-    const c: Record<Status, number> = { healthy: 0, degraded: 0, down: 0, unknown: 0 };
+    const c: Record<Status, number> = { healthy: 0, degraded: 0, down: 0, unknown: 0, none: 0 };
     for (const r of resources) c[r.status] += 1;
     return c;
   }, [resources]);
@@ -553,6 +558,7 @@ function ConsoleView() {
   const filtering = isFiltering(filters);
 
   return (
+    <NamesContext.Provider value={names}>
     <div className="flex h-svh flex-col">
       <Header
         view={shownView}
@@ -984,5 +990,6 @@ function ConsoleView() {
         />
       ) : null}
     </div>
+    </NamesContext.Provider>
   );
 }

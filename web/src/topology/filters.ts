@@ -13,12 +13,14 @@ export function isFiltering(filters: Filters): boolean {
 }
 
 /** Empty sets mean "no restriction". */
-export function matches(resource: Resource, filters: Filters): boolean {
+/** ``host``: where it lives (names.tsx), so a host's name finds its containers and
+ * networks too. */
+export function matches(resource: Resource, filters: Filters, host: string | null = null): boolean {
   if (filters.types.size > 0 && !filters.types.has(resource.type)) return false;
   if (filters.statuses.size > 0 && !filters.statuses.has(resource.status)) return false;
   const query = filters.query.trim().toLowerCase();
   if (query === "") return true;
-  return searchable(resource).some((field) => field.toLowerCase().includes(query));
+  return [...searchable(resource), ...(host ? [host] : [])].some((field) => field.toLowerCase().includes(query));
 }
 
 /** Attributes worth finding a resource by: where it is reached, what it runs. */

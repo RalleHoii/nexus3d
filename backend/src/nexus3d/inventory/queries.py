@@ -114,9 +114,9 @@ def current_state(session: Session, now: datetime) -> dict[uuid.UUID, CurrentSta
     for r in rows:
         own = signals.get(r.id, [])
         result[r.id] = CurrentState(
-            status=overall_status(s.status for s in own),
+            status=overall_status((s.status for s in own), r.type),
             simulated=any(s.simulated and not s.stale for s in own),
-            observed=overall_status(s.status for s in own if not s.simulated),
+            observed=overall_status((s.status for s in own if not s.simulated), r.type),
         )
     return result
 
@@ -160,7 +160,7 @@ def _resource_view(
         zone=row.zone,
         attributes=row.attributes,
         tags=list(row.tags or []),
-        status=overall_status(s.status for s in signals),
+        status=overall_status((s.status for s in signals), row.type),
         stale=any(s.stale for s in signals),
         simulated=any(s.simulated and not s.stale for s in signals),
         flapping=row.id in flaps,

@@ -8,11 +8,13 @@ import {
   type ProbeSource,
   type SourceConfig,
 } from "../api/client";
+import { useSources, useTopology } from "../api/queries";
 import { syncHint } from "../ui/syncError";
 import { timeAgo } from "../ui/time";
 import { ConnectionCheck } from "./ConnectionCheck";
 import { Choice, Panel, type PanelProps, Pinned, Submit, TextField } from "./kit";
 import { hostname, PRESETS, presetOf, type ProviderPreset } from "./providers";
+import { guests, suggestedGuest } from "./guests";
 import { inputClass, NAME_HINT, NAME_PATTERN, nameInput, useSave } from "./save";
 
 export type { PanelProps } from "./kit";
@@ -246,11 +248,25 @@ export function WebsitesPanel({ settings, submitLabel, onSaved, onReload }: Pane
   );
 }
 
+interface DockerDraft {
+  name: string;
+  url: string;
+  /** Empty: by default the zone of its guest, else its own name. */
+  zone: string;
+  /** `<source>/<external id>` of the VM, LXC or host it is; empty: none. */
+  runsOn: string;
+}
+
 export function DockerPanel({ settings, submitLabel, onSaved, onReload }: PanelProps) {
   const current = settings.sources.filter((s): s is DockerSource => s.kind === "docker");
-  const [hosts, setHosts] = useState<{ name: string; url: string }[]>(() =>
-    current.map((s) => ({ name: s.name, url: s.url })),
+  const [hosts, setHosts] = useState<DockerDraft[]>(() =>
+    current.map((s) => ({ name: s.name, url: s.url, zone: s.zone ?? "", runsOn: s.runs_on ?? "" })),
   );
+  const resources = useTopology().data?.resources ?? [];
+  const sources = useSources().data ?? [];
+  const update = (index: number, change: Partial<DockerDraft>) => {
+    setHosts(hosts.map((h, i) => (i === index ? { ...h, ...change } : h)));
+  };
   const [checked, setChecked] = useState<string[]>([]);
   const save = useSave((sources: SourceConfig[]) => api.setSources(sources, settings.revision));
 
@@ -262,7 +278,8 @@ export function DockerPanel({ settings, submitLabel, onSaved, onReload }: PanelP
         kind: "docker",
         name: h.name.trim().toLowerCase(),
         url: h.url.trim(),
-        zone: current.find((c) => c.name === h.name)?.zone ?? null,
+        zone: h.zone.trim() || null,
+        runs_on: h.runsOn || null,
       }));
     const sources = [...otherSources(settings, (s) => s.kind !== "docker"), ...docker];
     save.mutate(sources, {
@@ -288,41 +305,94 @@ export function DockerPanel({ settings, submitLabel, onSaved, onReload }: PanelP
       <form onSubmit={submit}>
         {hosts.length === 0 ? <p className="text-sm text-faint">No Docker host yet.</p> : null}
         <ul className="space-y-3">
-          {hosts.map((host, index) => (
-            <li key={index} className="grid grid-cols-[10rem_1fr_auto] items-end gap-2">
-              <TextField
-                label="Name"
-                value={host.name}
-                pattern={NAME_PATTERN}
-                title={NAME_HINT}
-                onChange={(e) => {
-                  setHosts(hosts.map((h, i) => (i === index ? { ...h, name: nameInput(e.target.value) } : h)));
-                }}
-              />
-              <TextField
-                label="Proxy address"
-                value={host.url}
-                onChange={(e) => {
-                  setHosts(hosts.map((h, i) => (i === index ? { ...h, url: e.target.value } : h)));
-                }}
-              />
-              <button
-                type="button"
-                aria-label={`Remove ${host.name || "host"}`}
-                onClick={() => {
-                  setHosts(hosts.filter((_, i) => i !== index));
-                }}
-                className="rounded-md border border-line px-2 py-2 text-muted hover:text-fg"
-              >
-                ✕
-              </button>
-            </li>
-          ))}
+          {hosts.map((host, index) => {
+            const candidates = guests(resources, sources, host.name);
+            const suggestion = host.runsOn ? null : suggestedGuest(resources, sources, host.name, candidates);
+            const unknown = host.runsOn && !candidates.some((g) => g.ref === host.runsOn);
+            return (
+              <li key={index} className="space-y-2 rounded-md border border-line p-3">
+                <div className="grid grid-cols-[10rem_1fr_auto] items-end gap-2">
+                  <TextField
+                    label="Name"
+                    value={host.name}
+                    pattern={NAME_PATTERN}
+                    title={NAME_HINT}
+                    onChange={(e) => {
+                      update(index, { name: nameInput(e.target.value) });
+                    }}
+                  />
+                  <TextField
+                    label="Proxy address"
+                    value={host.url}
+                    onChange={(e) => {
+                      update(index, { url: e.target.value });
+                    }}
+                  />
+                  <button
+                    type="button"
+                    aria-label={`Remove ${host.name || "host"}`}
+                    onClick={() => {
+                      setHosts(hosts.filter((_, i) => i !== index));
+                    }}
+                    className="rounded-md border border-line px-2 py-2 text-muted hover:text-fg"
+                  >
+                    ✕
+                  </button>
+                </div>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <label className="block">
+                    <span className="mono-label text-faint">Runs on (optional)</span>
+                    <select
+                      value={host.runsOn}
+                      onChange={(e) => {
+                        update(index, { runsOn: e.target.value });
+                      }}
+                      className={`mt-1 ${inputClass}`}
+                    >
+                      <option value="">Not a guest of another source</option>
+                      {unknown ? <option value={host.runsOn}>{host.runsOn} (not read yet)</option> : null}
+                      {candidates.map((g) => (
+                        <option key={g.ref} value={g.ref}>
+                          {g.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <TextField
+                    label="Zone (optional)"
+                    placeholder={host.runsOn ? "default: the zone of what it runs on" : `default: ${host.name || "its name"}`}
+                    value={host.zone}
+                    maxLength={100}
+                    onChange={(e) => {
+                      update(index, { zone: e.target.value });
+                    }}
+                  />
+                </div>
+                {suggestion ? (
+                  <p className="flex flex-wrap items-center gap-2 text-sm text-muted">
+                    Docker on this host calls itself {suggestion.name}. Is it {suggestion.label}?
+                    <button
+                      type="button"
+                      onClick={() => {
+                        update(index, { runsOn: suggestion.ref });
+                      }}
+                      className="mono-label rounded-md border border-line px-2 py-1 text-muted hover:border-line-strong hover:text-fg"
+                    >
+                      Yes, it runs on {suggestion.name}
+                    </button>
+                  </p>
+                ) : null}
+              </li>
+            );
+          })}
         </ul>
         <button
           type="button"
           onClick={() => {
-            setHosts([...hosts, { name: hosts.length ? `docker-${String(hosts.length + 1)}` : "docker", url: DEFAULT_PROXY_URL }]);
+            setHosts([
+              ...hosts,
+              { name: hosts.length ? `docker-${String(hosts.length + 1)}` : "docker", url: DEFAULT_PROXY_URL, zone: "", runsOn: "" },
+            ]);
           }}
           className="mono-label mt-2 rounded-md border border-line px-2 py-1 text-muted hover:text-fg"
         >

@@ -33,6 +33,7 @@ from nexus3d.sources import (
     file_sources,
     retire_unconfigured,
     source_ttl,
+    with_default_zones,
 )
 from nexus3d.vault import Vault
 
@@ -121,13 +122,17 @@ class Wiring:
             if demo:
                 wanted.append(("demo", f"demo:{self._settings.demo_scenario}", None))
             taken = {"demo"} | {s.name for s in self.pinned.file_sources}
-            for config in self.pinned.file_sources:
-                wanted.append((config.name, "file:" + config.model_dump_json(), config))
             for config in preferences.sources:
                 if config.name in taken:
                     log.warning("console source %s clashes with nexus.yaml; skipped", config.name)
-                    continue
-                wanted.append((config.name, "console:" + config.model_dump_json(), config))
+            console = [c for c in preferences.sources if c.name not in taken]
+            # Zones by default (the source's name, or the zone of what it runs on) are part
+            # of what is built, so a change of either builds the source again.
+            effective = with_default_zones([*self.pinned.file_sources, *console])
+            files = {c.name for c in self.pinned.file_sources}
+            for config in effective:
+                origin = "file:" if config.name in files else "console:"
+                wanted.append((config.name, origin + config.model_dump_json(), config))
 
             tokens = await asyncio.to_thread(
                 self._tokens, [c for _, _, c in wanted if isinstance(c, ProxmoxSourceConfig)]

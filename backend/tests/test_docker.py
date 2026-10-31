@@ -198,3 +198,27 @@ def test_every_request_passes_the_proxy_allowlist() -> None:
     assert queries["json"] == rules["list_q"]
     assert re.fullmatch(rules["logs_q"].strip("^$"), queries["logs"])
     assert {queries[p] for p in ("_ping", "info", "networks")} == {""}
+
+
+def test_the_remote_proxy_allows_exactly_the_same_and_only_from_nexus3d() -> None:
+    """deploy/remote-docker-proxy: the allowlist of ADR 0014, plus the caller's address
+    checked before any of it (homelab feedback)."""
+    remote = PROXY_CONFIG.parents[1] / "remote-docker-proxy" / "haproxy.cfg.template"
+
+    def rules(text: str) -> list[str]:
+        return [
+            line.strip()
+            for line in text.splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        ]
+
+    local, far = rules(PROXY_CONFIG.read_text()), rules(remote.read_text())
+    added = [line for line in far if line not in local]
+    assert added == ['acl from_nexus src "${NEXUS3D_IP}"', "http-request deny if !from_nexus"]
+    assert [line for line in far if line not in added] == local
+    first_rule = next(line for line in far if line.startswith("http-request"))
+    assert first_rule == "http-request deny if !from_nexus"
+    compose = (remote.parent / "docker-compose.yml").read_text()
+    ports = re.findall(r'^\s+- "(.+:2375:2375)"', compose, re.MULTILINE)
+    assert len(ports) == 1 and ports[0].startswith("${LAN_IP:?")  # the LAN address, not all
+    assert "/var/run/docker.sock:/var/run/docker.sock:ro" in compose

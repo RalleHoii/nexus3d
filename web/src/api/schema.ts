@@ -2425,6 +2425,8 @@ export interface components {
             kind: "agent";
             /** Name */
             name: string;
+            /** Runs On */
+            runs_on?: string | null;
             /** Zone */
             zone?: string | null;
         };
@@ -3014,6 +3016,8 @@ export interface components {
             kind: "docker";
             /** Name */
             name: string;
+            /** Runs On */
+            runs_on?: string | null;
             /** Url */
             url: string;
             /** Zone */
@@ -4687,7 +4691,7 @@ export interface components {
          * Status
          * @enum {string}
          */
-        Status: "healthy" | "degraded" | "down" | "unknown";
+        Status: "healthy" | "degraded" | "down" | "unknown" | "none";
         /** Subscription */
         Subscription: {
             /** Endpoint */

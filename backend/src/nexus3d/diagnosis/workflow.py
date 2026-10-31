@@ -35,7 +35,13 @@ from nexus3d.tools import budget
 from nexus3d.tools.registry import Evidence, RunScope, ToolCallResult, ToolRegistry
 
 FAILING = (Status.DOWN, Status.DEGRADED)
-_SEVERITY = {Status.DOWN: 2, Status.DEGRADED: 1, Status.UNKNOWN: 0, Status.HEALTHY: 0}
+_SEVERITY = {
+    Status.DOWN: 2,
+    Status.DEGRADED: 1,
+    Status.UNKNOWN: 0,
+    Status.HEALTHY: 0,
+    Status.NONE: 0,
+}
 _PROBLEM_LEVELS = {"warning", "error", "critical"}
 SIMULATION_NOTE = (
     "Part of the evidence comes from a fault simulation, not from real infrastructure."

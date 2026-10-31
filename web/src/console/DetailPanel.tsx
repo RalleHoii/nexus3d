@@ -14,6 +14,7 @@ import { failingSinceText } from "./historyText";
 import { InvestigateSection } from "./Investigate";
 import { Section } from "./Section";
 import { SimBadge } from "./SimBadge";
+import { useNames } from "../topology/names";
 
 /** The other end of a relation into a zone the user does not see (ADR 0020). */
 const OUTSIDE = "00000000-0000-0000-0000-000000000000";
@@ -102,6 +103,7 @@ export function DetailPanel({ resourceId, byId, onSelect, onInvestigation, onClo
   actions?: DetailActions;
 }) {
   const now = useNow();
+  const names = useNames();
   const { data, isError } = useResource(resourceId);
   const load = useLoad().data?.find((l) => l.resource_id === resourceId);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -142,6 +144,7 @@ export function DetailPanel({ resourceId, byId, onSelect, onInvestigation, onClo
           <div className="min-w-0">
             <p className="mono-label text-faint [overflow-wrap:anywhere]">
               {TYPE_LABEL[data.type]} · {data.zone ?? SHARED_ZONE}
+              {names.hostOf(data.id) ? <> · on {names.hostOf(data.id)}</> : null}
             </p>
             <h2
               ref={heading}

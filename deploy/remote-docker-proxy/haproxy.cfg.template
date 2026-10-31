@@ -1,0 +1,55 @@
+# Docker API proxy for a Docker host that Nexus3d reads over the network (ADR 0014,
+# docs/quickstart.md "Docker hosts on other machines"). The same allowlist as
+# deploy/docker-proxy, and only from Nexus3d's address (NEXUS3D_IP); keep the host's
+# firewall closed to everyone else as well: this check is the second lock, not the first.
+
+global
+    log stdout format raw daemon "${LOG_LEVEL}"
+    pidfile /run/haproxy.pid
+    maxconn 1000
+
+defaults
+    mode http
+    log global
+    option httplog
+    option dontlognull
+    option http-server-close
+    timeout http-request 10s
+    timeout connect 10s
+    timeout client 1m
+    timeout server 1m
+    maxconn 500
+    errorfile 403 /usr/local/etc/haproxy/errors/403.http
+
+backend dockerbackend
+    server dockersocket $SOCKET_PATH
+
+frontend dockerfrontend
+    bind ${BIND_CONFIG}
+
+    # Only Nexus3d may ask; anyone else on the network gets 403 before anything else.
+    acl from_nexus src "${NEXUS3D_IP}"
+    http-request deny if !from_nexus
+
+    # Read requests on these paths of API v1.41 only. The raw path is matched (no
+    # decoding), so encoded characters cannot sneak past the patterns.
+    acl read_method method GET
+    acl ping   path -m reg ^/v1\.41/_ping$
+    acl info   path -m reg ^/v1\.41/info$
+    acl nets   path -m reg ^/v1\.41/networks$
+    acl list   path -m reg ^/v1\.41/containers/json$
+    acl logs   path -m reg ^/v1\.41/containers/[0-9a-f]{12,64}/logs$
+    acl upgrade req.hdr(upgrade) -m found
+    # Exactly the queries the connector sends. An allowlist, not a denylist of values:
+    # Docker decodes the query and reads any value but 0/false/no/none as true, so
+    # follow=yes or fol%6Cow=1 would hold a log stream open forever.
+    acl has_query query -m found
+    acl list_q   query -m str all=1
+    acl logs_q   query -m reg ^stdout=1&stderr=1&timestamps=1&since=[0-9]{1,12}&tail=[0-9]{1,3}$
+
+    http-request deny if upgrade
+    http-request allow if read_method ping !has_query or read_method info !has_query or read_method nets !has_query
+    http-request allow if read_method list list_q or read_method logs logs_q
+    http-request deny
+
+    default_backend dockerbackend

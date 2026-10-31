@@ -5,6 +5,7 @@ import { menuPoint } from "../ui/point";
 import { StatusIcon } from "../ui/StatusIcon";
 import { failingFor } from "./historyText";
 import { useNow } from "../ui/useNow";
+import { useNames } from "../topology/names";
 
 export function ResourceList({ resources, selectedId, onSelect, onMenu, wide = false, empty }: {
   resources: readonly Resource[];
@@ -17,6 +18,7 @@ export function ResourceList({ resources, selectedId, onSelect, onMenu, wide = f
   empty?: React.ReactNode;
 }) {
   const now = useNow();
+  const names = useNames();
   if (resources.length === 0) {
     return <div className="p-4 text-sm text-muted">{empty ?? "No resources match the filters."}</div>;
   }
@@ -40,7 +42,7 @@ export function ResourceList({ resources, selectedId, onSelect, onMenu, wide = f
           >
             <StatusIcon status={r.status} />
             <span className="min-w-0">
-              <span className="block truncate text-sm">{r.name}</span>{" "}
+              <span className="block truncate text-sm">{names.shown(r)}</span>{" "}
               <span className="mono-label block truncate text-faint">
                 {TYPE_LABEL[r.type]}
                 {wide && <> · {r.zone ?? SHARED_ZONE}</>}

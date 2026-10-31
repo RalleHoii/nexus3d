@@ -12,6 +12,7 @@ const STATUS_BG = {
   degraded: "bg-degraded",
   down: "bg-down",
   unknown: "bg-unknown/50",
+  none: "bg-line",
 } as const;
 
 const DAY_MS = 24 * 3600 * 1000;

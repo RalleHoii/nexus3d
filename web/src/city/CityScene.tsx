@@ -20,6 +20,7 @@ import { DistrictBlock, StreetLamps, Streets } from "./Ground";
 import { BASE, topOf } from "./looks";
 import { cityLayout } from "./layout";
 import { cpuShare } from "./load";
+import { useNames } from "../topology/names";
 
 const Effects = lazy(() => import("./Effects"));
 
@@ -79,10 +80,11 @@ function prefersReducedMotion(): boolean {
 }
 
 function LabelChip({ resource }: { resource: Resource }) {
+  const names = useNames();
   return (
     <span className="flex max-w-[9rem] items-center gap-1 whitespace-nowrap rounded border border-line bg-bg/85 px-1.5 py-0.5 text-[10px] text-fg">
       <StatusIcon status={resource.status} className="h-2.5 w-2.5" />
-      <span className="truncate">{resource.name}</span>
+      <span className="truncate">{names.shown(resource)}</span>
     </span>
   );
 }

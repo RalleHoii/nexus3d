@@ -1,0 +1,26 @@
+# Docker API proxy on a Docker host that Nexus3d reads over the LAN (ADR 0014).
+# On that host: copy this folder, copy .env.example to .env and fill in both addresses,
+# then:  docker compose up -d
+# In Nexus3d: Settings → Docker → Add Docker host, address http://<LAN_IP>:2375.
+# Never publish the Docker socket itself (access to it equals root on the host).
+
+services:
+  socket-proxy:
+    image: tecnativa/docker-socket-proxy:v0.5.0
+    restart: unless-stopped
+    environment:
+      DISABLE_IPV6: 1
+      NEXUS3D_IP: ${NEXUS3D_IP:?the address Nexus3d connects from, e.g. 192.0.2.20}
+    ports:
+      # Bound to this host's LAN address only, never 0.0.0.0.
+      - "${LAN_IP:?this host's LAN address, e.g. 192.0.2.31}:2375:2375"
+    volumes:
+      - ./haproxy.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro
+      # ":ro" only protects the socket file; what the API allows is up to the proxy.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /run
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

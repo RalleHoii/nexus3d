@@ -4,11 +4,21 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from nexus3d.domain import Status
+from nexus3d.domain import ResourceType, Status
 
 # Worst first. Unknown ranks above healthy: we never claim "healthy" while any
 # signal is unknown.
-_SEVERITY = {Status.DOWN: 3, Status.DEGRADED: 2, Status.UNKNOWN: 1, Status.HEALTHY: 0}
+_SEVERITY = {
+    Status.DOWN: 3,
+    Status.DEGRADED: 2,
+    Status.UNKNOWN: 1,
+    Status.HEALTHY: 0,
+    Status.NONE: -1,
+}
+
+STATUSLESS = frozenset({ResourceType.NETWORK})
+"""Types that have no status by nature: without a signal they are "none", not "unknown"
+(a Docker network; homelab feedback: 19 of them counted as unknown)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,6 +39,8 @@ def evaluate_signal(
     )
 
 
-def overall_status(statuses: Iterable[Status]) -> Status:
-    """Worst of the given statuses; ``unknown`` if there are none."""
-    return max(statuses, key=_SEVERITY.__getitem__, default=Status.UNKNOWN)
+def overall_status(statuses: Iterable[Status], kind: ResourceType | None = None) -> Status:
+    """Worst of the given statuses; without any, ``none`` for a type that has no status
+    (``kind`` in STATUSLESS), else ``unknown``."""
+    default = Status.NONE if kind in STATUSLESS else Status.UNKNOWN
+    return max(statuses, key=_SEVERITY.__getitem__, default=default)

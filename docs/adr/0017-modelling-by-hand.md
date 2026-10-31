@@ -92,3 +92,27 @@ typed relations (`RelationType`), and zones were plain names on resources.
   zone, which then exists only as a name.
 - The city view (M8b) can use `runs_on` for floors and annexes and `member_of` for
   avenues.
+
+## Addendum (2026-10-31, maintainer's homelab test): what a Docker host runs on
+
+The LXC "mgmt01" of the Proxmox source and the Docker source on that LXC were two
+unrelated objects, so a failing node never reached the containers. Decided at the
+maintainer's request:
+
+- A Docker source (and an agent's server) has an optional **`runs_on`**: the node, VM
+  or LXC of another source it is, as `<source>/<external id>` (e.g. `pve/lxc/100`).
+  Its Docker host then runs on that guest, a relation declared like those of ADR 0016
+  (kept in line with the inventory, left out while the guest is missing). Incidents and
+  investigations follow the chain container → Docker host → LXC → node.
+- The two stay **two resources**, linked, not merged: each source keeps reporting its
+  own; a merge would mix two sources' signals and break when either changes.
+- The console **proposes** the guest named like the host the Docker API reports ("Is
+  it mgmt01 (LXC · pve)?") and links it only on a yes; never by itself. Matching by
+  address is not possible: the Proxmox connector reads no guest addresses (ADR 0031,
+  two fixed paths).
+- **Zones by default:** a source without a zone gives its resources a zone: for a
+  Docker host that runs on a guest, the zone of the guest's source (so its containers
+  stand in the guest's district); otherwise its own name. Docker, agent, Proxmox and
+  probe sources; a zone that is set is never replaced, and manual resources keep their
+  own. Zone names decide who sees what (ADR 0020): a group scoped to a zone named like
+  a source sees that source's resources.

@@ -22,6 +22,7 @@ export function paletteOf(id: ThemeId) {
       degraded: t.status.degraded,
       down: t.status.down,
       unknown: t.status.unknown,
+      none: t.status.none,
     } satisfies Record<Status, string>,
   };
 }

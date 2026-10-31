@@ -78,6 +78,11 @@ First version for self-hosters.
   address. Every channel's failure carries a fixed hint; a test button for web push.
   Names of channels, rules and hosts are lowercased as typed ("Test" was refused, as
   the form's own check was ignored by browsers).
+- Docker hosts on a Proxmox guest: "Runs on" links a Docker source to its VM or LXC
+  (proposed by name, applied on a yes), so a failing node reaches its containers;
+  networks have no status instead of "unknown"; sources without a zone get one (their
+  name, or the guest's zone); same names show their host; a ready-made proxy for
+  Docker hosts on other machines (`deploy/remote-docker-proxy/`).
 - A clearer city with many sources: a district per source for resources without a
   zone, networks hidden unless asked for, fewer lines and labels; the header shows the
   sources as one dot (red with a count when one fails) with a scrollable list.

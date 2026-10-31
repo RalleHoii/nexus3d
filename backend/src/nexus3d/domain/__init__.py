@@ -32,6 +32,9 @@ class Status(StrEnum):
     DEGRADED = "degraded"
     DOWN = "down"
     UNKNOWN = "unknown"
+    NONE = "none"
+    """Has no status by nature and no check of its own (a network): neither healthy nor
+    unknown; not counted, never alerted on."""
 
 
 class RelationType(StrEnum):

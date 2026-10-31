@@ -367,7 +367,12 @@ def evaluate(session: Session, now: datetime) -> list[EventRow]:
             session.add(
                 StatusChangeRow(resource_id=rid, at=now, status=current.status, simulated=flag)
             )
-        if row.last_status is not None and row.last_status != current.status:
+        if (
+            row.last_status is not None
+            and row.last_status != current.status
+            # "Unknown" to "none" (a network after the update) tells nothing.
+            and {row.last_status, current.status} != {Status.UNKNOWN, Status.NONE}
+        ):
             emit(
                 EventKind.STATUS_CHANGED,
                 # Also flag the change that undoes a simulated status.

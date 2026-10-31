@@ -167,6 +167,18 @@
             "title": "Name",
             "type": "string"
           },
+          "runs_on": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runs On"
+          },
           "zone": {
             "anyOf": [
               {
@@ -2018,6 +2030,18 @@
             "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
             "title": "Name",
             "type": "string"
+          },
+          "runs_on": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runs On"
           },
           "url": {
             "maxLength": 2000,
@@ -6666,7 +6690,8 @@
           "healthy",
           "degraded",
           "down",
-          "unknown"
+          "unknown",
+          "none"
         ],
         "title": "Status",
         "type": "string"

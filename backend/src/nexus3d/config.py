@@ -51,6 +51,8 @@ SECRET_PARAMETER = re.compile(r"(?i)(token|key|secret|pass|pwd|auth|sig|session|
 RESERVED_SOURCE_NAMES = frozenset({"demo"})
 RESOURCE_NAME = re.compile(r"^[^/\s](?:[^/]{0,98}[^/\s])?$")
 """Display name of a resource declared by hand; ``/`` separates source references."""
+GUEST = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}/\S(?:.{0,180}\S)?$")
+"""What a Docker host runs on: ``<source>/<external id>``, e.g. ``pve/lxc/100``."""
 REFERENCE = re.compile(r"^(?:[^/\s](?:[^/]{0,98}[^/\s])?|[a-z0-9][a-z0-9-]{0,62}/\S(?:.*\S)?)$")
 """A name in the same source, or ``<source>/<external id>``."""
 ATTRIBUTE_KEY = r"^[a-z][a-z0-9_.-]{0,39}$"
@@ -214,6 +216,15 @@ class DockerSourceConfig(_Strict):
     """The filtering socket proxy, e.g. ``http://socket-proxy:2375``. Never the raw
     Docker socket: access to it equals root on the host (ADR 0004)."""
     zone: DisplayText | None = Field(default=None, max_length=100)
+    runs_on: str | None = Field(default=None, max_length=200)
+    """The VM, container or host of another source this Docker host is (ADR 0017
+    addendum): ``<source>/<external id>``, e.g. ``pve/lxc/100``. Its containers then run
+    on that guest, and stand in its zone unless a zone is set."""
+
+    @model_validator(mode="after")
+    def _guest(self) -> Self:
+        _check_guest(self.name, self.runs_on)
+        return self
 
     @field_validator("url")
     @classmethod
@@ -224,6 +235,15 @@ class DockerSourceConfig(_Strict):
         if parts.path not in ("", "/") or parts.query:
             raise ValueError("must be the proxy's base URL, e.g. http://socket-proxy:2375")
         return url
+
+
+def _check_guest(name: str, runs_on: str | None) -> None:
+    if runs_on is None:
+        return
+    if not GUEST.fullmatch(runs_on) or _UNSAFE_TEXT.search(runs_on):
+        raise ValueError("runs_on is <source>/<external id> of another source, e.g. pve/lxc/100")
+    if runs_on.split("/", 1)[0] == name:
+        raise ValueError("a Docker host cannot run on a resource of its own source")
 
 
 TOKEN_ID = r"^[A-Za-z0-9._-]{1,64}@[A-Za-z0-9._-]{1,64}![A-Za-z0-9._-]{1,64}$"  # noqa: S105 (a pattern)
@@ -291,6 +311,14 @@ class AgentSourceConfig(_Strict):
     kind: Literal["agent"]
     name: str = Field(pattern=NAME)
     zone: DisplayText | None = Field(default=None, max_length=100)
+    runs_on: str | None = Field(default=None, max_length=200)
+    """As for a Docker host: the guest of another source this server is."""
+
+    @model_validator(mode="after")
+    def _guest(self) -> Self:
+        _check_guest(self.name, self.runs_on)
+        return self
+
     discovery: bool = True
     """Show the devices the host's kernel knows as neighbours (ADR 0027)."""
     excluded: list[MacAddress] = Field(default_factory=list, max_length=MAX_EXCLUDED)

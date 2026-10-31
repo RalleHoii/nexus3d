@@ -12,6 +12,7 @@ import { download } from "../ui/download";
 import { resourcesCsv } from "./csv";
 import { failingFor } from "./historyText";
 import { useNow } from "../ui/useNow";
+import { useNames } from "../topology/names";
 
 const COLUMNS: { key: SortKey; label: string }[] = [
   { key: "status", label: "Status" },
@@ -158,6 +159,7 @@ export function InventoryTable({ resources, sourceById, selectedId, onSelect, on
   zones: string[];
   empty?: ReactNode;
 }) {
+  const names = useNames();
   const now = useNow();
   const [sort, setSort] = useState<{ key: SortKey; ascending: boolean }>({ key: "status", ascending: true });
   const [checked, setChecked] = useState<ReadonlySet<string>>(() => new Set());
@@ -322,7 +324,7 @@ export function InventoryTable({ resources, sourceById, selectedId, onSelect, on
                     }}
                     className="block max-w-full truncate text-left hover:text-ember aria-[current=true]:text-ember"
                   >
-                    {r.name}
+                    {names.shown(r)}
                   </button>
                 </td>
                 <td className="px-2 py-1.5 text-muted">{TYPE_LABEL[r.type]}</td>

@@ -61,9 +61,16 @@ def test_everything_goes_stale_when_time_passes_without_sync(
 ) -> None:
     clock.set(clock.now() + timedelta(hours=1))
 
-    statuses = {r["status"] for r in _resources(client, limit=500)}
+    resources = _resources(client, limit=500)
 
-    assert statuses == {"unknown"}
+    # Every signal is stale: unknown. A network without any signal has no status at all.
+    for r in resources:
+        signals = client.get(f"/api/v1/resources/{r['id']}").json()["signals"]
+        if r["type"] == "network" and not signals:
+            assert r["status"] == "none", r["name"]
+        else:
+            assert r["status"] == "unknown", r["name"]
+    assert {r["status"] for r in resources} == {"unknown", "none"}
 
 
 def test_cursor_pagination_returns_every_resource_once(client: TestClient) -> None:

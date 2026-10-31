@@ -256,6 +256,34 @@ write are refused. Nexus3d never gets the Docker socket itself (access to it equ
 root on the host) and never reads environment variables. A Docker host elsewhere
 needs its own proxy with the same allowlist, reachable only from Nexus3d.
 
+**Docker on a Proxmox guest.** If the Docker host is a VM or LXC that the Proxmox
+source also reads, choose it under **Runs on** (Settings → Docker). The console proposes
+the guest named like the host Docker reports ("Is it mgmt01?") and links it only when
+you say yes. Then a failing node reaches its containers in incidents and
+investigations, and the containers stand in the guest's zone. A Docker host without a
+zone gets the zone of what it runs on, or its own name.
+
+### Docker hosts on other machines
+
+For a Docker host the console reaches over the network, use the ready-made folder
+`deploy/remote-docker-proxy/` on that host: the same allowlist as above (ADR 0014),
+published only on the host's LAN address, and answering only Nexus3d's address.
+
+```sh
+# on the Docker host
+cp -r deploy/remote-docker-proxy ~/nexus3d-proxy && cd ~/nexus3d-proxy
+cp .env.example .env    # LAN_IP: this host's address; NEXUS3D_IP: where Nexus3d runs
+docker compose up -d
+```
+
+Then in the console: **Settings → Docker → Add Docker host**, address
+`http://<LAN_IP>:2375`. Keep the host's firewall closed to everyone else as well; the
+proxy's address check is the second lock, not the first. On Proxmox, for example, allow
+only port 2375 from the Nexus3d address in the guest's firewall (Datacenter or VM →
+Firewall: rule "IN ACCEPT, source <Nexus3d IP>, dest. port 2375", then a rule that
+drops 2375 from all others, and enable the firewall for that guest). Plain HTTP stays
+inside your LAN; across networks, use the agent (section 3b) instead.
+
 ## 3a. Proxmox VE
 
 Nexus3d reads nodes, VMs and LXC containers with their status and load through the

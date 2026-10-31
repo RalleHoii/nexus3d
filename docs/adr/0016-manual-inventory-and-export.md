@@ -65,5 +65,7 @@ keeping it in Git).
   discovered ones, so an outage of a device declared by hand explains its dependents.
 - An export reveals the topology (names, addresses, ports). It contains no secrets,
   but it should be stored like any other description of one's infrastructure.
+- Declared relations also come from a Docker source's `runs_on` (ADR 0017 addendum,
+  2026-10-31): its Docker host runs on a guest of another source.
 - Stored settings that cannot be read in full (e.g. written by another version) are
   kept as `preferences_unreadable` before the first change replaces them.

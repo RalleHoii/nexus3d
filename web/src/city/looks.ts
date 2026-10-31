@@ -212,6 +212,18 @@ export function lookOf(theme: ThemeId, status: Status): Look {
         hatch: null,
         ring: scene.monochrome ? "#000000" : tokens.status.down,
       };
+    case "none":
+      // No status by nature (a network): plain, neither lit nor pale.
+      return {
+        body: scene.body,
+        emissive: "#000000",
+        glow: 0,
+        windows: null,
+        edge: scene.edge,
+        opacity: glass,
+        hatch: null,
+        ring: null,
+      };
     default:
       return {
         body: scene.monochrome ? "#f0f0f0" : tokens.faint,

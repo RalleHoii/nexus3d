@@ -1020,6 +1020,43 @@ words were shown as they were.
 - Tests: every `pattern` in the console is compiled with the `v` flag; a channel
   typed as "My Phone" is sent as "my-phone"; both fail without the fix.
 
+### The same host once, no status for networks, zones by default (homelab test 2026-10-31)
+
+Maintainer's test on a real homelab (Proxmox and five Docker hosts through socket
+proxies, 83 resources), four points by weight:
+
+1. **The same host twice.** The LXC "mgmt01" of the Proxmox source and the Docker source
+   on it were unrelated, so a failing node never reached the containers. Docker (and
+   agent) sources have an optional `runs_on` (`pve/lxc/100`): their Docker host runs on
+   that guest, declared like the relations of ADR 0016; incidents and investigations
+   follow container → Docker host → LXC → node (ADR 0017 addendum). Two linked
+   resources, not merged. Settings → Docker has "Runs on" and proposes the guest named
+   like the host Docker reports ("Is it mgmt01 (LXC · pve)?"), only applied on a yes.
+   The Servers panel (agents) has no field for it yet; their config can carry it.
+2. **Networks counted as unknown.** A new status `none` for what has no status by
+   nature (a network without a check of its own): not unknown, not counted or filtered,
+   never alerted on, a plain building and a dash as its icon; "unknown" stays for what
+   should report and does not. Changes between unknown and none are no events.
+3. **Every district "no zone".** A source without a zone gives its resources one: the
+   zone of the guest a Docker host runs on (so containers stand in the guest's
+   district), else its own name; set zones are never replaced (ADR 0017 addendum,
+   threat model residual risk).
+4. **Networks of the same name.** Where a name is not unique the list, table, labels
+   and details add the host ("hawser_default · mgmt01"); searching a host's name finds
+   its containers and networks.
+
+Also: `deploy/remote-docker-proxy/` (the ADR 0014 allowlist, published on the LAN
+address only, and only for Nexus3d's address) with a quickstart section and the host
+firewall (T40). Not started against a real HAProxy here (no Docker in this
+environment): please try `docker compose up -d` there once and a request from another
+machine (it must get 403).
+
+Tests: `test_guests.py` (the declared chain, the node as origin of one incident with
+the containers, the containers as possibly impacted, validation, zones by default;
+three fail without the relation), `test_api_inventory.py` (none vs unknown),
+`test_docker.py` (the remote template equals the allowlist plus the address check),
+`names.test.ts`, `guests.test.tsx`, `statusNone.test.tsx`.
+
 ### A clearer city and a quiet header (maintainer's report from the homelab 2026-10-30)
 
 With six real sources (Docker hosts, Proxmox, websites) and no zones the city was one

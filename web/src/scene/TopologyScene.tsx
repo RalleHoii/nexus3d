@@ -13,6 +13,7 @@ import { type Anchor, Animator, CameraRig,
   FocusRig, DragLine, LabelLayer, LabelProjector, TestProbe } from "./common";
 import { CLICK_SLOP, type Drag, type Point2, useRightClick } from "./gestures";
 import { type Palette, paletteOf } from "./palette";
+import { useNames } from "../topology/names";
 
 const NO_COLORS: ReadonlyMap<string, string> = new Map();
 const NO_ZONES: readonly string[] = [];
@@ -129,10 +130,11 @@ function labelY(point: Point): number {
 }
 
 function LabelChip({ resource }: { resource: Resource }) {
+  const names = useNames();
   return (
     <span className="flex max-w-[9rem] items-center gap-1 whitespace-nowrap rounded border border-line bg-bg/80 px-1.5 py-0.5 text-[10px] text-fg">
       <StatusIcon status={resource.status} className="h-2.5 w-2.5" />
-      <span className="truncate">{resource.name}</span>
+      <span className="truncate">{names.shown(resource)}</span>
     </span>
   );
 }

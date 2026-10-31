@@ -135,7 +135,7 @@ export function Glyph({
       >
         <meshStandardMaterial
           color={color}
-          emissive={status === "healthy" || status === "unknown" ? "#000000" : color}
+          emissive={status === "healthy" || status === "unknown" || status === "none" ? "#000000" : color}
           emissiveIntensity={0.35}
           roughness={0.55}
           metalness={0.1}

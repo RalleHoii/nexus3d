@@ -41,6 +41,7 @@ export const STATUS_LABEL: Record<Status, string> = {
   degraded: "Degraded",
   down: "Down",
   unknown: "Unknown",
+  none: "No status",
 };
 
 /** How an edge reads from either end. `from` depends on `to` (except member_of). */
