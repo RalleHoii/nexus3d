@@ -131,6 +131,7 @@ def create_app(
         await asyncio.to_thread(run_migrations, engine)
         factory = create_session_factory(engine)
         runtime = Runtime([], factory, clock, Broadcaster())
+        runtime.self_test_target = settings.self_test_address
         updates = UpdateChecker(factory, clock, pinned=settings.update_check)
         registry = ToolRegistry(ToolEnv(factory, ConnectorGateway(lambda: runtime.sources), clock))
         for tool in BUILTIN_TOOLS:

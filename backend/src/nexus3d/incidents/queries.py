@@ -8,7 +8,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from nexus3d.domain import EventKind, IncidentState, MemberRole
-from nexus3d.incidents.detection import FAILING, blast_radius, load_graph
+from nexus3d.incidents.detection import FAILING, OBSERVER, blast_radius, load_graph
 from nexus3d.incidents.models import EventRow, IncidentMemberRow, IncidentRow
 from nexus3d.incidents.views import (
     EventView,
@@ -53,9 +53,10 @@ def titles_for(
         select(IncidentMemberRow).where(IncidentMemberRow.incident_id.in_(ids))
     ):
         members[m.incident_id].append(m)
-    titles = {
-        r.id: r.title for r in session.scalars(select(IncidentRow).where(IncidentRow.id.in_(ids)))
+    incidents = {
+        r.id: r for r in session.scalars(select(IncidentRow).where(IncidentRow.id.in_(ids)))
     }
+    titles = {i: r.title for i, r in incidents.items()}
     out: dict[uuid.UUID, str | None] = {}
     for incident_id in ids:
         mine = [m for m in members[incident_id] if m.resource_id in visible]
@@ -64,6 +65,8 @@ def titles_for(
         )
         if not mine:
             out[incident_id] = None
+        elif incidents[incident_id].cause == OBSERVER:  # names nothing of anyone's
+            out[incident_id] = titles[incident_id]
         elif origin is not None and origin.resource_id in visible:
             title = titles.get(incident_id) or ""
             if len(mine) < len(members[incident_id]):
@@ -201,6 +204,7 @@ def _incident_view(row: IncidentRow, members: Sequence[IncidentMemberRow]) -> In
         resolved_at=row.resolved_at,
         suspected_origin_id=origin,
         member_count=len(members),
+        cause="observer" if row.cause == OBSERVER else None,
     )
 
 

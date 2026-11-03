@@ -12,7 +12,7 @@ job of the diagnosis workflow, not of this module.
 
 import uuid
 from collections import defaultdict, deque
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -248,6 +248,7 @@ def _reopenable(
         .join(IncidentRow, IncidentRow.id == IncidentMemberRow.incident_id)
         .where(
             IncidentRow.state == IncidentState.RESOLVED,
+            IncidentRow.cause.is_(None),
             IncidentRow.resolved_at >= now - REOPEN_WINDOW,
             IncidentMemberRow.resource_id.in_(wanted),
         )
@@ -395,7 +396,11 @@ def evaluate(session: Session, now: datetime) -> list[EventRow]:
 
     open_incidents = {
         i.id: i
-        for i in session.scalars(select(IncidentRow).where(IncidentRow.state == IncidentState.OPEN))
+        for i in session.scalars(
+            select(IncidentRow).where(
+                IncidentRow.state == IncidentState.OPEN, IncidentRow.cause.is_(None)
+            )
+        )
     }
     members: dict[uuid.UUID, dict[uuid.UUID, IncidentMemberRow]] = defaultdict(dict)
     for m in session.scalars(
@@ -535,5 +540,72 @@ def evaluate(session: Session, now: datetime) -> list[EventRow]:
             detail=incident.title,
         )
 
+    session.flush()
+    return events
+
+
+OBSERVER = "observer"
+OBSERVER_TITLE = "Nexus3d cannot reach its targets"
+
+
+def track_observer(
+    session: Session, now: datetime, affected: set[uuid.UUID] | None, reasons: Sequence[str] = ()
+) -> list[EventRow]:
+    """The one incident of an observer outage (ADR 0029 addendum): open while
+    ``affected`` is given, with those resources as members ("unknown": they could not
+    be checked); resolved once it is None. Kept apart from the grouping by topology."""
+    events: list[EventRow] = []
+    incident = session.scalars(
+        select(IncidentRow).where(
+            IncidentRow.state == IncidentState.OPEN, IncidentRow.cause == OBSERVER
+        )
+    ).first()
+
+    def emit(
+        row: IncidentRow, kind: EventKind, detail: str, to_status: Status | None = None
+    ) -> None:
+        event = EventRow(at=now, kind=kind, incident_id=row.id, to_status=to_status, detail=detail)
+        session.add(event)
+        events.append(event)
+
+    if affected is None:
+        if incident is not None:
+            incident.state = IncidentState.RESOLVED
+            incident.resolved_at = now
+            incident.updated_at = now
+            emit(incident, EventKind.INCIDENT_RESOLVED, incident.title)
+        return events
+    why = f"{OBSERVER_TITLE} ({', '.join(reasons)})" if reasons else OBSERVER_TITLE
+    if incident is None:
+        incident = IncidentRow(
+            title=OBSERVER_TITLE,
+            state=IncidentState.OPEN,
+            severity=Status.DOWN,
+            simulated=False,
+            opened_at=now,
+            updated_at=now,
+            cause=OBSERVER,
+        )
+        session.add(incident)
+        session.flush()
+        emit(incident, EventKind.INCIDENT_OPENED, why, Status.DOWN)
+    incident.updated_at = now
+    known = set(
+        session.scalars(
+            select(IncidentMemberRow.resource_id).where(
+                IncidentMemberRow.incident_id == incident.id
+            )
+        )
+    )
+    for rid in sorted(affected - known):
+        session.add(
+            IncidentMemberRow(
+                incident_id=incident.id,
+                resource_id=rid,
+                role=MemberRole.AFFECTED,
+                status=Status.UNKNOWN,
+                joined_at=now,
+            )
+        )
     session.flush()
     return events

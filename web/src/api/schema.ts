@@ -3319,6 +3319,11 @@ export interface components {
         };
         /** IncidentDetailView */
         IncidentDetailView: {
+            /**
+             * Cause
+             * @description Known without topology: 'observer' when Nexus3d itself could not reach its targets; its members could not be checked.
+             */
+            cause?: "observer" | null;
             /** Events */
             events: components["schemas"]["EventView"][];
             /**
@@ -3383,6 +3388,11 @@ export interface components {
         IncidentState: "open" | "resolved";
         /** IncidentView */
         IncidentView: {
+            /**
+             * Cause
+             * @description Known without topology: 'observer' when Nexus3d itself could not reach its targets; its members could not be checked.
+             */
+            cause?: "observer" | null;
             /**
              * Id
              * Format: uuid

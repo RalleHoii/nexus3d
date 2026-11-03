@@ -34,3 +34,38 @@ export function merged(newest: readonly TimelineEvent[], older: readonly Timelin
   }
   return out;
 }
+
+/** Kinds whose events of one moment are shown as one row when there are several. */
+const GROUPED: ReadonlySet<TimelineEvent["kind"]> = new Set(["status_changed", ...SYNC_KINDS]);
+const GROUP_SECONDS = 60;
+const GROUP_MIN = 3;
+
+export type TimelineItem =
+  | { kind: "event"; event: TimelineEvent }
+  | { kind: "group"; id: string; events: TimelineEvent[] };
+
+/** Several status changes (or source reads) of the same moment, e.g. what one outage
+ * changed at once, become one row that opens (homelab test 2026-11-03). */
+export function grouped(events: readonly TimelineEvent[]): TimelineItem[] {
+  const out: TimelineItem[] = [];
+  let run: TimelineEvent[] = [];
+  const flush = () => {
+    const last = run[run.length - 1];
+    // Named by its oldest event: newer ones joining keep it open.
+    if (last && run.length >= GROUP_MIN) out.push({ kind: "group", id: `group-${last.id}`, events: run });
+    else for (const event of run) out.push({ kind: "event", event });
+    run = [];
+  };
+  for (const event of events) {
+    const first = run[0];
+    const together =
+      first !== undefined &&
+      event.kind === first.kind &&
+      Math.abs(Date.parse(event.at) - Date.parse(first.at)) <= GROUP_SECONDS * 1000;
+    if (!together) flush();
+    if (GROUPED.has(event.kind)) run.push(event);
+    else out.push({ kind: "event", event });
+  }
+  flush();
+  return out;
+}

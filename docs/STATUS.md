@@ -1020,6 +1020,22 @@ words were shown as they were.
 - Tests: every `pattern` in the console is compiled with the `v` flag; a channel
   typed as "My Phone" is sent as "my-phone"; both fail without the fix.
 
+### Nexus3d cut off as one cause (homelab test 2026-11-03, point 3)
+
+A network outage at Nexus3d made every resource down, with an incident and a message
+each. After each round, `nexus3d.observer` checks whether most outside checks and a
+local source failed; then a self-test (default gateway, DNS of the probed names,
+optional `NEXUS3D_SELF_TEST_TARGET`) decides. Only a clear failure counts: the round's
+new failures become unknown, one incident `cause: observer` holds what could not be
+checked (migration 0026), incident rules fire once, source rules stay quiet while it is
+open. What failed before stays failing. The timeline groups three or more changes of
+one kind within a minute into a row that opens. ADR 0029 addendum. Tests:
+`test_observer.py` (a simulated cut at the observer: no resource down, one incident,
+one alert condition, resolved after; self-test passing: a real outage; a few failures
+run no self-test; already-down stays down), `Timeline.test.tsx`,
+`IncidentPanel.test.tsx`. Not tested against a real pulled cable: the self-test's
+network calls are covered by unit tests of their parts.
+
 ### Failures confirmed before "down" (homelab test 2026-11-03, point 4)
 
 A website was "down" for 30 s, with an incident: one failed check was enough. Now a

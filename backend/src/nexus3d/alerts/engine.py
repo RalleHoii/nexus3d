@@ -23,7 +23,7 @@ from nexus3d.alerts.models import (
     Trigger,
 )
 from nexus3d.domain import IncidentState, MemberRole, ResourceType, Status
-from nexus3d.incidents.detection import FAILING
+from nexus3d.incidents.detection import FAILING, OBSERVER
 from nexus3d.incidents.models import IncidentMemberRow, IncidentRow
 from nexus3d.inventory.models import ResourceRow, SourceRow
 from nexus3d.inventory.queries import current_state
@@ -112,8 +112,20 @@ def incident_conditions(session: Session, scope: Scope, inv: Inventory) -> dict[
                 select(IncidentMemberRow).where(IncidentMemberRow.incident_id == incident.id)
             )
         )
-        failing = [m for m in members if m.status in FAILING]
         rows = [inv.resources[m.resource_id] for m in members if m.resource_id in inv.resources]
+        if incident.cause == OBSERVER:
+            # One message for Nexus3d cut off, not one per resource it could not check
+            # (ADR 0029 addendum); for every rule that covers one of them.
+            if any(scope.covers(r) for r in rows):
+                out[f"incident:{incident.id}"] = Condition(
+                    title=incident.title,
+                    severity=incident.severity,
+                    zones=None,
+                    resource_ids=sorted(str(r.id) for r in rows),
+                    subject_ids=[],
+                )
+            continue
+        failing = [m for m in members if m.status in FAILING]
         failing_rows = [
             inv.resources[m.resource_id] for m in failing if m.resource_id in inv.resources
         ]
@@ -143,6 +155,13 @@ def source_conditions(session: Session, stalled_for: float | None = None) -> dic
             resource_ids=[],
             subject_ids=[],
         )
+    cut_off = session.scalars(
+        select(IncidentRow.id).where(
+            IncidentRow.state == IncidentState.OPEN, IncidentRow.cause == OBSERVER
+        )
+    ).first()
+    if cut_off is not None:
+        return out  # the sources cannot be read because Nexus3d is cut off: told once
     for source in session.scalars(select(SourceRow).where(SourceRow.last_sync_error.is_not(None))):
         code = (source.last_sync_error or "").split(":", 1)[0][:40]
         out[f"source:{source.id}"] = Condition(

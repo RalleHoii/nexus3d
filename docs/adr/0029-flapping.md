@@ -64,3 +64,33 @@ opened an incident. Decided at the maintainer's request:
   their own (Docker, Proxmox, agents) are unchanged: the source tells what it sees.
 - Cost: a confirmed outage shows one round later (about 30 s with the default
   interval), plus 3 s for the second try.
+
+## Addendum (2026-11-03, maintainer's homelab: Nexus3d's own network as the cause)
+
+When the network at Nexus3d itself fails, every check fails at once: each website,
+each source, an incident and a message for each. That is one cause. Decided at the
+maintainer's request:
+
+- **Suspicion:** after a round of reading, most outside checks (probe sources: at
+  least 2, more than half failed, unconfirmed failures included) *and* at least one
+  local source failed (a source that could not be reached, `unreachable` or `timeout`,
+  or a manual source with most checks failing). Without outside checks: every one of
+  at least two local sources. The demo never counts.
+- **Self-test, before anything is marked down:** the default gateway (from
+  `/proc/net/route`, a TCP connection to port 53, where a refusal is an answer), DNS
+  (up to three names of the probed sites) and, if set, `NEXUS3D_SELF_TEST_TARGET`
+  (`host:port`, e.g. the router's web port). Each part passes, fails or cannot tell
+  (no answer in time: a firewall may drop it). Only a clear failure counts; if the
+  self-test passes or cannot tell, the outage is real and shown as usual.
+- **Then:** the round's new failures become *unknown* ("not checked: Nexus3d cannot
+  reach its targets"), not down; what was failing before stays as it was, so its
+  incident neither ends nor is told as resolved. One incident "Nexus3d cannot reach
+  its targets" (`cause: observer`, migration 0026) holds what could not be checked;
+  it is kept apart from the grouping by topology and resolved by the first round
+  without the outage. Rehearsal steps leave it alone.
+- **One message:** incident rules fire once for it (when a member is in their
+  scope); source rules say nothing of sources that cannot be read while it is open.
+- **Timeline:** three or more status changes (or source reads) of the same kind
+  within a minute are one row that opens.
+- Cost: one extra query over the round's samples per round; the self-test (at most
+  2 s per part, run together) only when a round is suspicious.

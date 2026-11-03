@@ -17,9 +17,11 @@ export function IncidentPanel({ incidentId, byId, onSelectResource, onInvestigat
 }) {
   const { data, isError } = useIncident(incidentId);
   useEscape(onClose);
+  const observer = data?.cause === "observer";
   const failing = data?.members.filter((m) => m.status === "down" || m.status === "degraded") ?? [];
-  const recovered =
-    data?.members.filter((m) => m.status !== "down" && m.status !== "degraded") ?? [];
+  const recovered = observer
+    ? []
+    : (data?.members.filter((m) => m.status !== "down" && m.status !== "degraded") ?? []);
 
   return (
     <aside
@@ -51,6 +53,13 @@ export function IncidentPanel({ incidentId, byId, onSelectResource, onInvestigat
                 )}
               </span>
             </p>
+            {observer && (
+              <p className="mt-3 rounded border border-line-strong px-2 py-1.5 text-xs text-muted">
+                The cause is Nexus3d itself: most checks and a local source failed at once, and
+                its self-test found its own network cut off. What it could not check shows as
+                unknown, not down.
+              </p>
+            )}
             {data.simulated && (
               <p className="mt-3 rounded border border-degraded/40 px-2 py-1.5 text-xs text-degraded">
                 Simulated incident: produced by a fault simulation. No real infrastructure is
@@ -74,32 +83,45 @@ export function IncidentPanel({ incidentId, byId, onSelectResource, onInvestigat
       {data && (
         <>
           <InvestigateSection kind="incident" targetId={data.id} onOpen={onInvestigation} />
-          <Section title="Failing resources">
-            <ul className="space-y-1">
-              {failing.map((m) => (
-                <li key={m.resource_id} className="flex items-center gap-2 text-sm">
-                  <StatusIcon status={m.status} />
-                  <button
-                    type="button"
-                    disabled={!byId.has(m.resource_id)}
-                    onClick={() => {
-                      onSelectResource(m.resource_id);
-                    }}
-                    className="truncate hover:text-ember disabled:text-faint"
-                  >
+          {observer ? (
+            <Section title={`Could not be checked (${String(data.members.length)})`}>
+              <ul className="space-y-1">
+                {data.members.map((m) => (
+                  <li key={m.resource_id} className="flex items-center gap-2 text-sm text-muted">
+                    <StatusIcon status={m.status} />
                     {m.resource_name}
-                  </button>
-                  {m.role === "suspected_origin" && (
-                    <span className="mono-label text-ember">suspected origin</span>
-                  )}
-                </li>
-              ))}
-            </ul>
-            <p className="mt-2 text-xs text-faint">
-              The suspected origin is the failing resource that depends on no other failing
-              resource. It comes from the topology alone and is not a diagnosis.
-            </p>
-          </Section>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          ) : (
+            <Section title="Failing resources">
+              <ul className="space-y-1">
+                {failing.map((m) => (
+                  <li key={m.resource_id} className="flex items-center gap-2 text-sm">
+                    <StatusIcon status={m.status} />
+                    <button
+                      type="button"
+                      disabled={!byId.has(m.resource_id)}
+                      onClick={() => {
+                        onSelectResource(m.resource_id);
+                      }}
+                      className="truncate hover:text-ember disabled:text-faint"
+                    >
+                      {m.resource_name}
+                    </button>
+                    {m.role === "suspected_origin" && (
+                      <span className="mono-label text-ember">suspected origin</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 text-xs text-faint">
+                The suspected origin is the failing resource that depends on no other failing
+                resource. It comes from the topology alone and is not a diagnosis.
+              </p>
+            </Section>
+          )}
           {recovered.length > 0 && (
             <Section title="No longer failing">
               <ul className="space-y-1">

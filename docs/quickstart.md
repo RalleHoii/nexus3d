@@ -188,6 +188,12 @@ incident or alert. Change it per source or endpoint with `confirm_after: 3` (1 i
 down at the first failed round). The details list the last checks with their time,
 duration and reason.
 
+If most checks fail at once together with a local source, Nexus3d tests its own
+network first (gateway, DNS, and `NEXUS3D_SELF_TEST_TARGET=host:port` if set, e.g.
+your router's web port). When that fails, it opens one incident "Nexus3d cannot reach
+its targets" and sends one message; what it could not check shows as unknown, not
+down.
+
 ## 2b. Devices and services by hand
 
 Routers, switches, a NAS or services without an API: **+ Add → Device or service**,

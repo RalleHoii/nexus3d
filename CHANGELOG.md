@@ -81,6 +81,10 @@ First version for self-hosters.
 - A failed check is tried again and must fail twice in a row before a target is down;
   until then it is "unconfirmed" without incident or alert; the details list the last
   checks.
+- When Nexus3d's own network fails (most checks and a local source at once, and a
+  self-test of gateway and DNS fails), that is one incident "Nexus3d cannot reach its
+  targets" with one message; what it could not check is unknown, not down. The
+  timeline shows changes of one moment as one row that opens.
 - Docker hosts on a Proxmox guest: "Runs on" links a Docker source to its VM or LXC
   (proposed by name, applied on a yes), so a failing node reaches its containers;
   networks have no status instead of "unknown"; sources without a zone get one (their

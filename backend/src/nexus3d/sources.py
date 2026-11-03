@@ -4,7 +4,7 @@ and keeps the inventory in sync with them."""
 import asyncio
 import logging
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -39,7 +39,7 @@ from nexus3d.domain import Capability, CheckRecord, EventKind, Load, RelationTyp
 from nexus3d.domain.clock import Clock
 from nexus3d.history.queries import record_load
 from nexus3d.incidents.broadcast import Broadcaster
-from nexus3d.incidents.detection import evaluate
+from nexus3d.incidents.detection import evaluate, track_observer
 from nexus3d.incidents.models import EventRow
 from nexus3d.incidents.queries import event_views, prune_events, prune_incidents
 from nexus3d.incidents.views import EventView
@@ -53,6 +53,7 @@ from nexus3d.inventory.sync import (
     record_sync_failure,
     retire_unconfigured_sources,
 )
+from nexus3d.observer import RoundOutcome, SelfTest, assess_round, mask_round, self_test
 from nexus3d.rehearsal.overlay import Overlay
 from nexus3d.settings import Settings
 from nexus3d.simulation import (
@@ -340,6 +341,15 @@ def retire_unconfigured(
 
 
 @dataclass(frozen=True, slots=True)
+class Round:
+    """A round of reading every source, for the evaluation after it."""
+
+    started: datetime
+    outage: list[str] | None
+    """The self-test's reasons when Nexus3d itself was cut off (ADR 0029 addendum)."""
+
+
+@dataclass(frozen=True, slots=True)
 class Note:
     """An event recorded together with the next evaluation (e.g. simulation start)."""
 
@@ -384,6 +394,12 @@ class Runtime:
         """When the last refresh finished reading every source."""
         self.last_progress_at: datetime | None = None
         """When the loop last finished reading a source (a long round still moves)."""
+        self.self_test: Callable[[tuple[str, ...], tuple[str, int] | None], Awaitable[SelfTest]] = (
+            self_test
+        )
+        """Whether the observer itself is cut off (ADR 0029 addendum); tests replace it."""
+        self.self_test_target: tuple[str, int] | None = None
+        """A host and port the self-test also tries (``NEXUS3D_SELF_TEST_TARGET``)."""
 
     def round_age(self) -> float:
         """Seconds without progress: since a source was last read, or a round ended
@@ -404,11 +420,35 @@ class Runtime:
             if change is not None:
                 change()
             ids: list[uuid.UUID] = []
+            started = self.clock.now()
             for source in list(self.sources):
                 ids += await sync_source(source, self.factory, self.clock)
                 self.last_progress_at = self.clock.now()
             self.last_round_at = self.clock.now()
-            return await self._settle(ids, note)
+            outage = await self._cut_off(started)
+            return await self._settle(ids, note, Round(started, outage))
+
+    async def _cut_off(self, started: datetime) -> list[str] | None:
+        """The self-test's reasons if Nexus3d itself is cut off in the round that began
+        at ``started``: most outside checks and a local source failed, and the
+        self-test failed too. None otherwise, also when it cannot tell."""
+        try:
+            outcome = await asyncio.to_thread(self._assess, started)
+            if not outcome.suspicious:
+                return None
+            result = await self.self_test(outcome.hostnames, self.self_test_target)
+        except Exception:
+            log.exception("the self-test failed")
+            return None
+        if not result.failed:
+            log.info("most checks failed, but the self-test passed: a real outage")
+            return None
+        log.warning("Nexus3d cannot reach its targets: %s", ", ".join(result.reasons()))
+        return result.reasons()
+
+    def _assess(self, started: datetime) -> RoundOutcome:
+        with self.factory() as session:
+            return assess_round(session, started)
 
     async def reevaluate(self, kind: EventKind | None = None, detail: str = "") -> bool:
         """Evaluate incidents with the overlay as it is now, without reading the sources
@@ -422,10 +462,12 @@ class Runtime:
             note = Note(kind, detail) if kind is not None else None
             return await self._settle([], note)
 
-    async def _settle(self, ids: list[uuid.UUID], note: Note | None) -> bool:
+    async def _settle(
+        self, ids: list[uuid.UUID], note: Note | None, round_: Round | None = None
+    ) -> bool:
         ok = True
         try:
-            ids += await asyncio.to_thread(self._evaluate, note)
+            ids += await asyncio.to_thread(self._evaluate, note, round_)
             await asyncio.to_thread(self._record_load)
         except Exception:
             log.exception("incident evaluation failed")
@@ -441,7 +483,7 @@ class Runtime:
             listener()
         return ok
 
-    def _evaluate(self, note: Note | None) -> list[uuid.UUID]:
+    def _evaluate(self, note: Note | None, round_: Round | None = None) -> list[uuid.UUID]:
         with transaction(self.factory) as session:
             now = self.clock.now()
             # Sources removed while this refresh synced them must not come back.
@@ -453,6 +495,10 @@ class Runtime:
                 event = EventRow(at=now, kind=note.kind, detail=note.detail, simulated=True)
                 session.add(event)
                 created.append(event)
+            if round_ is not None:  # after a round of reading, not a rehearsal's step
+                cut_off = round_.outage is not None
+                affected = mask_round(session, round_.started) if cut_off else None
+                created += track_observer(session, now, affected, round_.outage or ())
             created += evaluate(session, now)
             session.flush()
             prune_events(session, self.event_retention)

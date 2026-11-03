@@ -2828,6 +2828,19 @@
       },
       "IncidentDetailView": {
         "properties": {
+          "cause": {
+            "anyOf": [
+              {
+                "const": "observer",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Known without topology: 'observer' when Nexus3d itself could not reach its targets; its members could not be checked.",
+            "title": "Cause"
+          },
           "events": {
             "items": {
               "$ref": "#/components/schemas/EventView"
@@ -2971,6 +2984,19 @@
       },
       "IncidentView": {
         "properties": {
+          "cause": {
+            "anyOf": [
+              {
+                "const": "observer",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Known without topology: 'observer' when Nexus3d itself could not reach its targets; its members could not be checked.",
+            "title": "Cause"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",

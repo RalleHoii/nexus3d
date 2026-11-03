@@ -6,7 +6,7 @@ import type { TimelineEvent } from "../api/client";
 import { describeEvent } from "./describeEvent";
 import { signedIn } from "../test/session";
 import { Timeline, TimelineList } from "./Timeline";
-import { dayLabel, merged } from "./timelineText";
+import { dayLabel, grouped, merged } from "./timelineText";
 
 const event: TimelineEvent = {
   id: "e1",
@@ -66,6 +66,41 @@ describe("Timeline", () => {
     expect(screen.queryAllByRole("button")).toHaveLength(0);
   });
 
+  it("shows what changed at one moment as one row that opens", () => {
+    const change = (id: string, name: string, to: "down" | "unknown") => ({
+      ...event, id, kind: "status_changed" as const, resource_id: id, resource_name: name, from_status: "healthy" as const, to_status: to,
+    });
+    const opened = { ...event, id: "o1", kind: "incident_opened" as const, incident_id: "i1", detail: "Nexus3d cannot reach its targets" };
+    const later = { ...change("x9", "nginx", "down"), at: "2026-01-15T23:45:00Z" };
+    const selected: string[] = [];
+    render(
+      <TimelineList
+        events={[later, change("c4", "shop", "unknown"), change("c3", "blog", "unknown"), change("c2", "mail", "down"), change("c1", "redis", "unknown"), opened]}
+        onSelectResource={(id) => selected.push(id)}
+        onSelectIncident={() => undefined}
+        timeZone="UTC"
+      />,
+    );
+    const row = screen.getByRole("button", { name: /4 status changes: shop, blog, mail, …/ });
+    expect(row.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText("redis: healthy → unknown")).toBeNull();
+    expect(screen.getByText("nginx: healthy → down")).toBeTruthy(); // a quarter hour later: its own row
+    expect(screen.getByText("Incident opened: Nexus3d cannot reach its targets")).toBeTruthy();
+    fireEvent.click(row);
+    expect(row.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(screen.getByText("redis: healthy → unknown"));
+    expect(selected).toEqual(["c1"]);
+    fireEvent.click(row);
+    expect(screen.queryByText("redis: healthy → unknown")).toBeNull();
+  });
+
+  it("keeps two changes of one moment as rows of their own", () => {
+    const change = (id: string) => ({ ...event, id, kind: "status_changed" as const, resource_name: id, from_status: "healthy" as const, to_status: "down" as const });
+    expect(grouped([change("a"), change("b")]).map((i) => i.kind)).toEqual(["event", "event"]);
+    expect(grouped([change("a"), change("b"), change("c")]).map((i) => i.kind)).toEqual(["group"]);
+    expect(grouped([change("a"), event, change("b"), change("c")]).map((i) => i.kind)).toEqual(["event", "event", "event", "event"]);
+  });
+
   it("names the day of each run of events", () => {
     const now = new Date("2026-01-16T10:00:00Z");
     expect(dayLabel("2026-01-16T08:00:00Z", now, "UTC")).toBe("Today");
@@ -108,7 +143,9 @@ describe("Timeline", () => {
   });
 
   it("keeps what moves off the live page after loading older events", async () => {
-    const at = (id: string) => ({ ...event, id, kind: "status_changed" as const, resource_name: id, from_status: "healthy" as const, to_status: "down" as const });
+    // Minutes apart: changes of one moment would share a row.
+    const minute: Record<string, string> = { a0: "00", b1: "10", b2: "20", c1: "30" };
+    const at = (id: string) => ({ ...event, id, at: `2026-01-15T22:${minute[id] ?? "00"}:00Z`, kind: "status_changed" as const, resource_name: id, from_status: "healthy" as const, to_status: "down" as const });
     let live = { items: [at("b2"), at("b1")], next_cursor: "b1" };
     vi.stubGlobal(
       "fetch",

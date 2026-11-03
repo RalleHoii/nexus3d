@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal, Self
 from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from nexus3d.llm.openai_compatible import ZDR_HOSTS, validate_base_url
@@ -59,6 +59,25 @@ class Settings(BaseSettings):
     simulation: bool = True
     """Offer fault simulation for the demo source (never affects real sources)."""
     sync_interval_seconds: int = Field(default=30, ge=5)
+    self_test_target: str | None = Field(
+        default=None, pattern=r"^[A-Za-z0-9.-]{1,253}:[0-9]{1,5}$|^\[[0-9A-Fa-f:]+\]:[0-9]{1,5}$"
+    )
+    """``host:port`` the self-test also tries when most checks fail at once, to tell
+    whether Nexus3d itself is cut off (ADR 0029 addendum); e.g. the router's web port."""
+
+    @field_validator("self_test_target")
+    @classmethod
+    def _port(cls, value: str | None) -> str | None:
+        if value is not None and not 0 < int(value.rpartition(":")[2]) < 65536:
+            raise ValueError("the port must be between 1 and 65535")
+        return value
+
+    @property
+    def self_test_address(self) -> tuple[str, int] | None:
+        if self.self_test_target is None:
+            return None
+        host, _, port = self.self_test_target.rpartition(":")
+        return host.strip("[]"), int(port)
 
     forwarded_allow_ips: str | None = None
     """Reverse proxies whose ``X-Forwarded-For``/``-Proto`` headers are trusted (comma

@@ -288,7 +288,7 @@ def test_a_cancelled_reevaluation_still_holds_the_lock(
     busy = 0
     most = 0
 
-    def slow(note: Any) -> list[uuid.UUID]:
+    def slow(note: Any, round_: Any = None) -> list[uuid.UUID]:
         nonlocal busy, most
         busy += 1
         most = max(most, busy)

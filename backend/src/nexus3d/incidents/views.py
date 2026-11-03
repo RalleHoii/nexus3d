@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -40,6 +41,11 @@ class IncidentView(BaseModel):
         description="Most upstream failing member by topology. A heuristic, not a diagnosis."
     )
     member_count: int
+    cause: Literal["observer"] | None = Field(
+        default=None,
+        description="Known without topology: 'observer' when Nexus3d itself could not "
+        "reach its targets; its members could not be checked.",
+    )
 
 
 class IncidentDetailView(IncidentView):

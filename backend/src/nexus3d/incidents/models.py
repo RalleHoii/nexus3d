@@ -23,6 +23,9 @@ class IncidentRow(Base):
     opened_at: Mapped[datetime] = mapped_column(UTCDateTime)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime)
     resolved_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    cause: Mapped[str | None] = mapped_column(String(32))
+    """Set when the cause is known without topology: ``observer`` when Nexus3d itself
+    was cut off (ADR 0029 addendum). Such an incident is kept apart from grouping."""
 
 
 class IncidentMemberRow(Base):
