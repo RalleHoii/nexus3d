@@ -221,7 +221,14 @@ def declared_relations(sources: Sequence[SourceConfig]) -> list[DeclaredRelation
             # The Docker host is that guest of another source (ADR 0017 addendum).
             to_source, _, to_id = guest.partition("/")
             declared.append(
-                DeclaredRelation(source.name, HOST_ID, to_source, to_id, RelationType.RUNS_ON)
+                DeclaredRelation(
+                    source.name,
+                    HOST_ID,
+                    to_source,
+                    to_id,
+                    RelationType.RUNS_ON,
+                    merge=source.merged,
+                )
             )
         if not isinstance(source, ManualSourceConfig):
             continue

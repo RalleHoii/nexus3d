@@ -2445,6 +2445,11 @@ export interface components {
              * @enum {string}
              */
             kind: "agent";
+            /**
+             * Merged
+             * @default true
+             */
+            merged: boolean;
             /** Name */
             name: string;
             /** Runs On */
@@ -3056,6 +3061,11 @@ export interface components {
              * @enum {string}
              */
             kind: "docker";
+            /**
+             * Merged
+             * @default true
+             */
+            merged: boolean;
             /** Name */
             name: string;
             /** Runs On */
@@ -4099,6 +4109,11 @@ export interface components {
             /** Name */
             name: string;
             /**
+             * Parts
+             * @description Records of other sources shown as this one (a Docker host on its Proxmox guest).
+             */
+            parts?: components["schemas"]["ResourcePart"][];
+            /**
              * Relations In
              * @description Relations where this is `to`.
              */
@@ -4159,6 +4174,27 @@ export interface components {
             next_cursor: string | null;
         };
         /**
+         * ResourcePart
+         * @description Another source's record of the same thing, shown as part of this resource.
+         */
+        ResourcePart: {
+            /** External Id */
+            external_id: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Source Id
+             * Format: uuid
+             */
+            source_id: string;
+            type: components["schemas"]["ResourceType"];
+        };
+        /**
          * ResourceType
          * @enum {string}
          */
@@ -4194,6 +4230,11 @@ export interface components {
             last_seen_at: string;
             /** Name */
             name: string;
+            /**
+             * Parts
+             * @description Records of other sources shown as this one (a Docker host on its Proxmox guest).
+             */
+            parts?: components["schemas"]["ResourcePart"][];
             /**
              * Simulated
              * @description True if any current signal is simulated.
@@ -4639,6 +4680,11 @@ export interface components {
              * Format: date-time
              */
             observed_at: string;
+            /**
+             * Part Id
+             * @description Read from a record shown as part of this resource (a Docker host on its guest); its failure makes the resource degraded, not down.
+             */
+            part_id?: string | null;
             /** @description What the source last reported. */
             reported_status: components["schemas"]["Status"];
             /** Signal */

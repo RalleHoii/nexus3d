@@ -6,7 +6,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
 from nexus3d.connectors.base import InventorySnapshot, StatusObservation
@@ -262,6 +262,24 @@ class DeclaredRelation:
     to_source: str
     to_external_id: str
     type: RelationType = RelationType.DEPENDS_ON
+    merge: bool = False
+    """The declaring resource is the target, seen by another source (a Docker host on its
+    guest): shown as one resource with it (homelab test 2026-11-03)."""
+
+
+def _apply_merges(session: Session, merges: dict[uuid.UUID, uuid.UUID]) -> None:
+    """Mark what is shown as one resource with another; no chains (a target is never
+    itself merged), and what is no longer declared is shown on its own again."""
+    merges = {a: b for a, b in merges.items() if b not in merges}
+    rows = session.scalars(
+        select(ResourceRow).where(
+            or_(ResourceRow.merged_into.is_not(None), ResourceRow.id.in_(list(merges)))
+        )
+    )
+    for row in rows:
+        target = merges.get(row.id)
+        if row.merged_into != target:
+            row.merged_into = target
 
 
 def apply_declared_relations(session: Session, declared: Collection[DeclaredRelation]) -> int:
@@ -274,6 +292,7 @@ def apply_declared_relations(session: Session, declared: Collection[DeclaredRela
         for row in session.scalars(select(ResourceRow).where(ResourceRow.removed_at.is_(None)))
     }
     wanted: dict[tuple[uuid.UUID, uuid.UUID, RelationType], uuid.UUID] = {}
+    merges: dict[uuid.UUID, uuid.UUID] = {}
     for d in declared:
         owner, target = sources.get(d.source), sources.get(d.to_source)
         if owner is None or target is None:
@@ -282,6 +301,9 @@ def apply_declared_relations(session: Session, declared: Collection[DeclaredRela
         b = present.get((target, d.to_external_id))
         if a is not None and b is not None and a != b:
             wanted.setdefault((a, b, d.type), owner)
+            if d.merge:
+                merges.setdefault(a, b)
+    _apply_merges(session, merges)
     rows = list(session.scalars(select(RelationRow)))
     taken = {(r.from_id, r.to_id, r.type) for r in rows if r.origin != RelationOrigin.DECLARED}
     current = {(r.from_id, r.to_id, r.type): r for r in rows if r.origin == RelationOrigin.DECLARED}

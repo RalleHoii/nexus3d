@@ -225,6 +225,9 @@ class DockerSourceConfig(_Strict):
     """The VM, container or host of another source this Docker host is (ADR 0017
     addendum): ``<source>/<external id>``, e.g. ``pve/lxc/100``. Its containers then run
     on that guest, and stand in its zone unless a zone is set."""
+    merged: bool = True
+    """With ``runs_on``: shown as one resource with that guest, which also gets Docker's
+    signals and details (homelab test 2026-11-03); false keeps two linked ones."""
 
     @model_validator(mode="after")
     def _guest(self) -> Self:
@@ -318,6 +321,8 @@ class AgentSourceConfig(_Strict):
     zone: DisplayText | None = Field(default=None, max_length=100)
     runs_on: str | None = Field(default=None, max_length=200)
     """As for a Docker host: the guest of another source this server is."""
+    merged: bool = True
+    """As for a Docker host: shown as one resource with that guest."""
 
     @model_validator(mode="after")
     def _guest(self) -> Self:

@@ -271,9 +271,13 @@ needs its own proxy with the same allowlist, reachable only from Nexus3d.
 **Docker on a Proxmox guest.** If the Docker host is a VM or LXC that the Proxmox
 source also reads, choose it under **Runs on** (Settings → Docker). The console proposes
 the guest named like the host Docker reports ("Is it mgmt01?") and links it only when
-you say yes. Then a failing node reaches its containers in incidents and
-investigations, and the containers stand in the guest's zone. A Docker host without a
-zone gets the zone of what it runs on, or its own name.
+you say yes. Then the guest and its Docker host are **one resource**: Proxmox says what
+it is, Docker adds its signals, version and container count; it is down when the guest
+is stopped and degraded when the guest runs but Docker cannot be read. A failing node
+reaches its containers in incidents and investigations, and the containers stand in
+the guest's zone. Untick **One resource with it** to show two linked resources again
+(`merged: false`). A Docker host without a zone gets the zone of what it runs on, or
+its own name.
 
 ### Docker hosts on other machines
 

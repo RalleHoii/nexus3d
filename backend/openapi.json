@@ -162,6 +162,11 @@
             "title": "Kind",
             "type": "string"
           },
+          "merged": {
+            "default": true,
+            "title": "Merged",
+            "type": "boolean"
+          },
           "name": {
             "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
             "title": "Name",
@@ -2071,6 +2076,11 @@
             "const": "docker",
             "title": "Kind",
             "type": "string"
+          },
+          "merged": {
+            "default": true,
+            "title": "Merged",
+            "type": "boolean"
           },
           "name": {
             "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
@@ -5008,6 +5018,14 @@
             "title": "Name",
             "type": "string"
           },
+          "parts": {
+            "description": "Records of other sources shown as this one (a Docker host on its Proxmox guest).",
+            "items": {
+              "$ref": "#/components/schemas/ResourcePart"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
           "relations_in": {
             "description": "Relations where this is `to`.",
             "items": {
@@ -5149,6 +5167,41 @@
         "title": "ResourcePage",
         "type": "object"
       },
+      "ResourcePart": {
+        "description": "Another source's record of the same thing, shown as part of this resource.",
+        "properties": {
+          "external_id": {
+            "title": "External Id",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "source_id": {
+            "format": "uuid",
+            "title": "Source Id",
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/ResourceType"
+          }
+        },
+        "required": [
+          "id",
+          "source_id",
+          "external_id",
+          "type",
+          "name"
+        ],
+        "title": "ResourcePart",
+        "type": "object"
+      },
       "ResourceType": {
         "enum": [
           "host",
@@ -5224,6 +5277,14 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "parts": {
+            "description": "Records of other sources shown as this one (a Docker host on its Proxmox guest).",
+            "items": {
+              "$ref": "#/components/schemas/ResourcePart"
+            },
+            "title": "Parts",
+            "type": "array"
           },
           "simulated": {
             "description": "True if any current signal is simulated.",
@@ -6428,6 +6489,19 @@
             "format": "date-time",
             "title": "Observed At",
             "type": "string"
+          },
+          "part_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Read from a record shown as part of this resource (a Docker host on its guest); its failure makes the resource degraded, not down.",
+            "title": "Part Id"
           },
           "reported_status": {
             "$ref": "#/components/schemas/Status",

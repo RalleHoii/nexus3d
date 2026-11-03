@@ -46,6 +46,21 @@ class SignalView(BaseModel):
         default=False,
         description="A failure not confirmed yet: no incident, alert or history for it.",
     )
+    part_id: uuid.UUID | None = Field(
+        default=None,
+        description="Read from a record shown as part of this resource (a Docker host on "
+        "its guest); its failure makes the resource degraded, not down.",
+    )
+
+
+class ResourcePart(BaseModel):
+    """Another source's record of the same thing, shown as part of this resource."""
+
+    id: uuid.UUID
+    source_id: uuid.UUID
+    external_id: str
+    type: ResourceType
+    name: str
 
 
 class ResourceView(BaseModel):
@@ -70,6 +85,11 @@ class ResourceView(BaseModel):
     flapping: bool = Field(
         default=False,
         description="Its status changed more than four times in the last 30 minutes.",
+    )
+    parts: list[ResourcePart] = Field(
+        default_factory=list,
+        description="Records of other sources shown as this one (a Docker host on its "
+        "Proxmox guest).",
     )
     last_seen_at: datetime
 

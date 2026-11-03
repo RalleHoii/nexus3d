@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef } from "react";
 
 import type { Relation, Resource } from "../api/client";
-import { useChecks, useLoad, useResource } from "../api/queries";
+import { useChecks, useLoad, useResource, useSources } from "../api/queries";
 import { loadParts } from "../city/load";
 import { SHARED_ZONE } from "../topology/layout";
 import { RELATION_VERB, STATUS_LABEL, TYPE_LABEL } from "../topology/vocabulary";
@@ -136,6 +136,13 @@ export function DetailPanel({ resourceId, byId, onSelect, onInvestigation, onClo
   const heading = useRef<HTMLHeadingElement>(null);
   const focusHeading = useRef(false);
   const loaded = data?.id === resourceId;
+  const sources = useSources().data;
+  const parts = data?.parts ?? [];
+  const sourceName = (id: string) => sources?.find((s) => s.id === id)?.name ?? "a source";
+  const partSource = (partId: string) => {
+    const part = parts.find((p) => p.id === partId);
+    return part ? sourceName(part.source_id) : "another source";
+  };
 
   useEscape(actions?.editor ? actions.stopEditing : onClose);
 
@@ -281,11 +288,16 @@ export function DetailPanel({ resourceId, byId, onSelect, onInvestigation, onClo
             ) : (
               <ul className="space-y-2">
                 {data.signals.map((s) => (
-                  <li key={s.signal} className="text-sm">
+                  <li key={`${s.part_id ?? ""}:${s.signal}`} className="text-sm">
                     <div className="flex items-center gap-2">
                       <StatusIcon status={s.status} />
                       <span className="font-mono">{s.signal}</span>
                       <span className="text-muted">{STATUS_LABEL[s.status]}</span>
+                      {s.part_id ? (
+                        <span className="mono-label normal-case text-faint" title="Read from the Docker host on it: a failure there makes it degraded, not down.">
+                          via {partSource(s.part_id)}
+                        </span>
+                      ) : null}
                       {s.simulated && <SimBadge />}
                       {s.stale && (
                         <span className="mono-label text-unknown">
@@ -362,6 +374,24 @@ export function DetailPanel({ resourceId, byId, onSelect, onInvestigation, onClo
               <dt className="text-faint">external</dt>
               <dd className="truncate">{data.external_id}</dd>
             </dl>
+            {parts.length > 0 ? (
+              <>
+                <p className="mt-3 text-xs text-faint">
+                  One resource, read by {String(parts.length + 1)} sources: what it is comes from the
+                  first, the others add their signals and details.
+                </p>
+                <ul aria-label="Sources" className="mt-1 space-y-0.5 font-mono text-xs">
+                  <li>
+                    {sourceName(data.source_id)} <span className="text-faint">· {data.external_id}</span>
+                  </li>
+                  {parts.map((p) => (
+                    <li key={p.id}>
+                      {sourceName(p.source_id)} <span className="text-faint">· {p.external_id} ({p.name})</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
           </Section>
         </>
       )}

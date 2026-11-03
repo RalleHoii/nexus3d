@@ -81,6 +81,10 @@ First version for self-hosters.
 - A failed check is tried again and must fail twice in a row before a target is down;
   until then it is "unconfirmed" without incident or alert; the details list the last
   checks.
+- A Docker host on its Proxmox guest is one resource: Proxmox's identity, Docker's
+  signals, version and container count; down when the guest is stopped, degraded when
+  Docker cannot be read; one entry in the list, the city, search, incidents and
+  alerts; `merged: false` keeps two.
 - The agent image is published to `ghcr.io/rallehoii/nexus3d-agent` (amd64, arm64,
   armv7; signed, with SBOM) by a workflow; the join snippet uses it and adds
   `NEXUS3D_AGENT_INSECURE=1` for a console on `http://`. CI runs again on `main` and

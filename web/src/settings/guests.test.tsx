@@ -46,7 +46,7 @@ it("proposes the guest named like the host Docker reports, only when it is one",
 it("asks before it links a Docker host to its guest, then saves runs_on", async () => {
   const posted: unknown[] = [];
   const settings = {
-    sources: [{ kind: "docker", name: "docker-mgmt01", url: "http://192.0.2.31:2375", zone: null, runs_on: null }],
+    sources: [{ kind: "docker", name: "docker-mgmt01", url: "http://192.0.2.31:2375", zone: null, runs_on: null, merged: true }],
     revision: "r1", tokens: [], shadowed_sources: [], file_sources: [],
   } as unknown as ConsoleSettings;
   vi.stubGlobal(
@@ -72,5 +72,14 @@ it("asks before it links a Docker host to its guest, then saves runs_on", async 
   await waitFor(() => {
     expect(posted).toHaveLength(1);
   });
-  expect((posted[0] as { sources: { runs_on: string }[] }).sources[0]?.runs_on).toBe("pve/lxc/100");
+  const saved = (posted[0] as { sources: { runs_on: string; merged: boolean }[] }).sources[0];
+  expect(saved?.runs_on).toBe("pve/lxc/100");
+  expect(saved?.merged).toBe(true); // one resource with its guest by default (homelab test 2026-11-03)
+  // It can be kept apart again.
+  fireEvent.click(screen.getByLabelText(/One resource with it/));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => {
+    expect(posted).toHaveLength(2);
+  });
+  expect((posted[1] as { sources: { merged: boolean }[] }).sources[0]?.merged).toBe(false);
 });

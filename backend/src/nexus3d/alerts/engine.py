@@ -26,7 +26,7 @@ from nexus3d.domain import IncidentState, MemberRole, ResourceType, Status
 from nexus3d.incidents.detection import FAILING, OBSERVER
 from nexus3d.incidents.models import IncidentMemberRow, IncidentRow
 from nexus3d.inventory.models import ResourceRow, SourceRow
-from nexus3d.inventory.queries import current_state
+from nexus3d.inventory.queries import current_state, merges
 
 _SEVERITY = {
     Status.NONE: 0,
@@ -240,9 +240,11 @@ def evaluate(
     """Bring every alert in line with what holds now; queue the messages that are due.
     ``stalled_for``: seconds the sync loop has stalled, if it has."""
     outcome = Outcome()
+    parts = merges(session).into  # shown as another resource: never alerted on its own
     resources = {
         r.id: r
         for r in session.scalars(select(ResourceRow).where(ResourceRow.removed_at.is_(None)))
+        if r.id not in parts
     }
     inv = Inventory(resources=resources, parents=parents)
     rules = list(session.scalars(select(RuleRow)))

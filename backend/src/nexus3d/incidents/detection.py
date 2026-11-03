@@ -23,7 +23,7 @@ from nexus3d.domain import EventKind, IncidentState, MemberRole, Status, propaga
 from nexus3d.history.models import StatusChangeRow
 from nexus3d.incidents.models import EventRow, IncidentMemberRow, IncidentRow
 from nexus3d.inventory.models import RelationRow, ResourceRow
-from nexus3d.inventory.queries import current_state
+from nexus3d.inventory.queries import current_state, merges
 
 FAILING = frozenset({Status.DOWN, Status.DEGRADED})
 REOPEN_WINDOW = timedelta(minutes=10)
@@ -41,12 +41,16 @@ class DependencyGraph:
 
 
 def load_graph(session: Session) -> DependencyGraph:
+    """What depends on what; a part (a Docker host shown as its guest) stands for the
+    resource it is part of."""
+    merged = merges(session)
     out: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
     into: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
     for rel in session.scalars(select(RelationRow)):
-        if propagates(rel.type):
-            out[rel.from_id].add(rel.to_id)
-            into[rel.to_id].add(rel.from_id)
+        a, b = merged.resolve(rel.from_id), merged.resolve(rel.to_id)
+        if propagates(rel.type) and a != b:
+            out[a].add(b)
+            into[b].add(a)
     return DependencyGraph(
         depends_on={k: frozenset(v) for k, v in out.items()},
         dependents={k: frozenset(v) for k, v in into.items()},

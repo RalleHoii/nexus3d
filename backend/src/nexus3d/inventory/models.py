@@ -42,6 +42,10 @@ class ResourceRow(Base):
     last_status: Mapped[Status | None] = mapped_column(str_enum(Status))
     """Effective status at the last incident evaluation (for change detection)."""
     last_simulated: Mapped[bool] = mapped_column(Boolean, default=False)
+    merged_into: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    """The resource this one is shown as (a Docker host on its Proxmox guest, homelab
+    test 2026-11-03): left out of the views, its signals and details shown on that one.
+    Set from the declared ``runs_on`` after each sync; cleared when it is undone."""
     """Whether that status was based on simulated data."""
     failing_since: Mapped[datetime | None] = mapped_column(UTCDateTime)
     """When the resource last entered ``degraded``/``down``; None while not failing."""

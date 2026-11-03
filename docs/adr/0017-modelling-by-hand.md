@@ -116,3 +116,29 @@ maintainer's request:
   probe sources; a zone that is set is never replaced, and manual resources keep their
   own. Zone names decide who sees what (ADR 0020): a group scoped to a zone named like
   a source sees that source's resources.
+
+## Addendum (2026-11-03, maintainer's homelab test): one resource, not two
+
+Linked, the guest and its Docker host still showed twice ("mgmt01 · mgmt01"), in the
+list, the city, search, incidents and alerts. Decided at the maintainer's request,
+replacing "two resources, linked, not merged" above:
+
+- A Docker host (or an agent's server) with `runs_on` is **one resource** with that
+  guest, unless its source says `merged: false`. Inside there are still two records,
+  each kept by its own source (so neither source's changes break the other); the
+  Docker host's is marked `merged_into` the guest (migration 0027, set from the
+  declared `runs_on` after every sync, cleared when it is undone). Existing installs
+  with a `runs_on` are merged by the first evaluation after the update.
+- **What it is** comes from Proxmox: id, name, type, zone. **Docker adds** its signals
+  (marked "via <source>") and details: the Docker version, how many containers and
+  networks run on it. The detail panel lists both sources.
+- **Status:** down when Proxmox reports the guest stopped; degraded when the guest
+  runs and Docker's signals fail or cannot be read (a part's failure is at most
+  degraded); otherwise as the guest. "Stale" counts the guest's own reading only.
+- Everything that shows or counts resources sees one: the list, the city and the
+  topology, search (it searches what the views show), incidents (the dependency graph
+  reads a part's relations as the guest's), alerts and their scopes. A part's own
+  page answers 404; its relations are shown as the guest's, and one between the two is
+  left out.
+- **Undo:** untick "One resource with it" under Settings → Docker (`merged: false`), or
+  remove `runs_on`: the next round shows two resources again, with their history.

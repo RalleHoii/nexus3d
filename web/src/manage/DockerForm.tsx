@@ -27,7 +27,7 @@ export function DockerForm({ settings, onAdded, onCancel }: {
       className="space-y-4"
       onSubmit={(event) => {
         event.preventDefault();
-        save.mutate([...settings.sources, { kind: "docker", name: name.trim(), url: url.trim(), zone: null }], {
+        save.mutate([...settings.sources, { kind: "docker", name: name.trim(), url: url.trim(), zone: null, merged: true }], {
           onSuccess: () => {
             onAdded(name.trim());
           },

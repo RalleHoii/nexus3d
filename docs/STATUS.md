@@ -1020,6 +1020,21 @@ words were shown as they were.
 - Tests: every `pattern` in the console is compiled with the `v` flag; a channel
   typed as "My Phone" is sent as "my-phone"; both fail without the fix.
 
+### A Docker host and its guest as one resource (homelab test 2026-11-03, point 2)
+
+`runs_on` linked them, but "mgmt01" still showed twice. Now the Docker host's record
+is `merged_into` the guest (migration 0027, applied with the declared relations after
+each sync; `merged: false` per Docker or agent source undoes it, a checkbox under
+Settings → Docker). Views, the topology, current state (so incidents, history and
+alerts), the dependency graph and the alert inventory read one resource: Proxmox's
+identity, the part's signals folded in (a failure there at most degraded, marked
+"via <source>"), its details added (Docker version, containers, networks), its
+relations re-pointed. ADR 0017 addendum. Tests: `test_merge.py` (one entry in the
+topology and list, the part 404s, down when stopped and degraded when Docker cannot
+be read, one incident and alert condition, undo, a part of something removed shows on
+its own), `test_guests.py` (impacted resources with and without the merge),
+`MergedResource.test.tsx`, `guests.test.tsx` (the checkbox).
+
 ### CI back, the agent image (2026-11-03, Actions minutes reset)
 
 - `ci.yml` runs again on pushes to `main`, on pull requests and by hand; not on each

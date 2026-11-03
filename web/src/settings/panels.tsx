@@ -258,12 +258,14 @@ interface DockerDraft {
   zone: string;
   /** `<source>/<external id>` of the VM, LXC or host it is; empty: none. */
   runsOn: string;
+  /** With runsOn: shown as one resource with that guest. */
+  merged: boolean;
 }
 
 export function DockerPanel({ settings, submitLabel, onSaved, onReload }: PanelProps) {
   const current = settings.sources.filter((s): s is DockerSource => s.kind === "docker");
   const [hosts, setHosts] = useState<DockerDraft[]>(() =>
-    current.map((s) => ({ name: s.name, url: s.url, zone: s.zone ?? "", runsOn: s.runs_on ?? "" })),
+    current.map((s) => ({ name: s.name, url: s.url, zone: s.zone ?? "", runsOn: s.runs_on ?? "", merged: s.merged })),
   );
   const resources = useTopology().data?.resources ?? [];
   const sources = useSources().data ?? [];
@@ -283,6 +285,7 @@ export function DockerPanel({ settings, submitLabel, onSaved, onReload }: PanelP
         url: h.url.trim(),
         zone: h.zone.trim() || null,
         runs_on: h.runsOn || null,
+        merged: h.merged,
       }));
     const sources = [...otherSources(settings, (s) => s.kind !== "docker"), ...docker];
     save.mutate(sources, {
@@ -371,6 +374,19 @@ export function DockerPanel({ settings, submitLabel, onSaved, onReload }: PanelP
                     }}
                   />
                 </div>
+                {host.runsOn ? (
+                  <label className="flex items-center gap-2 text-sm text-muted">
+                    <input
+                      type="checkbox"
+                      checked={host.merged}
+                      onChange={(e) => {
+                        update(index, { merged: e.target.checked });
+                      }}
+                      className="accent-[var(--ember)]"
+                    />
+                    One resource with it: its Docker details and containers shown on the guest
+                  </label>
+                ) : null}
                 {suggestion ? (
                   <p className="flex flex-wrap items-center gap-2 text-sm text-muted">
                     Docker on this host calls itself {suggestion.name}. Is it {suggestion.label}?
@@ -394,7 +410,7 @@ export function DockerPanel({ settings, submitLabel, onSaved, onReload }: PanelP
           onClick={() => {
             setHosts([
               ...hosts,
-              { name: hosts.length ? `docker-${String(hosts.length + 1)}` : "docker", url: DEFAULT_PROXY_URL, zone: "", runsOn: "" },
+              { name: hosts.length ? `docker-${String(hosts.length + 1)}` : "docker", url: DEFAULT_PROXY_URL, zone: "", runsOn: "", merged: true },
             ]);
           }}
           className="mono-label mt-2 rounded-md border border-line px-2 py-1 text-muted hover:text-fg"

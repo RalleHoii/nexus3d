@@ -8,7 +8,7 @@ import { ProxmoxPanel } from "./ProxmoxPanel";
 
 const settings: ConsoleSettings = {
   demo: { enabled: true, pinned: false },
-  sources: [{ kind: "docker", name: "docker", url: "http://socket-proxy:2375", zone: null }],
+  sources: [{ kind: "docker", name: "docker", url: "http://socket-proxy:2375", zone: null, merged: true }],
   file_sources: [],
   assistant: {
     provider: "none",

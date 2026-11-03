@@ -63,6 +63,7 @@ def _step(
     clock: FixedClock,
     pve: dict[str, Status],
     docker: dict[str, Status],
+    config: DockerSourceConfig = DOCKER,
 ) -> None:
     now = clock.now()
     with transaction(factory) as session:
@@ -78,7 +79,7 @@ def _step(
                 for r in snapshot.resources
             ]
             apply_sync(session, source, snapshot, observations, now)
-        apply_declared_relations(session, declared_relations([PVE, DOCKER]))
+        apply_declared_relations(session, declared_relations([PVE, config]))
         evaluate(session, now)
     clock.set(now + timedelta(seconds=10))
 
@@ -120,11 +121,13 @@ def test_a_failing_node_is_the_origin_and_reaches_the_containers(
         assert {m.resource_name for m in detail.members} == {"srv01", "mgmt01", "sonarr", "radarr"}
 
 
+@pytest.mark.parametrize("merged", [True, False])
 def test_a_failing_node_shows_the_containers_as_possibly_impacted(
-    session_factory: SessionFactory, clock: FixedClock
+    session_factory: SessionFactory, clock: FixedClock, merged: bool
 ) -> None:
-    _step(session_factory, clock, {}, {})
-    _step(session_factory, clock, {"node/srv01": Status.DOWN}, {})
+    config = DOCKER.model_copy(update={"merged": merged})
+    _step(session_factory, clock, {}, {}, config)
+    _step(session_factory, clock, {"node/srv01": Status.DOWN}, {}, config)
     ids = _ids(session_factory)
     with session_factory() as session:
         [incident] = queries.list_incidents(session, state=IncidentState.OPEN)
@@ -134,8 +137,10 @@ def test_a_failing_node_shows_the_containers_as_possibly_impacted(
     assert {
         ids["sonarr:container:sonarr"],
         ids["radarr:container:radarr"],
-        ids["mgmt01:host"],
+        ids["mgmt01:lxc/100"],
     } <= impacted
+    # One resource with its guest (homelab test 2026-11-03), unless kept apart.
+    assert (ids["mgmt01:host"] in impacted) is not merged
 
 
 def test_runs_on_must_name_another_source() -> None:
