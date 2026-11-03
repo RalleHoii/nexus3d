@@ -16,7 +16,7 @@ import { type ArcColors, Arcs } from "./Arcs";
 import { classifyArcs, moving } from "./arcs";
 import { FrameJudge } from "./frames";
 import { Building } from "./Building";
-import { DistrictBlock, StreetLamps, Streets } from "./Ground";
+import { BlockPlate, DistrictBlock, PLATE, StreetLamps, Streets } from "./Ground";
 import { BASE, topOf } from "./looks";
 import { cityLayout } from "./layout";
 import { cpuShare } from "./load";
@@ -238,13 +238,14 @@ export default function CityScene({
   const [networks, setNetworks] = useState(() => recall(NETWORKS_KEY) === "on");
   const sources = useSources().data;
   const sourceNames = useMemo(() => new Map((sources ?? []).map((s) => [s.id, s.name])), [sources]);
+  const sourceKinds = useMemo(() => new Map((sources ?? []).map((s) => [s.id, s.kind])), [sources]);
   const drawn = useMemo(
     () => (networks ? topology.resources : topology.resources.filter((r) => r.type !== "network")),
     [topology.resources, networks],
   );
   const city = useMemo(
-    () => cityLayout(drawn, declaredZones, topology.relations, sourceNames),
-    [drawn, declaredZones, topology.relations, sourceNames],
+    () => cityLayout(drawn, declaredZones, topology.relations, sourceNames, sourceKinds),
+    [drawn, declaredZones, topology.relations, sourceNames, sourceKinds],
   );
   const [effects, setEffects] = useEffectsChoice();
   const [slow, setSlow] = useState(false);
@@ -377,6 +378,22 @@ export default function CityScene({
         </span>
       ),
     }));
+    // A guest's name on its block, always readable (it says what the buildings run on):
+    // where labels would cover each other it stays, only the selection's goes first.
+    for (const b of city.blocks) {
+      result.push({
+        key: `block:${b.key}`,
+        x: b.minX + 0.2,
+        y: BASE + PLATE,
+        z: b.maxZ - 0.15,
+        centered: false,
+        dimmed: false,
+        priority: 85,
+        content: (
+          <span className="mono-label mt-0.5 inline-block rounded-sm bg-raised/85 px-1 normal-case text-fg">{b.name}</span>
+        ),
+      });
+    }
     for (const r of topology.resources) {
       const lot = city.lots.get(r.id);
       if (!lot) continue;
@@ -486,6 +503,20 @@ export default function CityScene({
             onMenu={zoneMenuAt(d.zone)}
           />
         ))}
+        {city.blocks.map((b) => {
+          const zone = city.districts.find((d) => d.key === b.district)?.zone;
+          return (
+            <BlockPlate
+              key={b.key}
+              block={b}
+              scene={scene}
+              outline={(zone && zoneColors.get(zone)) || scene.edge}
+              shadows={full}
+              onClick={deselect}
+              onMenu={zoneMenuAt(zone ?? null)}
+            />
+          );
+        })}
         <StreetLamps districts={city.districts} scene={scene} glow={!theme.light} />
         <Arcs groups={arcs} colors={colors} animate={animate} />
         {drag ? (

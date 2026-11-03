@@ -189,3 +189,37 @@ the maintainer's request:
   ("unknown" is no failure: a network, a device without a check); where labels would
   cover each other the more important one stays (selection, down, degraded, district,
   host, the rest).
+
+## Addendum (2026-11-03, maintainer's homelab test): what runs on what
+
+With a Proxmox node, its LXC and the Docker hosts on them, the city showed a heap of
+containers by type, without telling which guest they run on. Decided at the
+maintainer's request:
+
+- **The tree** comes from the `runs_on` relations alone (`topology/hierarchy.ts`): node
+  → guest (LXC, VM) → containers, the Docker host being the guest itself since the
+  merge (ADR 0017 addendum of 2026-11-03). One parent each (the first relation by id),
+  cycles broken; city, topology and list use the same tree.
+- **City:** a node is the district (a zone with several nodes gets one per node, named
+  after it); each guest is a **block** on a low plate with its name as a label that is
+  always shown (where labels would cover each other it stays; only the selection's goes
+  first); the containers stand in their guest's block, guest first, then by Compose
+  project (`com.docker.compose.project`), type and name. A guest without Docker is a
+  block of one building; a Docker host of its own (no Proxmox) is a block when it shares
+  its district. Blocks are sorted by size, largest first, in shelves about as wide as
+  deep; the gap between blocks (2.6) is clearly larger than between buildings. What runs
+  on nothing and carries nothing (websites, DNS records, certificates, devices, the node
+  itself) stands in rows by layer as before, so the websites keep a district of their
+  own, joined to what they depend on by arcs. A district that is one host with what runs
+  on it (the demo, a Docker host of its own zone) is no block in itself: its rows stay
+  by layer. A node is something guests run on: a resource of a Proxmox source with
+  something on it, or one whose guests carry something or are VMs.
+- **Topology:** within a row, a guest's containers stand next to it (sorted by the
+  chain of what they run on); without `runs_on` the order is by type and name as before.
+- **List:** a tree that folds (node → guest → container), most urgent branch first;
+  the first level, the way to the selection and branches with a failure are open, the
+  rest folded with "N on it" and "N failing on it". Without `runs_on`, a flat list as
+  before. The table view stays flat (sorting and bulk actions).
+- Deterministic as before; tests with the homelab example (one node, eight LXC, five
+  with Docker, 45 containers): districts, block order and sizes, no overlap of
+  buildings or blocks, every building inside its block, order independent of the input.

@@ -678,6 +678,7 @@ function ConsoleView() {
               ) : topology ? (
                 <ResourceList
                   resources={visible}
+                  relations={topology.relations}
                   selectedId={selectedResource}
                   onSelect={pick}
                   onMenu={(id, at) => {

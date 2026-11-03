@@ -1,7 +1,7 @@
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { Resource } from "../api/client";
+import type { Relation, Resource } from "../api/client";
 import { ResourceList } from "./ResourceList";
 
 function resource(id: string, name: string, flapping: boolean): Resource {
@@ -52,5 +52,30 @@ describe("ResourceList", () => {
       vi.advanceTimersByTime(60_000);
     });
     expect(screen.getByText("down 13 min")).toBeTruthy();
+  });
+
+  it("folds as a tree: node, guest, container (homelab test 2026-11-03)", () => {
+    const runsOn = (from: string, to: string): Relation => ({ id: `${from}>${to}`, type: "runs_on", origin: "discovered", from_id: from, to_id: to });
+    const down = { ...resource("c2", "radarr", false), status: "down" as const };
+    const resources = [
+      down,
+      resource("node", "srv01", false),
+      resource("g1", "mgmt01", false),
+      resource("g2", "media01", false),
+      { ...resource("c1", "sonarr", false), attributes: { project: "media" } },
+      resource("c3", "portainer", false),
+    ];
+    const relations = [runsOn("g1", "node"), runsOn("g2", "node"), runsOn("c1", "g2"), runsOn("c2", "g2"), runsOn("c3", "g1")];
+    render(<ResourceList resources={resources} relations={relations} selectedId={null} onSelect={vi.fn()} />);
+    const names = () => within(screen.getByRole("list", { name: "Resources" })).getAllByRole("listitem").map((li) => li.querySelector("[data-resource-id]")?.textContent ?? "");
+    // The node open; the guest with a failure open and first; the other folded.
+    expect(names().map((t) => t.split(" Service")[0])).toEqual(["srv01", "media01", "radarr", "sonarr", "mgmt01"]);
+    expect(names()[3]).toContain("media"); // its Compose project
+    expect(names()[4]).toContain("1 on it");
+    fireEvent.click(screen.getByRole("button", { name: "Open mgmt01" }));
+    expect(names()).toHaveLength(6);
+    fireEvent.click(screen.getByRole("button", { name: "Fold srv01" }));
+    expect(names()).toHaveLength(1);
+    expect(names()[0]).toContain("1 failing on it");
   });
 });

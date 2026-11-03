@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { CanvasTexture, Color, type InstancedMesh, Object3D, RepeatWrapping } from "three";
 
 import type { SceneLook } from "../theme/themes";
-import type { District } from "./layout";
+import type { Block, District } from "./layout";
 import { BASE } from "./looks";
 
 /** Distance between two street lamps along a district's edge. */
@@ -125,6 +125,46 @@ export function DistrictBlock({
     </group>
   );
 }
+
+/** A guest's block (homelab test 2026-11-03): a low plate a shade lighter than its
+ * district, under the guest and what runs on it. */
+export function BlockPlate({
+  block,
+  scene,
+  outline,
+  shadows,
+  onClick,
+  onMenu,
+}: {
+  block: Block;
+  scene: SceneLook;
+  outline: string;
+  shadows: boolean;
+  onClick: (e: ThreeEvent<MouseEvent>) => void;
+  onMenu: (e: ThreeEvent<MouseEvent>) => void;
+}) {
+  const w = block.maxX - block.minX;
+  const d = block.maxZ - block.minZ;
+  const top = useMemo(
+    () => `#${new Color(scene.district).lerp(new Color(scene.monochrome ? scene.edge : outline), 0.22).getHexString()}`,
+    [scene.district, scene.edge, scene.monochrome, outline],
+  );
+  return (
+    <mesh
+      position={[(block.minX + block.maxX) / 2, BASE + PLATE / 2, (block.minZ + block.maxZ) / 2]}
+      onClick={onClick}
+      onContextMenu={onMenu}
+      receiveShadow={shadows}
+    >
+      <boxGeometry args={[w, PLATE, d]} />
+      <meshStandardMaterial color={top} roughness={0.85} />
+      <Outline color={outline} />
+    </mesh>
+  );
+}
+
+/** How high a block's plate stands on its district. */
+export const PLATE = 0.06;
 
 /** Lamps along the districts' edges, two instanced meshes for all of them. */
 export function StreetLamps({ districts, scene, glow }: { districts: readonly District[]; scene: SceneLook; glow: boolean }) {

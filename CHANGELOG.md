@@ -81,6 +81,10 @@ First version for self-hosters.
 - A failed check is tried again and must fail twice in a row before a target is down;
   until then it is "unconfirmed" without incident or alert; the details list the last
   checks.
+- What runs on what, shown by itself: in the city a Proxmox node is the district, each
+  guest a block with its name and its containers inside, by Compose project; the
+  topology puts a guest's containers next to it; the list folds as a tree, node →
+  guest → container.
 - A Docker host on its Proxmox guest is one resource: Proxmox's identity, Docker's
   signals, version and container count; down when the guest is stopped, degraded when
   Docker cannot be read; one entry in the list, the city, search, incidents and

@@ -119,3 +119,23 @@ describe("computeLayout", () => {
     expect(empty.zones.map((z) => z.name)).toEqual(["new-zone"]);
   });
 });
+
+describe("the topology follows what runs on what (homelab test 2026-11-03)", () => {
+  it("puts a guest's containers next to it in its row", () => {
+    const r = (id: string, type: ResourceType) => resource(id, type, "pve");
+    const resources = [r("node", "host"), r("b-guest", "container"), r("a-guest", "container"), r("z-app", "container"), r("y-app", "container")];
+    const relations = [
+      { id: "1", type: "runs_on" as const, origin: "discovered" as const, from_id: "a-guest", to_id: "node" },
+      { id: "2", type: "runs_on" as const, origin: "discovered" as const, from_id: "b-guest", to_id: "node" },
+      { id: "3", type: "runs_on" as const, origin: "discovered" as const, from_id: "z-app", to_id: "a-guest" },
+      { id: "4", type: "runs_on" as const, origin: "discovered" as const, from_id: "y-app", to_id: "b-guest" },
+    ];
+    const layout = computeLayout(resources, [], relations);
+    const row = ["a-guest", "b-guest", "y-app", "z-app"].sort((a, b) => (layout.positions.get(a)?.x ?? 0) - (layout.positions.get(b)?.x ?? 0));
+    expect(row).toEqual(["a-guest", "z-app", "b-guest", "y-app"]);
+    // Without relations, by type and name as before.
+    const flat = computeLayout(resources);
+    const plain = ["a-guest", "b-guest", "y-app", "z-app"].sort((a, b) => (flat.positions.get(a)?.x ?? 0) - (flat.positions.get(b)?.x ?? 0));
+    expect(plain).toEqual(["a-guest", "b-guest", "y-app", "z-app"]);
+  });
+});

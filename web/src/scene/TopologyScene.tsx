@@ -179,8 +179,8 @@ export default function TopologyScene({
   const animate = useMemo(() => !prefersReducedMotion(), []);
   const shownIds = focusIds ?? visibleIds;
   const layout = useMemo(
-    () => computeLayout(topology.resources, declaredZones),
-    [topology.resources, declaredZones],
+    () => computeLayout(topology.resources, declaredZones, topology.relations),
+    [topology.resources, declaredZones, topology.relations],
   );
   const bounds = useMemo(
     () => ({ width: layout.width, depth: layout.depth, height: 2, empty: layout.positions.size === 0 }),

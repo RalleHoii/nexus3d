@@ -1,4 +1,5 @@
-import type { Resource } from "../api/client";
+import type { Relation, Resource } from "../api/client";
+import { chain, hierarchy } from "./hierarchy";
 import { LAYER_OF, LAYERS } from "./vocabulary";
 
 export const SPACING = 2.8;
@@ -31,8 +32,25 @@ export interface Layout {
   depth: number;
 }
 
-function compare(a: Resource, b: Resource): number {
-  return a.type.localeCompare(b.type) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+/** Sorting key within a row: by type and name, under what it runs on, so the
+ * containers of one guest stand next to it (homelab test 2026-11-03), as in the city
+ * and the list. */
+function treeKeys(resources: readonly Resource[], relations: readonly Relation[]): Map<string, string[]> {
+  const byId = new Map(resources.map((r) => [r.id, r]));
+  const tree = hierarchy(resources, relations);
+  const own = (id: string) => {
+    const r = byId.get(id);
+    return r ? [r.type, r.name, r.id] : [id];
+  };
+  return new Map(resources.map((r) => [r.id, chain(tree, r.id).flatMap(own)]));
+}
+
+function byKeys(a: readonly string[], b: readonly string[]): number {
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    const order = (a[i] ?? "").localeCompare(b[i] ?? "");
+    if (order !== 0) return order;
+  }
+  return a.length - b.length;
 }
 
 /**
@@ -41,7 +59,13 @@ function compare(a: Resource, b: Resource): number {
  * from edge (front) to infra (back). The same input always yields the same
  * positions, so the picture stays stable across refreshes.
  */
-export function computeLayout(resources: readonly Resource[], declared: readonly string[] = []): Layout {
+export function computeLayout(
+  resources: readonly Resource[],
+  declared: readonly string[] = [],
+  relations: readonly Relation[] = [],
+): Layout {
+  const keys = treeKeys(resources, relations);
+  const compare = (a: Resource, b: Resource) => byKeys(keys.get(a.id) ?? [], keys.get(b.id) ?? []);
   const byZone = new Map<string, Resource[]>();
   // Declared zones are drawn also while empty, so a new zone can be seen and filled.
   for (const name of declared) byZone.set(name, []);

@@ -1020,6 +1020,26 @@ words were shown as they were.
 - Tests: every `pattern` in the console is compiled with the `v` flag; a channel
   typed as "My Phone" is sent as "my-phone"; both fail without the fix.
 
+### What runs on what, shown by itself (homelab test 2026-11-03, point 1)
+
+The city showed containers by type, not by the guest they run on. `topology/hierarchy.ts`
+builds the tree from `runs_on`; the city makes a node the district (one per node in a
+zone with several), each guest a block on a plate with its name always shown, its
+containers inside by Compose project; blocks by size, gaps between blocks wider than
+between buildings; websites, DNS and certificates keep their district and their arcs.
+The topology orders a row by the same tree; the console's list folds as a tree (node →
+guest → container; open: the first level, the way to the selection, branches with a
+failure). ADR 0018 addendum. Tests: `city/layout.test.ts` (the homelab example: one
+node, eight LXC, five with Docker, 45 containers; districts, block order and sizes, no
+overlaps, buildings inside their block, any input order, a cluster of two nodes),
+`topology/hierarchy.test.ts`, `topology/layout.test.ts`, `ResourceList.test.tsx`.
+Looked at in Chromium (software WebGL) with the demo and with the homelab example
+served in place of the topology: block labels lost against failure labels at first,
+so they now go before every label but the selection's; a district that is one host is
+no block in itself. `city.spec`, `city-render.spec` and `console.spec` pass (on the
+first, cold run "a status change while watching reaches the shader" found no 3D view
+in time; it passed on the rerun with the rest of its file).
+
 ### A Docker host and its guest as one resource (homelab test 2026-11-03, point 2)
 
 `runs_on` linked them, but "mgmt01" still showed twice. Now the Docker host's record
