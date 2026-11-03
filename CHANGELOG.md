@@ -81,6 +81,10 @@ First version for self-hosters.
 - A failed check is tried again and must fail twice in a row before a target is down;
   until then it is "unconfirmed" without incident or alert; the details list the last
   checks.
+- The agent image is published to `ghcr.io/rallehoii/nexus3d-agent` (amd64, arm64,
+  armv7; signed, with SBOM) by a workflow; the join snippet uses it and adds
+  `NEXUS3D_AGENT_INSECURE=1` for a console on `http://`. CI runs again on `main` and
+  pull requests.
 - When Nexus3d's own network fails (most checks and a local source at once, and a
   self-test of gateway and DNS fails), that is one incident "Nexus3d cannot reach its
   targets" with one message; what it could not check is unknown, not down. The

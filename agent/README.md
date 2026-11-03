@@ -34,7 +34,7 @@ docker run -d --name nexus3d-agent --restart unless-stopped \
   -v nexus3d-agent:/data \
   -e NEXUS3D_URL=https://nexus3d.example.org \
   -e NEXUS3D_JOIN_TOKEN=<token> \
-  nexus3d-agent
+  ghcr.io/rallehoii/nexus3d-agent:latest
 ```
 
 The token is needed once; afterwards the agent signs in with its key.
@@ -56,5 +56,18 @@ make check-agent      # gofmt, go vet, go test -race
 docker build -t nexus3d-agent agent/
 ```
 
-Images are not published yet: publishing is an external action that the maintainer
-approves separately.
+## Image
+
+`.github/workflows/agent-image.yml` publishes `ghcr.io/rallehoii/nexus3d-agent` for
+amd64, arm64 and armv7 (cross-compiled, no emulation) when started by hand or for a
+`v*` tag: tags `latest` (from the default branch), the version and `sha-<commit>`, with
+an SBOM and build provenance, signed keyless with cosign. Check a pull with
+
+```sh
+cosign verify ghcr.io/rallehoii/nexus3d-agent:latest \
+  --certificate-identity-regexp '^https://github.com/RalleHoii/nexus3d/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+A new package on ghcr.io is private: make it public once in the package's settings,
+or hosts must log in to pull it.

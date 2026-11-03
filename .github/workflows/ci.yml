@@ -1,8 +1,11 @@
 name: CI
 
-# Paused: runs only when started by hand (Actions -> CI -> Run workflow), because the
-# monthly Actions minutes are used up. Restore the push/pull_request triggers to resume.
+# On main and on pull requests (and by hand). Not on every push to dev, to keep within
+# the monthly Actions minutes: `make check` runs before each push there.
 on:
+  push:
+    branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:

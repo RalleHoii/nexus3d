@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-10-30_
+_Last updated: 2026-11-03_
 
 ## Done
 
@@ -399,8 +399,8 @@ Order: 2a modelling → 2b users, roles, groups scoped to zones, 2FA, encrypted 
   server and handshakes are bounded. Low: one join token could enrol two keys at
   once; it is now spent by a conditional update. Also hardened after the review's
   note: in `ws://` mode the agent checks the private address when dialing.
-- Not yet: publishing the signed multi-arch image with SBOM (an external action, and
-  GitHub Actions is paused); discovery beyond Docker (ARP, LLDP, SNMP), which needs
+- The signed multi-arch image with SBOM: `.github/workflows/agent-image.yml` (2026-11-03,
+  see "CI back"); it publishes once the maintainer runs it. Not yet: discovery beyond Docker (ARP, LLDP, SNMP), which needs
   your decisions (see Open).
 
 ### Automatic database copies (phase 2 plan §9.2)
@@ -1019,6 +1019,20 @@ words were shown as they were.
 - The server's pattern errors are shown in plain words, without the expression.
 - Tests: every `pattern` in the console is compiled with the `v` flag; a channel
   typed as "My Phone" is sent as "my-phone"; both fail without the fix.
+
+### CI back, the agent image (2026-11-03, Actions minutes reset)
+
+- `ci.yml` runs again on pushes to `main`, on pull requests and by hand; not on each
+  push to `dev` (`make check` runs before those), to stay within the monthly minutes.
+- `agent-image.yml` publishes `ghcr.io/rallehoii/nexus3d-agent` for amd64, arm64 and
+  armv7 (cross-compiled in `agent/Dockerfile`, checked here with `go build` for all
+  three; no Docker daemon in this environment, so the image build itself has not run)
+  with SBOM and provenance, signed keyless with cosign. Runs by hand and for `v*`
+  tags. Both workflows run only from `main`: they wait for the maintainer's approval
+  of the next fast-forward; then Actions → Agent image → Run workflow, and make the new
+  package public on ghcr.io.
+- The join snippet uses that image and adds `NEXUS3D_AGENT_INSECURE=1` for a console
+  on `http://` (the agent allows it to private addresses only).
 
 ### Nexus3d cut off as one cause (homelab test 2026-11-03, point 3)
 

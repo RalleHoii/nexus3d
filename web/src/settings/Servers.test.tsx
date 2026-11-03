@@ -117,6 +117,15 @@ describe("the join commands", () => {
       expect(text).toContain("/var/run/docker.sock:/var/run/docker.sock:ro");
     }
     expect(run).not.toContain("--privileged");
+    expect(run).toMatch(/ghcr\.io\/rallehoii\/nexus3d-agent:latest$/);
+    expect(compose).toContain("image: ghcr.io/rallehoii/nexus3d-agent:latest");
+    expect(run).not.toContain("INSECURE");
+  });
+
+  it("allow plain HTTP only for a console on http://", () => {
+    const { run, compose } = joinCommands("http://192.0.2.10:8000", "tok");
+    expect(run).toContain("-e NEXUS3D_AGENT_INSECURE=1 \\");
+    expect(compose).toContain('NEXUS3D_AGENT_INSECURE: "1"');
   });
 
   it("join the host's network only for discovery", () => {

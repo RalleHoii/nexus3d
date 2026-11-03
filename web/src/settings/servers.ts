@@ -1,13 +1,18 @@
+/** The published agent image (signed, with an SBOM: `.github/workflows/agent-image.yml`). */
+export const AGENT_IMAGE = "ghcr.io/rallehoii/nexus3d-agent:latest";
+
 /**
  * The commands that start the agent with a join token (ADR 0025). With `lan`, in the
  * host's network, so it can see the devices around it (ADR 0027); it still opens no
- * port.
+ * port. A console on plain `http://` (a home lab without TLS) gets
+ * `NEXUS3D_AGENT_INSECURE=1`, which the agent allows only to private addresses.
  */
 export function joinCommands(
   origin: string,
   token: string,
   { lan = true }: { lan?: boolean } = {},
 ): { run: string; compose: string } {
+  const insecure = origin.startsWith("http://");
   const run = [
     "docker run -d --name nexus3d-agent --restart unless-stopped \\",
     ...(lan ? ["  --network host \\"] : []),
@@ -17,12 +22,13 @@ export function joinCommands(
     "  -v nexus3d-agent:/data \\",
     `  -e NEXUS3D_URL=${origin} \\`,
     `  -e NEXUS3D_JOIN_TOKEN=${token} \\`,
-    "  nexus3d-agent",
+    ...(insecure ? ["  -e NEXUS3D_AGENT_INSECURE=1 \\"] : []),
+    `  ${AGENT_IMAGE}`,
   ].join("\n");
   const compose = [
     "services:",
     "  nexus3d-agent:",
-    "    image: nexus3d-agent",
+    `    image: ${AGENT_IMAGE}`,
     "    restart: unless-stopped",
     ...(lan ? ["    network_mode: host"] : []),
     "    read_only: true",
@@ -32,6 +38,7 @@ export function joinCommands(
     "    environment:",
     `      NEXUS3D_URL: ${origin}`,
     `      NEXUS3D_JOIN_TOKEN: ${token}`,
+    ...(insecure ? ['      NEXUS3D_AGENT_INSECURE: "1"'] : []),
     "    volumes:",
     "      - /var/run/docker.sock:/var/run/docker.sock:ro",
     "      - nexus3d-agent:/data",

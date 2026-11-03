@@ -330,8 +330,10 @@ API, never commands or changes (ADR 0025).
 
 1. **Settings → Servers → Add server**: a name (e.g. `pve-01`) and optionally a zone.
 2. The console shows a `docker run` or Compose snippet with a one-time join token
-   (valid for an hour). Build the image once (`docker build -t nexus3d-agent agent/`;
-   images are not published yet) and run the snippet on the server.
+   (valid for an hour). Run it on the server: it pulls
+   `ghcr.io/rallehoii/nexus3d-agent:latest` (amd64, arm64, armv7; signed with cosign,
+   with an SBOM). For a console on plain `http://` the snippet adds
+   `NEXUS3D_AGENT_INSECURE=1`. To build it yourself: `docker build -t nexus3d-agent agent/`.
 3. The console waits and shows "Connected: N containers found". From then on the agent
    signs in with its own key; containers appear like those of a Docker host, and state
    changes within seconds.
