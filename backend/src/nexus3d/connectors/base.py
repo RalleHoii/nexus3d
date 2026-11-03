@@ -11,7 +11,15 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import ClassVar
 
-from nexus3d.domain import AttributeValue, Capability, Load, RelationType, ResourceType, Status
+from nexus3d.domain import (
+    AttributeValue,
+    Capability,
+    CheckRecord,
+    Load,
+    RelationType,
+    ResourceType,
+    Status,
+)
 
 
 class ConnectorDataError(ValueError):
@@ -68,6 +76,9 @@ class StatusObservation:
     detail: str | None = None
     simulated: bool = False
     """Produced by a fault simulation (mock connector only), not observed."""
+    unconfirmed: bool = False
+    """A failure not confirmed yet (ADR 0029 addendum): shown, but no incident, alert
+    or history until the check has failed often enough in a row."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,6 +118,10 @@ class Connector(ABC):
     def measure_later(self) -> None:
         """Read the load after a sync, in the background (no-op where none is read)."""
         return None
+
+    def recent_checks(self, external_id: str) -> Sequence[CheckRecord]:
+        """The last checks of a resource, newest first; only connectors that check."""
+        return []
 
     @abstractmethod
     async def close(self) -> None:

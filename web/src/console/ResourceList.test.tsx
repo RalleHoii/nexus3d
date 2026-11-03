@@ -17,6 +17,7 @@ function resource(id: string, name: string, flapping: boolean): Resource {
     stale: false,
     simulated: false,
     flapping,
+    unconfirmed: false,
     last_seen_at: "2026-01-15T12:00:00Z",
   };
 }

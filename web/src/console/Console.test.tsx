@@ -41,7 +41,7 @@ function resource(id: string, name: string, overrides: Partial<Resource> = {}): 
     status: "healthy",
     stale: false,
     simulated: false,
-    flapping: false,
+    flapping: false, unconfirmed: false,
     last_seen_at: "2026-01-15T12:00:00Z",
     ...overrides,
   };
@@ -78,6 +78,7 @@ const apiDetail: ResourceDetail = {
       signal: "availability",
       status: "healthy",
       reported_status: "healthy",
+      unconfirmed: false,
       stale: false,
       simulated: false,
       observed_at: "2026-01-15T11:59:50Z",

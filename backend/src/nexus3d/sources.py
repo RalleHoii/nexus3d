@@ -22,7 +22,11 @@ from nexus3d.config import (
     load_config,
 )
 from nexus3d.connectors.agent import AgentConnector
-from nexus3d.connectors.base import CapabilityNotSupportedError, Connector, ConnectorDataError
+from nexus3d.connectors.base import (
+    CapabilityNotSupportedError,
+    Connector,
+    ConnectorDataError,
+)
 from nexus3d.connectors.discovery import Neighbourhood
 from nexus3d.connectors.docker import HOST_ID, DockerConnector
 from nexus3d.connectors.manual import ManualCheck, ManualConnector, ManualEntry
@@ -31,7 +35,7 @@ from nexus3d.connectors.probe import ProbeConnector, ProbeEndpoint
 from nexus3d.connectors.proxmox import ProxmoxConnector
 from nexus3d.connectors.tls import tls_failure
 from nexus3d.db import SessionFactory, transaction
-from nexus3d.domain import Capability, EventKind, Load, RelationType, SyncErrorCode
+from nexus3d.domain import Capability, CheckRecord, EventKind, Load, RelationType, SyncErrorCode
 from nexus3d.domain.clock import Clock
 from nexus3d.history.queries import record_load
 from nexus3d.incidents.broadcast import Broadcaster
@@ -125,10 +129,11 @@ def build_connector(
                 zone=e.zone or source.zone,
                 expect_status=tuple(e.expect_status),
                 tags=tuple(e.tags),
+                confirm_after=e.confirm_after,
             )
             for e in source.endpoints
         ]
-        return ProbeConnector(endpoints, clock, ttl_seconds=ttl)
+        return ProbeConnector(endpoints, clock, ttl_seconds=ttl, confirm_after=source.confirm_after)
     if isinstance(source, ManualSourceConfig):
         entries = [
             ManualEntry(
@@ -149,7 +154,7 @@ def build_connector(
             )
             for r in source.resources
         ]
-        return ManualConnector(entries, clock, ttl_seconds=ttl)
+        return ManualConnector(entries, clock, ttl_seconds=ttl, confirm_after=source.confirm_after)
     if isinstance(source, AgentSourceConfig):
         if agents is None:
             raise ValueError("agent sources need the agent hub")
@@ -494,6 +499,13 @@ class Runtime:
             for s in self.sources
             for external_id, load in s.connector.load().items()
         }
+
+    def recent_checks(self, source_name: str, external_id: str) -> list[CheckRecord]:
+        """The last checks of a resource, from the connector that runs them."""
+        for s in self.sources:
+            if s.name == source_name:
+                return list(s.connector.recent_checks(external_id))
+        return []
 
     def replace_sources(self, sources: list[ConfiguredSource]) -> None:
         """Swap the sources without waiting for a running refresh: it finishes with the

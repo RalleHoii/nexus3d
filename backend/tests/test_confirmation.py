@@ -1,0 +1,177 @@
+"""A failed check is down only when confirmed (homelab feedback, ADR 0029 addendum): a
+second try a few seconds later, and failed rounds in a row. Until then it is degraded
+and unconfirmed: shown, with its last checks, but no incident, alert or history."""
+
+import asyncio
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from nexus3d.connectors.base import InventorySnapshot, ResourceRecord, StatusObservation
+from nexus3d.connectors.probe import Confirmations, ProbeConnector, ProbeEndpoint
+from nexus3d.db import SessionFactory, transaction
+from nexus3d.domain import ResourceType, Status
+from nexus3d.domain.clock import FixedClock, SystemClock
+from nexus3d.incidents import queries as incidents
+from nexus3d.incidents.detection import evaluate
+from nexus3d.incidents.models import EventRow
+from nexus3d.inventory.queries import list_resources
+from nexus3d.inventory.sync import apply_sync, ensure_source
+from nexus3d.main import create_app
+from tests.support import make_settings, sign_in
+
+NOW = datetime(2026, 11, 1, 15, 46, tzinfo=UTC)
+
+
+def _rounds(*answers: Status, confirm_after: int = 2) -> list[tuple[Status, str, bool]]:
+    """Each round asks ``attempt`` until it is answered; the answers are used in turn."""
+    left = list(answers)
+    confirmations = Confirmations(confirm_after, retry_seconds=0)
+
+    async def attempt() -> tuple[Status, str]:
+        return left.pop(0), "connection refused"
+
+    async def run() -> list[tuple[Status, str, bool]]:
+        out = []
+        while left:
+            out.append(await confirmations.check("site:shop", "http", attempt, lambda: NOW))
+        return out
+
+    return asyncio.run(run())
+
+
+def test_a_failure_is_tried_again_and_confirmed_only_in_a_row() -> None:
+    # Round 1 fails twice (first try and second try): degraded, not confirmed yet.
+    # Round 2 fails twice as well: down.
+    [first, second] = _rounds(Status.DOWN, Status.DOWN, Status.DOWN, Status.DOWN)
+    assert first == (
+        Status.DEGRADED,
+        "not confirmed yet, 1 of 2 checks failed: connection refused",
+        True,
+    )
+    assert second == (Status.DOWN, "connection refused", False)
+
+
+def test_a_second_try_that_works_is_no_failure_and_starts_the_count_again() -> None:
+    rounds = _rounds(
+        Status.DOWN, Status.HEALTHY, Status.DOWN, Status.DOWN, Status.DOWN, Status.HEALTHY
+    )
+    assert rounds[0] == (Status.HEALTHY, "connection refused (on the second try)", False)
+    assert rounds[1][2] is True  # a new failure: unconfirmed again, not confirmed
+    assert rounds[2] == (Status.HEALTHY, "connection refused (on the second try)", False)
+
+
+def test_confirm_after_one_is_down_at_once_and_the_last_checks_are_kept() -> None:
+    confirmations = Confirmations(1, retry_seconds=-1)  # no second try either
+
+    async def attempt() -> tuple[Status, str]:
+        return Status.DOWN, "HTTP 503 in 12 ms"
+
+    async def run() -> tuple[Status, str, bool]:
+        return await confirmations.check("site:shop", "http", attempt, lambda: NOW)
+
+    assert asyncio.run(run())[0] is Status.DOWN
+    [record] = confirmations.recent("site:shop")
+    assert (record.at, record.status, record.detail, record.retried) == (
+        NOW,
+        Status.DOWN,
+        "HTTP 503 in 12 ms",
+        False,
+    )
+    assert record.milliseconds >= 0
+
+
+def test_a_closed_port_is_unconfirmed_first_then_down() -> None:
+    connector = ProbeConnector(
+        [ProbeEndpoint("closed", "http://127.0.0.1:9/")], SystemClock(), retry_seconds=0
+    )
+
+    async def two_rounds() -> list[StatusObservation]:
+        try:
+            first = await connector.get_status()
+            second = await connector.get_status()
+        finally:
+            await connector.close()
+        return [*first, *second]
+
+    first, second = asyncio.run(two_rounds())
+    assert (first.status, first.unconfirmed) == (Status.DEGRADED, True)
+    assert (second.status, second.unconfirmed) == (Status.DOWN, False)
+    assert [c.retried for c in connector.recent_checks("site:closed")] == [True, True]
+
+
+SNAPSHOT = InventorySnapshot(
+    resources=[ResourceRecord("site:shop", ResourceType.WEBSITE, "shop")], relations=[]
+)
+
+
+def _step(
+    factory: SessionFactory, clock: FixedClock, observation: dict[str, Any]
+) -> list[EventRow]:
+    with transaction(factory) as session:
+        source = ensure_source(session, "websites", "probe", clock.now())
+        obs = StatusObservation(
+            "site:shop", "http", observed_at=clock.now(), ttl_seconds=120, **observation
+        )
+        apply_sync(session, source, SNAPSHOT, [obs], clock.now())
+        events = evaluate(session, clock.now())
+        session.expunge_all()
+    clock.set(clock.now() + timedelta(seconds=30))
+    return events
+
+
+def test_an_unconfirmed_failure_opens_no_incident_and_is_no_status_change(
+    session_factory: SessionFactory, clock: FixedClock
+) -> None:
+    _step(session_factory, clock, {"status": Status.HEALTHY})
+    events = _step(session_factory, clock, {"status": Status.DEGRADED, "unconfirmed": True})
+    assert events == []
+    with session_factory() as session:
+        assert incidents.list_incidents(session) == []
+        [shop] = list_resources(session, clock.now()).items
+    assert (shop.status, shop.unconfirmed) == (Status.DEGRADED, True)  # shown as it is
+    # Confirmed: now it is an incident.
+    events = _step(session_factory, clock, {"status": Status.DOWN})
+    assert events
+    with session_factory() as session:
+        [incident] = incidents.list_incidents(session)
+        [shop] = list_resources(session, clock.now()).items
+    assert incident.severity is Status.DOWN and shop.unconfirmed is False
+
+
+@pytest.fixture
+def client(
+    database_url: str, clock: FixedClock, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[TestClient]:
+    monkeypatch.setattr("nexus3d.connectors.probe.RETRY_SECONDS", 0.0)
+    with TestClient(create_app(make_settings(database_url, demo=False), clock)) as c:
+        sign_in(c)
+        yield c
+
+
+def test_the_details_list_the_last_checks(client: TestClient) -> None:
+    router = {
+        "name": "router",
+        "type": "device",
+        "check": {"kind": "tcp", "host": "127.0.0.1", "port": 9},
+    }
+    source = {"kind": "manual", "name": "homelab", "zone": "home", "resources": [router]}
+    assert client.put("/api/v1/settings/sources", json={"sources": [source]}).status_code == 200
+    for _ in range(100):
+        resources = client.get("/api/v1/topology").json()["resources"]
+        found = [r for r in resources if r["name"] == "router" and r["status"] != "unknown"]
+        if found:
+            break
+        asyncio.run(asyncio.sleep(0.05))
+    [resource] = found
+    assert (resource["status"], resource["unconfirmed"]) == ("degraded", True)
+    checks = client.get(f"/api/v1/resources/{resource['id']}/checks").json()
+    assert checks and checks[0]["status"] == "down" and checks[0]["retried"] is True
+    assert checks[0]["signal"] == "tcp" and checks[0]["milliseconds"] >= 0
+    assert (
+        client.get("/api/v1/resources/00000000-0000-0000-0000-000000000000/checks").status_code
+        == 404
+    )

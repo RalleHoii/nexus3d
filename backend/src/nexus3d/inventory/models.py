@@ -74,6 +74,8 @@ class StatusSampleRow(Base):
     ttl_seconds: Mapped[int]
     detail: Mapped[str | None] = mapped_column(String(500))
     simulated: Mapped[bool] = mapped_column(Boolean, default=False)
+    unconfirmed: Mapped[bool] = mapped_column(Boolean, default=False)
+    """A failure not confirmed yet (ADR 0029 addendum)."""
 
 
 Index("ix_relations_to_id", RelationRow.to_id)

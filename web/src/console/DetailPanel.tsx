@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef } from "react";
 
 import type { Relation, Resource } from "../api/client";
-import { useLoad, useResource } from "../api/queries";
+import { useChecks, useLoad, useResource } from "../api/queries";
 import { loadParts } from "../city/load";
 import { SHARED_ZONE } from "../topology/layout";
 import { RELATION_VERB, STATUS_LABEL, TYPE_LABEL } from "../topology/vocabulary";
@@ -94,6 +94,33 @@ export interface DetailActions {
 const TOOL =
   "mono-label rounded-md border border-line px-2 py-1 text-muted hover:border-line-strong hover:text-fg";
 
+/** The last checks Nexus3d ran (websites, DNS, certificates, checks by hand): when,
+ * how long, and why they failed; a second try is marked. */
+function LastChecks({ resourceId }: { resourceId: string }) {
+  const checks = useChecks(resourceId).data ?? [];
+  if (checks.length === 0) return null;
+  return (
+    <Section title="Last checks">
+      <ul aria-label="Last checks" className="space-y-1.5">
+        {checks.map((c) => (
+          <li key={`${c.at}-${c.signal}`} className="text-sm">
+            <div className="flex items-center gap-2">
+              <StatusIcon status={c.status} />
+              <time className="mono-label normal-case text-faint" dateTime={c.at} title={localTime(c.at)}>
+                {timeAgo(c.at)}
+              </time>
+              <span className="font-mono text-xs text-muted">{c.signal}</span>
+              <span className="text-xs text-faint">{c.milliseconds} ms</span>
+              {c.retried ? <span className="mono-label text-faint">2nd try</span> : null}
+            </div>
+            {c.detail ? <p className="pl-5 text-xs text-muted">{c.detail}</p> : null}
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
 export function DetailPanel({ resourceId, byId, onSelect, onInvestigation, onClose, actions }: {
   resourceId: string;
   byId: ReadonlyMap<string, Resource>;
@@ -157,6 +184,14 @@ export function DetailPanel({ resourceId, byId, onSelect, onInvestigation, onClo
             <p className="mt-2 flex items-center gap-2 text-sm">
               <StatusIcon status={data.status} />
               {STATUS_LABEL[data.status]}
+              {data.unconfirmed ? (
+                <span
+                  className="mono-label rounded border border-line px-1.5 py-0.5 text-muted"
+                  title="A check failed, but not often enough in a row yet: no incident, no alert."
+                >
+                  unconfirmed
+                </span>
+              ) : null}
               {data.failing_since && (data.status === "down" || data.status === "degraded") ? (
                 <span className="text-muted" title={localTime(data.failing_since)}>
                   {failingSinceText(data.failing_since, now)}
@@ -269,6 +304,8 @@ export function DetailPanel({ resourceId, byId, onSelect, onInvestigation, onClo
               </ul>
             )}
           </Section>
+
+          <LastChecks resourceId={data.id} />
 
           <HistorySection resourceId={data.id} />
 

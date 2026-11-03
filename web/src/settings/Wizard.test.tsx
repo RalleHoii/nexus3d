@@ -45,7 +45,7 @@ function stub(settings: ConsoleSettings) {
       if (url === "/api/v1/settings/onboarding") current = { ...current, onboarding_done: true };
       if (url === "/api/v1/inventory/websites") {
         const site = { name: "shop.example/health", url: (body as { url: string }).url };
-        current = { ...current, sources: [...current.sources, { kind: "probe", name: "websites", zone: "websites", endpoints: [site] }] };
+        current = { ...current, sources: [...current.sources, { kind: "probe", confirm_after: 2, name: "websites", zone: "websites", endpoints: [site] }] };
         return Promise.resolve(Response.json({ source: "websites", endpoint: site }, { status: 201 }));
       }
       if (url === "/api/v1/inventory/manual") {

@@ -9,7 +9,7 @@ const source = (id: string, name: string): Source => ({
 });
 const resource = (id: string, src: string, type: Resource["type"], name: string): Resource => ({
   id, source_id: src, external_id: id, type, name, zone: null, attributes: {}, status: "healthy",
-  stale: false, simulated: false, flapping: false, last_seen_at: "2026-10-31T00:00:00Z",
+  stale: false, simulated: false, flapping: false, unconfirmed: false, last_seen_at: "2026-10-31T00:00:00Z",
 });
 const runsOn = (from: string, to: string): Relation => ({ id: `${from}>${to}`, from_id: from, to_id: to, type: "runs_on", origin: "discovered" });
 

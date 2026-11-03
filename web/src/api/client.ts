@@ -207,6 +207,8 @@ export const api = {
   topology: (signal?: AbortSignal) => getJson<Topology>("/api/v1/topology", signal),
   resource: (id: string, signal?: AbortSignal) =>
     getJson<ResourceDetail>(`/api/v1/resources/${encodeURIComponent(id)}`, signal),
+  resourceChecks: (id: string, signal?: AbortSignal) =>
+    getJson<Schemas["CheckView"][]>(`/api/v1/resources/${encodeURIComponent(id)}/checks`, signal),
   openIncidents: (signal?: AbortSignal) =>
     getJson<Incident[]>("/api/v1/incidents?state=open", signal),
   resolvedIncidents: (signal?: AbortSignal) =>

@@ -92,9 +92,16 @@ def _signals(
                 ttl_seconds=s.ttl_seconds,
                 detail=s.detail,
                 simulated=s.simulated,
+                unconfirmed=s.unconfirmed and not effective.stale,
             )
         )
     return result
+
+
+def _confirmed(signal: SignalView) -> Status:
+    """What a signal counts as for incidents, alerts and history: a failure that is not
+    confirmed yet counts as healthy (ADR 0029 addendum)."""
+    return Status.HEALTHY if signal.unconfirmed else signal.status
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,9 +121,9 @@ def current_state(session: Session, now: datetime) -> dict[uuid.UUID, CurrentSta
     for r in rows:
         own = signals.get(r.id, [])
         result[r.id] = CurrentState(
-            status=overall_status((s.status for s in own), r.type),
+            status=overall_status((_confirmed(s) for s in own), r.type),
             simulated=any(s.simulated and not s.stale for s in own),
-            observed=overall_status((s.status for s in own if not s.simulated), r.type),
+            observed=overall_status((_confirmed(s) for s in own if not s.simulated), r.type),
         )
     return result
 
@@ -163,6 +170,9 @@ def _resource_view(
         status=overall_status((s.status for s in signals), row.type),
         stale=any(s.stale for s in signals),
         simulated=any(s.simulated and not s.stale for s in signals),
+        unconfirmed=any(s.unconfirmed for s in signals)
+        and overall_status((_confirmed(s) for s in signals), row.type)
+        != overall_status((s.status for s in signals), row.type),
         flapping=row.id in flaps,
         failing_since=row.failing_since,
         last_seen_at=row.last_seen_at,

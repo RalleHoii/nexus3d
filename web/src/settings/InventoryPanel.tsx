@@ -77,7 +77,13 @@ export function InventoryPanel({ settings, submitLabel, onSaved, onReload }: Pan
 
   const submit = (event: React.SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const mine: ManualSource = { kind: "manual", name: sourceName, zone: current?.zone ?? null, resources: rows };
+    const mine: ManualSource = {
+      kind: "manual",
+      name: sourceName,
+      zone: current?.zone ?? null,
+      resources: rows,
+      confirm_after: current?.confirm_after ?? 2,
+    };
     // In place, so this source stays the first one declared by hand ("+ Add" uses it).
     const sources: SourceConfig[] = settings.sources.flatMap((s): SourceConfig[] => {
       if (s === current) return rows.length ? [mine] : [];

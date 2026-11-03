@@ -1756,6 +1756,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/resources/{resource_id}/checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Resource Checks
+         * @description The last checks of a resource (websites, DNS, certificates, checks by hand),
+         *     newest first, with how long they took and why they failed; kept in memory only, so
+         *     empty after a restart and for what is not checked by Nexus3d itself.
+         */
+        get: operations["getResourceChecks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/resources/{resource_id}/history": {
         parameters: {
             query?: never;
@@ -2872,6 +2894,26 @@ export interface components {
             /** Tool */
             tool: string;
         };
+        /** CheckView */
+        CheckView: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Detail */
+            detail: string | null;
+            /** Milliseconds */
+            milliseconds: number;
+            /**
+             * Retried
+             * @description Tried a second time a few seconds after a failure.
+             */
+            retried: boolean;
+            /** Signal */
+            signal: string;
+            status: components["schemas"]["Status"];
+        };
         /** CodeBody */
         CodeBody: {
             /** Code */
@@ -3025,6 +3067,8 @@ export interface components {
         };
         /** EndpointConfig */
         EndpointConfig: {
+            /** Confirm After */
+            confirm_after?: number | null;
             /** Expect Status */
             expect_status?: number[];
             /** Name */
@@ -3571,6 +3615,11 @@ export interface components {
         /** ManualSourceConfig */
         ManualSourceConfig: {
             /**
+             * Confirm After
+             * @default 2
+             */
+            confirm_after: number;
+            /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
@@ -3726,6 +3775,11 @@ export interface components {
         };
         /** ProbeSourceConfig */
         ProbeSourceConfig: {
+            /**
+             * Confirm After
+             * @default 2
+             */
+            confirm_after: number;
             /** Endpoints */
             endpoints: components["schemas"]["EndpointConfig"][];
             /**
@@ -4066,6 +4120,12 @@ export interface components {
             /** Tags */
             tags?: string[];
             type: components["schemas"]["ResourceType"];
+            /**
+             * Unconfirmed
+             * @description Its status comes from a failure not confirmed yet (ADR 0029 addendum).
+             * @default false
+             */
+            unconfirmed: boolean;
             /** Zone */
             zone: string | null;
         };
@@ -4144,6 +4204,12 @@ export interface components {
             /** Tags */
             tags?: string[];
             type: components["schemas"]["ResourceType"];
+            /**
+             * Unconfirmed
+             * @description Its status comes from a failure not confirmed yet (ADR 0029 addendum).
+             * @default false
+             */
+            unconfirmed: boolean;
             /** Zone */
             zone: string | null;
         };
@@ -4578,6 +4644,12 @@ export interface components {
             status: components["schemas"]["Status"];
             /** Ttl Seconds */
             ttl_seconds: number;
+            /**
+             * Unconfirmed
+             * @description A failure not confirmed yet: no incident, alert or history for it.
+             * @default false
+             */
+            unconfirmed: boolean;
         };
         /** SilenceInput */
         SilenceInput: {
@@ -10531,6 +10603,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResourceDetailView"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    getResourceChecks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                resource_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckView"][];
                 };
             };
             /** @description Not Found */

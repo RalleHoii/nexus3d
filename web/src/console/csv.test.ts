@@ -6,7 +6,7 @@ import { field, resourcesCsv } from "./csv";
 const r: Resource = {
   id: "1", source_id: "s1", external_id: "x", type: "service", name: "=HYPERLINK(\"http://evil.example\")",
   zone: "home", attributes: { url: "https://nas.example.org" }, status: "down", stale: false, simulated: false,
-  flapping: false, last_seen_at: "", failing_since: "2026-01-15T12:00:00Z", tags: ["nas", "backup"],
+  flapping: false, unconfirmed: false, last_seen_at: "", failing_since: "2026-01-15T12:00:00Z", tags: ["nas", "backup"],
 };
 
 describe("CSV export", () => {

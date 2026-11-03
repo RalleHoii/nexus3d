@@ -1,8 +1,9 @@
 import uuid
+from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from nexus3d.api import scope
 from nexus3d.api.context import ContextDep, SessionDep
@@ -10,6 +11,7 @@ from nexus3d.api.problems import PROBLEM_RESPONSES
 from nexus3d.api.security import UserDep
 from nexus3d.domain import ResourceType, Status
 from nexus3d.inventory import queries
+from nexus3d.inventory.models import SourceRow
 from nexus3d.inventory.views import (
     RelationView,
     ResourceDetailView,
@@ -90,6 +92,38 @@ def get_resource(
     if resource is None:
         raise HTTPException(404, "Resource not found")
     return scope.resource(resource, scope.visible_ids(session, user))
+
+
+class CheckView(BaseModel):
+    at: datetime
+    signal: str
+    status: Status
+    detail: str | None
+    milliseconds: int
+    retried: bool = Field(description="Tried a second time a few seconds after a failure.")
+
+
+@router.get("/resources/{resource_id}/checks", operation_id="getResourceChecks")
+def get_resource_checks(
+    resource_id: uuid.UUID, session: SessionDep, context: ContextDep, user: UserDep
+) -> list[CheckView]:
+    """The last checks of a resource (websites, DNS, certificates, checks by hand),
+    newest first, with how long they took and why they failed; kept in memory only, so
+    empty after a restart and for what is not checked by Nexus3d itself."""
+    resource = queries.get_resource(session, resource_id, context.clock.now())
+    visible = scope.visible_ids(session, user)
+    if resource is None or (visible is not None and resource_id not in visible):
+        raise HTTPException(404, "Resource not found")
+    source = session.get(SourceRow, resource.source_id)
+    if source is None:
+        return []
+    return [
+        CheckView(
+            at=c.at, signal=c.signal, status=c.status, detail=c.detail,
+            milliseconds=c.milliseconds, retried=c.retried,
+        )
+        for c in context.checks(source.name, resource.external_id)
+    ]  # fmt: skip
 
 
 @router.get("/relations", operation_id="listRelations")

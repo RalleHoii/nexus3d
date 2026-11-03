@@ -26,7 +26,7 @@ const router: Resource = {
   status: "healthy",
   stale: false,
   simulated: false,
-  flapping: false,
+  flapping: false, unconfirmed: false,
   last_seen_at: "2026-01-15T12:00:00Z",
 };
 
@@ -42,7 +42,7 @@ const inventory: Source = {
 
 const settings: ConsoleSettings = {
   demo: { enabled: false, pinned: false },
-  sources: [{ kind: "manual", name: "inventory", zone: null, resources: [{ name: "router", type: "device" }] }],
+  sources: [{ kind: "manual", confirm_after: 2, name: "inventory", zone: null, resources: [{ name: "router", type: "device" }] }],
   file_sources: [],
   shadowed_sources: [],
   assistant: { provider: "none", model: null, base_url: null, effort: "high", preset: null, require_zdr: false, api_key_set: false, pinned: false, active: false },

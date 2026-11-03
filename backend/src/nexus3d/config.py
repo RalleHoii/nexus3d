@@ -179,6 +179,8 @@ class EndpointConfig(_Strict):
     expect_status: list[Annotated[int, Field(ge=100, le=599)]] = Field(default_factory=list)
     """Accepted HTTP status codes; empty means 200 to 399."""
     tags: Tags = Field(default_factory=list)
+    confirm_after: int | None = Field(default=None, ge=1, le=10)
+    """Failed rounds in a row before it counts as down; default: the source's."""
 
     @field_validator("name")
     @classmethod
@@ -200,6 +202,9 @@ class ProbeSourceConfig(_Strict):
     zone: DisplayText | None = Field(default=None, max_length=100)
     """Default zone of the endpoints."""
     endpoints: list[EndpointConfig] = Field(min_length=1, max_length=500)
+    confirm_after: int = Field(default=2, ge=1, le=10)
+    """Failed rounds in a row (each with one more try) before a check counts as down;
+    until then it is unconfirmed: shown, but no incident or alert (ADR 0029 addendum)."""
 
     @model_validator(mode="after")
     def _unique(self) -> Self:
@@ -475,6 +480,8 @@ class ManualSourceConfig(_Strict):
     name: str = Field(pattern=NAME)
     zone: DisplayText | None = Field(default=None, max_length=100)
     resources: list[ManualResource] = Field(default_factory=list, max_length=1000)
+    confirm_after: int = Field(default=2, ge=1, le=10)
+    """As for probes: failed rounds in a row before a check counts as down."""
 
     @model_validator(mode="after")
     def _references(self) -> Self:

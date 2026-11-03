@@ -41,3 +41,26 @@ incident at once, which people rely on.
   view; events are pruned as before.
 - Both numbers are constants (`REOPEN_WINDOW`, `FLAP_WINDOW`, `FLAP_CHANGES`); they can
   become settings if needed.
+
+## Addendum (2026-11-03, maintainer's homelab: a website "down" for 30 s, with an incident)
+
+A single failed check made a website, DNS record, certificate or check by hand down and
+opened an incident. Decided at the maintainer's request:
+
+- **A second try:** a check that fails is tried once more after 3 seconds; only when
+  both fail is the round a failure ("on the second try" when the second one works).
+- **Confirmed in a row:** a target is down only after **2** failed rounds in a row
+  (`confirm_after`, 1 to 10, per probe source and per endpoint, and per manual source).
+  Until then it is *degraded, unconfirmed*: shown as such in every view, but it counts
+  as healthy for incidents, alerts, the history and flapping, and makes no status
+  event. A round that works starts the count again.
+- **Last checks:** the details list the last ten checks of a resource with time,
+  duration, the second try and the reason, kept in memory only
+  (`GET /resources/{id}/checks`).
+- With flapping: an unconfirmed failure is no status change, so short blips neither
+  reopen incidents nor count towards the flapping mark; a target that fails every
+  other round never reaches "down" with the default of 2 and is only shown as
+  unconfirmed (its last checks tell the pattern). Connectors that report a status of
+  their own (Docker, Proxmox, agents) are unchanged: the source tells what it sees.
+- Cost: a confirmed outage shows one round later (about 30 s with the default
+  interval), plus 3 s for the second try.

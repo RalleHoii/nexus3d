@@ -233,3 +233,15 @@ class Load:
     memory_limit: int | None = None
     """The limit its source reports: a container's own, or its host's memory without
     one (as ``docker stats`` shows it)."""
+
+
+@dataclass(frozen=True, slots=True)
+class CheckRecord:
+    """One check as it ran: for the details ("last checks"), kept in memory only."""
+
+    at: datetime
+    signal: str
+    status: Status
+    detail: str | None
+    milliseconds: int
+    retried: bool

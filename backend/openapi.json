@@ -1608,6 +1608,52 @@
         "title": "Check",
         "type": "object"
       },
+      "CheckView": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "milliseconds": {
+            "title": "Milliseconds",
+            "type": "integer"
+          },
+          "retried": {
+            "description": "Tried a second time a few seconds after a failure.",
+            "title": "Retried",
+            "type": "boolean"
+          },
+          "signal": {
+            "title": "Signal",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Status"
+          }
+        },
+        "required": [
+          "at",
+          "signal",
+          "status",
+          "detail",
+          "milliseconds",
+          "retried"
+        ],
+        "title": "CheckView",
+        "type": "object"
+      },
       "CodeBody": {
         "additionalProperties": false,
         "properties": {
@@ -2072,6 +2118,19 @@
       "EndpointConfig": {
         "additionalProperties": false,
         "properties": {
+          "confirm_after": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirm After"
+          },
           "expect_status": {
             "items": {
               "maximum": 599.0,
@@ -3669,6 +3728,13 @@
       "ManualSourceConfig": {
         "additionalProperties": false,
         "properties": {
+          "confirm_after": {
+            "default": 2,
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Confirm After",
+            "type": "integer"
+          },
           "kind": {
             "const": "manual",
             "title": "Kind",
@@ -4128,6 +4194,13 @@
       "ProbeSourceConfig": {
         "additionalProperties": false,
         "properties": {
+          "confirm_after": {
+            "default": 2,
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Confirm After",
+            "type": "integer"
+          },
           "endpoints": {
             "items": {
               "$ref": "#/components/schemas/EndpointConfig"
@@ -4961,6 +5034,12 @@
           "type": {
             "$ref": "#/components/schemas/ResourceType"
           },
+          "unconfirmed": {
+            "default": false,
+            "description": "Its status comes from a failure not confirmed yet (ADR 0029 addendum).",
+            "title": "Unconfirmed",
+            "type": "boolean"
+          },
           "zone": {
             "anyOf": [
               {
@@ -5148,6 +5227,12 @@
           },
           "type": {
             "$ref": "#/components/schemas/ResourceType"
+          },
+          "unconfirmed": {
+            "default": false,
+            "description": "Its status comes from a failure not confirmed yet (ADR 0029 addendum).",
+            "title": "Unconfirmed",
+            "type": "boolean"
           },
           "zone": {
             "anyOf": [
@@ -6342,6 +6427,12 @@
           "ttl_seconds": {
             "title": "Ttl Seconds",
             "type": "integer"
+          },
+          "unconfirmed": {
+            "default": false,
+            "description": "A failure not confirmed yet: no incident, alert or history for it.",
+            "title": "Unconfirmed",
+            "type": "boolean"
           }
         },
         "required": [
@@ -14451,6 +14542,77 @@
           }
         },
         "summary": "Get Resource",
+        "tags": [
+          "inventory"
+        ]
+      }
+    },
+    "/api/v1/resources/{resource_id}/checks": {
+      "get": {
+        "description": "The last checks of a resource (websites, DNS, certificates, checks by hand),\nnewest first, with how long they took and why they failed; kept in memory only, so\nempty after a restart and for what is not checked by Nexus3d itself.",
+        "operationId": "getResourceChecks",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "resource_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Resource Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CheckView"
+                  },
+                  "title": "Response Getresourcechecks",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Resource Checks",
         "tags": [
           "inventory"
         ]

@@ -78,6 +78,9 @@ First version for self-hosters.
   address. Every channel's failure carries a fixed hint; a test button for web push.
   Names of channels, rules and hosts are lowercased as typed ("Test" was refused, as
   the form's own check was ignored by browsers).
+- A failed check is tried again and must fail twice in a row before a target is down;
+  until then it is "unconfirmed" without incident or alert; the details list the last
+  checks.
 - Docker hosts on a Proxmox guest: "Runs on" links a Docker source to its VM or LXC
   (proposed by name, applied on a yes), so a failing node reaches its containers;
   networks have no status instead of "unknown"; sources without a zone get one (their

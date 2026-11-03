@@ -41,7 +41,7 @@ function stub(routes: Record<string, (body: unknown) => unknown> = {}) {
         return Promise.resolve(
           Response.json({
             generated_at: "",
-            resources: [{ id: "r1", source_id: "s1", external_id: "postgres", type: "database", name: "postgres", zone: "home", attributes: {}, status: "healthy", stale: false, simulated: false, flapping: false, last_seen_at: "" }],
+            resources: [{ id: "r1", source_id: "s1", external_id: "postgres", type: "database", name: "postgres", zone: "home", attributes: {}, status: "healthy", stale: false, simulated: false, flapping: false, unconfirmed: false, last_seen_at: "" }],
             relations: [],
             truncated: false,
           }),
@@ -140,6 +140,7 @@ describe("inventory", () => {
           kind: "manual",
           name: "inventory",
           zone: null,
+          confirm_after: 2,
           resources: [
             {
               name: "router",
@@ -160,7 +161,7 @@ describe("inventory", () => {
     const calls = stub();
     const settings: ConsoleSettings = {
       ...base,
-      sources: [{ kind: "manual", name: "homelab", zone: "home", resources: [
+      sources: [{ kind: "manual", confirm_after: 2, name: "homelab", zone: "home", resources: [
         { name: "router", type: "device" },
         { name: "nas", type: "host", depends_on: ["router"] },
       ] }],
@@ -187,7 +188,7 @@ describe("inventory editing", () => {
     const calls = stub();
     const settings: ConsoleSettings = {
       ...base,
-      sources: [{ kind: "manual", name: "homelab", zone: null, resources: [
+      sources: [{ kind: "manual", confirm_after: 2, name: "homelab", zone: null, resources: [
         { name: "nas", type: "host", attributes: { port: 22, managed: true, note: "x" }, check: { kind: "http", url: "https://nas.example/", expect_status: [401] } },
       ] }],
     };
@@ -224,8 +225,8 @@ describe("inventory and other sources", () => {
     const settings: ConsoleSettings = {
       ...base,
       sources: [
-        { kind: "manual", name: "inventory", zone: null, resources: [{ name: "router", type: "device" }] },
-        { kind: "manual", name: "lab", zone: null, resources: [{ name: "photos", type: "service", depends_on: ["inventory/router"] }] },
+        { kind: "manual", confirm_after: 2, name: "inventory", zone: null, resources: [{ name: "router", type: "device" }] },
+        { kind: "manual", confirm_after: 2, name: "lab", zone: null, resources: [{ name: "photos", type: "service", depends_on: ["inventory/router"] }] },
       ],
     };
     renderPanel(<InventoryPanel settings={settings} submitLabel="Save" />);

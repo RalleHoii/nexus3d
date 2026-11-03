@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import Awaitable, Callable, Iterator, Mapping
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Annotated, Protocol
@@ -17,7 +17,7 @@ from nexus3d.chat.service import ChatService
 from nexus3d.config import SourceConfig
 from nexus3d.db import SessionFactory
 from nexus3d.diagnosis.service import DiagnosisService
-from nexus3d.domain import Capability, Load
+from nexus3d.domain import Capability, CheckRecord, Load
 from nexus3d.domain.clock import Clock
 from nexus3d.incidents.broadcast import Broadcaster
 from nexus3d.push.service import PushService
@@ -113,6 +113,8 @@ class AppContext:
     load: Callable[[], Mapping[tuple[str, str], Load]] = lambda: {}
     """The latest load by source name and external id (ADR 0018)."""
     load_max_age: float = 180.0
+    checks: Callable[[str, str], Sequence[CheckRecord]] = lambda _source, _id: []
+    """The last checks of a resource by source name and external id (memory only)."""
     """Seconds after which a reading is not shown (several sync rounds)."""
     metrics_token: SecretStr | None = None
     push: PushService | None = None

@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import httpx2
 import pytest
@@ -22,6 +22,9 @@ from nexus3d.settings import Settings
 from nexus3d.sources import build_sources
 
 NOW = datetime(2026, 1, 15, 12, 0, tzinfo=UTC)
+
+ONE_CHECK: dict[str, Any] = {"confirm_after": 1, "retry_seconds": -1}
+"""What one check says, without confirmation or a second try (test_confirmation.py)."""
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -92,7 +95,7 @@ def test_http_status_codes_and_redirects(http_url: str) -> None:
     ]
     _Handler.seen.clear()
 
-    status = _status(ProbeConnector(endpoints, SystemClock()))
+    status = _status(ProbeConnector(endpoints, SystemClock(), **ONE_CHECK))
 
     assert status[("site:ok", "http")][0] is Status.HEALTHY
     assert status[("site:ok", "http")][1].startswith("HTTP 200 in")
@@ -110,7 +113,7 @@ def test_unreachable_and_unresolvable_endpoints_are_down() -> None:
         ProbeEndpoint("nowhere", "http://does-not-exist.invalid/"),
     ]
 
-    status = _status(ProbeConnector(endpoints, SystemClock()))
+    status = _status(ProbeConnector(endpoints, SystemClock(), **ONE_CHECK))
 
     assert status[("site:closed", "http")] == (Status.DOWN, "connection failed")
     assert status[("dns:does-not-exist.invalid", "resolution")] == (
@@ -128,8 +131,9 @@ def test_tls_certificates_are_checked(https_url: str, ca: trustme.CA) -> None:
         SystemClock(),
         http_client=httpx2.AsyncClient(verify=client_context),
         ssl_context=client_context,
+        **ONE_CHECK,
     )
-    untrusted = ProbeConnector([endpoint], SystemClock())
+    untrusted = ProbeConnector([endpoint], SystemClock(), **ONE_CHECK)
     cert = f"cert:localhost:{endpoint.port}"
 
     good = _status(trusted)
@@ -195,6 +199,7 @@ def test_a_single_resource_can_be_checked_alone(http_url: str) -> None:
     connector = ProbeConnector(
         [ProbeEndpoint("a", f"{http_url}/ok"), ProbeEndpoint("b", f"{http_url}/broken")],
         SystemClock(),
+        **ONE_CHECK,
     )
     _Handler.seen.clear()
 
@@ -286,7 +291,7 @@ def test_a_trickling_server_cannot_hold_a_check(monkeypatch: pytest.MonkeyPatch)
         server = await asyncio.start_server(trickle, "127.0.0.1", 0)
         port = server.sockets[0].getsockname()[1]
         connector = ProbeConnector(
-            [ProbeEndpoint("slow", f"http://127.0.0.1:{port}/")], SystemClock()
+            [ProbeEndpoint("slow", f"http://127.0.0.1:{port}/")], SystemClock(), **ONE_CHECK
         )
         started = asyncio.get_running_loop().time()
         [result] = await connector.get_status()

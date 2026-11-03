@@ -1020,6 +1020,17 @@ words were shown as they were.
 - Tests: every `pattern` in the console is compiled with the `v` flag; a channel
   typed as "My Phone" is sent as "my-phone"; both fail without the fix.
 
+### Failures confirmed before "down" (homelab test 2026-11-03, point 4)
+
+A website was "down" for 30 s, with an incident: one failed check was enough. Now a
+failed check is tried again after 3 s, and a target is down only after 2 failed rounds
+in a row (`confirm_after` per probe source, endpoint and manual source); until then it
+is degraded and *unconfirmed*: shown, but no incident, alert, history or status event
+(ADR 0029 addendum, migration 0025). The details list the last ten checks with time,
+duration, second try and reason (`GET /resources/{id}/checks`, memory only). Tests:
+`test_confirmation.py` (the incident test fails without the change), the single-check
+tests of `test_probe.py` now say `confirm_after=1` explicitly, `LastChecks.test.tsx`.
+
 ### The same host once, no status for networks, zones by default (homelab test 2026-10-31)
 
 Maintainer's test on a real homelab (Proxmox and five Docker hosts through socket

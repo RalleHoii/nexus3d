@@ -306,6 +306,7 @@ def test_declared_dependencies_reach_into_other_sources(console: TestClient) -> 
             "depends_on": ["nas", "demo/postgres", "demo/missing"],
         },
     )
+    homelab["confirm_after"] = 1  # about dependencies: one failed check is down here
     response = console.put("/api/v1/settings/sources", json={"sources": [homelab]})
     assert response.status_code == 200, response.text
 

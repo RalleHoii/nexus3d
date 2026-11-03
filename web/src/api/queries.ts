@@ -42,6 +42,15 @@ export function useHistory(id: string | null) {
   });
 }
 
+export function useChecks(id: string | null) {
+  return useQuery({
+    queryKey: ["resource-checks", id],
+    queryFn: ({ signal }) => api.resourceChecks(id ?? "", signal),
+    enabled: id !== null,
+    refetchInterval: liveInterval,
+  });
+}
+
 export function useResource(id: string | null) {
   return useQuery({
     queryKey: ["resource", id],

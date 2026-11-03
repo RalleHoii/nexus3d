@@ -184,7 +184,10 @@ export function WebsitesPanel({ settings, submitLabel, onSaved, onReload }: Pane
       });
     const others = otherSources(settings, (s) => s !== current);
     const sources: SourceConfig[] = endpoints.length
-      ? [...others, { kind: "probe", name: sourceName, zone: current?.zone ?? WEBSITES, endpoints }]
+      ? [
+          ...others,
+          { kind: "probe", name: sourceName, zone: current?.zone ?? WEBSITES, endpoints, confirm_after: current?.confirm_after ?? 2 },
+        ]
       : others;
     save.mutate(sources, {
       onSuccess: () => {

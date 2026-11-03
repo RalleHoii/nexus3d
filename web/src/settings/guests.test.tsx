@@ -17,7 +17,7 @@ const source = (id: string, name: string, kind: string): Source => ({
 });
 const resource = (id: string, src: string, type: Resource["type"], name: string, external: string): Resource => ({
   id, source_id: src, external_id: external, type, name, zone: null, attributes: {}, status: "healthy",
-  stale: false, simulated: false, flapping: false, last_seen_at: "2026-10-31T00:00:00Z",
+  stale: false, simulated: false, flapping: false, unconfirmed: false, last_seen_at: "2026-10-31T00:00:00Z",
 });
 
 const SOURCES = [source("s-pve", "pve", "proxmox"), source("s-d1", "docker-mgmt01", "docker"), source("s-d2", "docker-nexus01", "docker")];

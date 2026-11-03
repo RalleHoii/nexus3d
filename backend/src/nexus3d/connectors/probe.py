@@ -12,7 +12,8 @@ import ipaddress
 import socket
 import ssl
 import time
-from collections.abc import Callable, Coroutine, Mapping, Sequence
+from collections import deque
+from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, ClassVar
@@ -28,7 +29,7 @@ from nexus3d.connectors.base import (
     StatusObservation,
 )
 from nexus3d.connectors.tls import tls_failure
-from nexus3d.domain import Capability, RelationType, ResourceType, Status
+from nexus3d.domain import Capability, CheckRecord, RelationType, ResourceType, Status
 from nexus3d.domain.clock import Clock
 
 USER_AGENT = "Nexus3d-probe (read-only)"
@@ -40,6 +41,78 @@ SLOW_SECONDS = 3.0
 CERT_WARNING_DAYS = 14
 MAX_PARALLEL = 32
 """With 500 endpoints (up to 3 checks each) a sync still ends in about a minute."""
+
+
+CONFIRM_AFTER = 2
+"""Failed rounds in a row before a check counts as down (ADR 0029 addendum)."""
+RETRY_SECONDS = 3.0
+"""A failed check is tried once more after this long; only both failing is a failure."""
+HISTORY = 10
+"""Checks kept per resource for its details (memory only)."""
+
+
+class Confirmations:
+    """A check is down only when it fails ``confirm_after`` rounds in a row, each round
+    with one more try a few seconds later (homelab feedback: a website was "down" for
+    30 s, with an incident). Until then it is reported as degraded and *unconfirmed*:
+    shown, but no incident, alert or history. Keeps the last checks for the details."""
+
+    def __init__(
+        self, confirm_after: int = CONFIRM_AFTER, retry_seconds: float | None = None
+    ) -> None:
+        """``retry_seconds``: None for ``RETRY_SECONDS``; below 0, no second try."""
+        self.confirm_after = max(1, confirm_after)
+        self._retry = retry_seconds
+        self._failures: dict[tuple[str, str], int] = {}
+        self._history: dict[str, deque[CheckRecord]] = {}
+
+    @property
+    def retry_seconds(self) -> float:
+        return RETRY_SECONDS if self._retry is None else self._retry
+
+    async def check(
+        self,
+        external_id: str,
+        signal: str,
+        attempt: Callable[[], Awaitable[tuple[Status, str]]],
+        now: Callable[[], datetime],
+        confirm_after: int | None = None,
+    ) -> tuple[Status, str, bool]:
+        """Status, detail and whether the failure is unconfirmed."""
+        started = time.monotonic()
+        status, detail = await attempt()
+        retried = False
+        if status is Status.DOWN and self.retry_seconds >= 0:
+            if self.retry_seconds:
+                await asyncio.sleep(self.retry_seconds)
+            started, retried = time.monotonic(), True
+            status, detail = await attempt()
+        took = int((time.monotonic() - started) * 1000)
+        history = self._history.setdefault(external_id, deque(maxlen=HISTORY))
+        history.appendleft(CheckRecord(now(), signal, status, detail, took, retried))
+        key = (external_id, signal)
+        if status is not Status.DOWN:
+            self._failures.pop(key, None)
+            return status, (f"{detail} (on the second try)" if retried else detail), False
+        failed = self._failures[key] = self._failures.get(key, 0) + 1
+        needed = max(1, confirm_after or self.confirm_after)
+        if failed >= needed:
+            return Status.DOWN, detail, False
+        return (
+            Status.DEGRADED,
+            f"not confirmed yet, {failed} of {needed} checks failed: {detail}",
+            True,
+        )
+
+    def recent(self, external_id: str) -> list[CheckRecord]:
+        return list(self._history.get(external_id, ()))
+
+    def keep(self, external_ids: set[str]) -> None:
+        """Forget what is no longer checked."""
+        for gone in set(self._history) - external_ids:
+            del self._history[gone]
+        for key in [k for k in self._failures if k[0] not in external_ids]:
+            del self._failures[key]
 
 
 class CheckRounds:
@@ -86,6 +159,8 @@ class ProbeEndpoint:
     expect_status: tuple[int, ...] = ()
     """Accepted HTTP status codes; empty means 200 to 399."""
     tags: tuple[str, ...] = ()
+    confirm_after: int | None = None
+    """Failed rounds in a row before down; None: the source's setting."""
 
     @property
     def host(self) -> str:
@@ -142,6 +217,8 @@ class ProbeConnector(Connector):
         ttl_seconds: int = 180,
         http_client: httpx2.AsyncClient | None = None,
         ssl_context: ssl.SSLContext | None = None,
+        confirm_after: int = CONFIRM_AFTER,
+        retry_seconds: float | None = None,
     ) -> None:
         """``http_client`` and ``ssl_context`` are for tests (e.g. a private CA)."""
         self._endpoints = list(endpoints)
@@ -151,6 +228,7 @@ class ProbeConnector(Connector):
         self._slots = asyncio.Semaphore(MAX_PARALLEL)
         self._rounds = CheckRounds()
         self._ssl_context = ssl_context
+        self._confirm = Confirmations(confirm_after, retry_seconds)
 
     # --- Inventory ---
 
@@ -212,15 +290,24 @@ class ProbeConnector(Connector):
     async def get_status_of(self, external_id: str) -> Sequence[StatusObservation]:
         return [await self._run(c) for c in self._checks() if c.external_id == external_id]
 
-    async def _run(self, check: _Check) -> StatusObservation:
+    async def _attempt(self, check: _Check) -> tuple[Status, str]:
         async with self._slots:
             try:
                 # One limit for the whole check: a server trickling bytes cannot
                 # hold a slot longer than this.
                 async with asyncio.timeout(TIMEOUT_SECONDS):
-                    status, detail = await self._check(check)
+                    return await self._check(check)
             except TimeoutError:
-                status, detail = Status.DOWN, f"no complete answer within {TIMEOUT_SECONDS:.0f} s"
+                return Status.DOWN, f"no complete answer within {TIMEOUT_SECONDS:.0f} s"
+
+    async def _run(self, check: _Check) -> StatusObservation:
+        status, detail, unconfirmed = await self._confirm.check(
+            check.external_id,
+            check.signal,
+            lambda: self._attempt(check),
+            self._clock.now,
+            check.endpoint.confirm_after,
+        )
         return StatusObservation(
             external_id=check.external_id,
             signal=check.signal,
@@ -228,7 +315,11 @@ class ProbeConnector(Connector):
             observed_at=self._clock.now(),
             ttl_seconds=self._ttl,
             detail=detail,
+            unconfirmed=unconfirmed,
         )
+
+    def recent_checks(self, external_id: str) -> Sequence[CheckRecord]:
+        return self._confirm.recent(external_id)
 
     async def _check(self, check: _Check) -> tuple[Status, str]:
         if check.signal == "http":

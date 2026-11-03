@@ -32,7 +32,7 @@ function resource(id: string, name: string): Resource {
     status: "healthy",
     stale: false,
     simulated: false,
-    flapping: false,
+    flapping: false, unconfirmed: false,
     last_seen_at: "2026-01-01T00:00:00Z",
   };
 }

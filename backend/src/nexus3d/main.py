@@ -275,6 +275,7 @@ def create_app(
                 else None
             ),
             load=runtime.loads,
+            checks=runtime.recent_checks,
             # A reading is kept for four sync rounds, at least 3 minutes.
             load_max_age=max(180.0, 4.0 * settings.sync_interval_seconds),
             rehearsal=rehearsal,

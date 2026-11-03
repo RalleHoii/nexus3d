@@ -42,6 +42,10 @@ class SignalView(BaseModel):
     ttl_seconds: int
     detail: str | None
     simulated: bool = Field(description="Produced by a fault simulation, not observed.")
+    unconfirmed: bool = Field(
+        default=False,
+        description="A failure not confirmed yet: no incident, alert or history for it.",
+    )
 
 
 class ResourceView(BaseModel):
@@ -56,6 +60,10 @@ class ResourceView(BaseModel):
     status: Status = Field(description="Worst current status over all signals.")
     stale: bool = Field(description="True if any signal is stale.")
     simulated: bool = Field(description="True if any current signal is simulated.")
+    unconfirmed: bool = Field(
+        default=False,
+        description="Its status comes from a failure not confirmed yet (ADR 0029 addendum).",
+    )
     failing_since: datetime | None = Field(
         default=None, description="Down or degraded since then, by the last evaluation."
     )

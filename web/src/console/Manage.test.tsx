@@ -23,7 +23,7 @@ function resource(id: string, name: string, source: string, overrides: Partial<R
     status: "unknown",
     stale: false,
     simulated: false,
-    flapping: false,
+    flapping: false, unconfirmed: false,
     last_seen_at: "2026-01-15T12:00:00Z",
     ...overrides,
   };
@@ -55,8 +55,8 @@ const shop = resource("r4", "shop.example", "s-web", { type: "website", external
 const settings: ConsoleSettings = {
   demo: { enabled: true, pinned: false },
   sources: [
-    { kind: "manual", name: "inventory", zone: null, resources: [{ name: "router", type: "device" }, { name: "nas", type: "host", depends_on: ["router"] }] },
-    { kind: "probe", name: "websites", zone: "websites", endpoints: [{ name: "shop.example", url: "https://shop.example/" }] },
+    { kind: "manual", confirm_after: 2, name: "inventory", zone: null, resources: [{ name: "router", type: "device" }, { name: "nas", type: "host", depends_on: ["router"] }] },
+    { kind: "probe", confirm_after: 2, name: "websites", zone: "websites", endpoints: [{ name: "shop.example", url: "https://shop.example/" }] },
   ],
   file_sources: [],
   shadowed_sources: [],
@@ -101,6 +101,7 @@ beforeEach(() => {
       if (url === "/api/v1/inventory/websites" && method === "POST") {
         return json({ source: "websites", endpoint: { name: "status.example", url: (body as { url: string }).url } }, 201);
       }
+      if (url.startsWith("/api/v1/resources/") && url.endsWith("/checks")) return json([]);
       if (url.startsWith("/api/v1/resources/")) {
         const id = url.split("/").pop() ?? "";
         const r = topology.resources.find((x) => x.id === id);
