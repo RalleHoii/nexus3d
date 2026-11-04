@@ -1,6 +1,9 @@
 # Status
 
-_Last updated: 2026-11-03_
+_Last updated: 2026-11-04_
+
+**Next:** [`docs/release/v1-checklist.md`](release/v1-checklist.md), every open point on
+the way to v1.0; start at its first unticked item.
 
 ## Done
 
