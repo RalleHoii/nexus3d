@@ -662,7 +662,7 @@ console never shows) are in the log: `docker compose logs nexus3d`.
 | *unsupported* | The version or kind; please report it with the version |
 | Every change fails with "Cross-origin request refused" | Behind a proxy that rewrites `Host`: `NEXUS3D_ALLOWED_ORIGINS` (above) |
 | The view does not update by itself | The proxy buffers the live stream (`proxy_buffering off`, above) |
-| An agent never connects | The proxy does not pass the WebSocket upgrade (above); `wss://` needs a valid certificate |
+| An agent never connects | `docker logs nexus3d-agent`: the `hub=` of the first line is where it connects (`localhost` there is the server itself), each `disconnected` line says why: *connection refused* (nothing listens there, e.g. the console's port is bound to `127.0.0.1`), *HTTP 404* or *does not pass the WebSocket upgrade* (a reverse proxy, above), *not trusted* (`wss://` needs a valid certificate or `NEXUS3D_PIN`), *rejected* (the join token is spent or older than an hour: **New join token**) |
 | Everyone is slowed down at sign-in | The proxy is not trusted: **Settings → Proxy** or `NEXUS3D_FORWARDED_ALLOW_IPS` |
 | It does not start: "from a newer Nexus3d" | The database was upgraded by a newer version: start that one, or restore a copy made before the upgrade |
 | It does not start: "No copy of the database could be made" | The backup folder is full or not writable: free space or set `NEXUS3D_BACKUP_DIR`. The database was not changed |

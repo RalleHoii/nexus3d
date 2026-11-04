@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Server } from "../api/client";
 import { signedIn } from "../test/session";
-import { joinCommands } from "./servers";
+import { isLoopback, joinCommands } from "./servers";
 import { ServersPanel } from "./ServersPanel";
 
 const waiting: Server = {
@@ -180,3 +180,14 @@ describe("devices around a server (ADR 0027)", () => {
   });
 });
 
+
+describe("the address in the join commands", () => {
+  it("knows the addresses that mean this machine", () => {
+    for (const h of ["localhost", "LOCALHOST", "app.localhost", "127.0.0.1", "127.1.2.3", "::1", "[::1]"]) {
+      expect(isLoopback(h), h).toBe(true);
+    }
+    for (const h of ["192.0.2.10", "nexus3d.example.org", "localhost.example.org", "1270.0.0.1"]) {
+      expect(isLoopback(h), h).toBe(false);
+    }
+  });
+});

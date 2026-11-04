@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/netip"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -145,17 +146,60 @@ func (a *Agent) Run(ctx context.Context) error {
 	}
 }
 
+// upgradeError: the address answered, but with HTTP instead of a WebSocket.
+type upgradeError struct {
+	status int
+	err    error
+}
+
+func (e *upgradeError) Error() string { return e.err.Error() }
+func (e *upgradeError) Unwrap() error { return e.err }
+
+// reasonOf says why a connection ended in words an operator can act on (homelab
+// test 2026-11-04: "connection lost" for everything told nothing). It names no
+// addresses beyond what the operator set in NEXUS3D_URL.
 func reasonOf(err error) string {
+	var upgrade *upgradeError
+	var dns *net.DNSError
+	var cert *tls.CertificateVerificationError
+	var timeout interface{ Timeout() bool }
 	switch {
 	case err == nil:
 		return "closed"
 	case errors.Is(err, ErrRejected):
 		return "rejected (token spent or expired, key unknown or revoked)"
+	case websocket.CloseStatus(err) == websocket.StatusPolicyViolation:
+		return "refused by the hub (1008): the request carried a browser's Origin header, e.g. added by a reverse proxy"
 	case websocket.CloseStatus(err) != -1:
 		return fmt.Sprintf("closed by the hub (%d)", websocket.CloseStatus(err))
+	case errors.As(err, &upgrade):
+		switch upgrade.status {
+		case http.StatusNotFound:
+			return "HTTP 404: NEXUS3D_URL is not the console, or a reverse proxy does not pass " + ConnectPathHint
+		case http.StatusBadRequest, http.StatusUpgradeRequired, http.StatusMethodNotAllowed:
+			return fmt.Sprintf("HTTP %d: a reverse proxy does not pass the WebSocket upgrade", upgrade.status)
+		case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+			return fmt.Sprintf("HTTP %d: the reverse proxy cannot reach the console", upgrade.status)
+		}
+		return fmt.Sprintf("HTTP %d instead of a WebSocket", upgrade.status)
+	case errors.As(err, &dns):
+		return "the console's name does not resolve on this host"
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return "connection refused: nothing listens at NEXUS3D_URL as seen from this host (localhost or 127.0.0.1 is this host itself; a console bound to 127.0.0.1 takes no connections from other hosts)"
+	case errors.Is(err, syscall.EHOSTUNREACH), errors.Is(err, syscall.ENETUNREACH):
+		return "no route to the console from this host"
+	case errors.As(err, &cert):
+		return "the console's certificate is not trusted here: use a valid certificate, or NEXUS3D_PIN"
+	case strings.Contains(err.Error(), "not a private address"):
+		return "plain http only to private addresses: the console resolved to a public one"
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &timeout) && timeout.Timeout():
+		return "no answer in time: a firewall in between, or the wrong address or port"
 	}
 	return "connection lost"
 }
+
+// ConnectPathHint names the path a reverse proxy must pass to the console.
+const ConnectPathHint = "/api/v1/agents/connect (a WebSocket)"
 
 type link struct {
 	conn *websocket.Conn
@@ -189,8 +233,11 @@ func (a *Agent) session(ctx context.Context) error {
 	}
 	dialCtx, cancel := context.WithTimeout(ctx, handshake)
 	defer cancel()
-	conn, _, err := websocket.Dial(dialCtx, a.cfg.URL, &websocket.DialOptions{HTTPClient: HTTPClient(a.cfg.Pin, a.cfg.PrivateOnly)})
+	conn, response, err := websocket.Dial(dialCtx, a.cfg.URL, &websocket.DialOptions{HTTPClient: HTTPClient(a.cfg.Pin, a.cfg.PrivateOnly)})
 	if err != nil {
+		if response != nil && response.StatusCode != 0 && response.StatusCode != http.StatusSwitchingProtocols {
+			return &upgradeError{status: response.StatusCode, err: err}
+		}
 		return err
 	}
 	defer conn.CloseNow()

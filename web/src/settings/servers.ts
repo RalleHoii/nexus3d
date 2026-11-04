@@ -47,3 +47,9 @@ export function joinCommands(
   ].join("\n");
   return { run, compose };
 }
+
+/** An address that means "this machine" wherever it is used. */
+export function isLoopback(hostname: string): boolean {
+  const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  return h === "localhost" || h.endsWith(".localhost") || h === "::1" || /^127\./.test(h);
+}

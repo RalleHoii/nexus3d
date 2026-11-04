@@ -49,6 +49,16 @@ The token is needed once; afterwards the agent signs in with its key.
 | `NEXUS3D_DISCOVERY=off` | Do not offer the devices around the host (ADR 0027) |
 | `NEXUS3D_DISCOVERY_NAMES=off` | Find devices, but ask no reverse-DNS questions |
 
+## When it does not connect
+
+`docker logs nexus3d-agent`. The first line shows `hub=`: the address it connects to,
+from the server's point of view (`localhost` is the server itself). Each `disconnected`
+line gives the reason: *connection refused* (nothing listens there; a console published
+on `127.0.0.1` takes no connections from other hosts), *HTTP 404* or *does not pass the
+WebSocket upgrade* (a reverse proxy must pass `/api/v1/agents/connect`), *not trusted*
+(certificate), *rejected* (join token spent or older than an hour), *no answer in time*
+(firewall). A line `stopped` means it gave up: the message says what to set.
+
 ## Develop
 
 ```sh

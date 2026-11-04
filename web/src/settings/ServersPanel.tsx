@@ -6,7 +6,7 @@ import { reload } from "../api/refresh";
 import { localTime, timeAgo } from "../ui/time";
 import { Panel } from "./kit";
 import { errorText, inputClass } from "./save";
-import { joinCommands } from "./servers";
+import { AGENT_IMAGE, isLoopback, joinCommands } from "./servers";
 
 const small = "mono-label rounded-md border border-line px-2 py-1 text-muted hover:border-line-strong hover:text-fg disabled:opacity-40";
 const primary = "rounded-md bg-ember px-3 py-1.5 text-sm font-medium text-bg disabled:opacity-60";
@@ -51,6 +51,7 @@ function Join({ join, server, onDone }: { join: ServerJoin; server: Server | und
   const lanId = useId();
   const commands = joinCommands(window.location.origin, join.token, { lan });
   const connected = server?.state === "connected";
+  const local = isLoopback(window.location.hostname);
   return (
     <section aria-label={`Join ${join.server.name}`} className="mt-4 rounded-lg border border-line p-4">
       <h3 className="text-sm text-fg">Start the agent on {join.server.name}</h3>
@@ -81,12 +82,18 @@ function Join({ join, server, onDone }: { join: ServerJoin; server: Server | und
           </span>
         </label>
       </div>
+      {local ? (
+        <p role="alert" className="mt-3 rounded-md border border-degraded/40 px-3 py-2 text-sm text-degraded">
+          This page is open as {window.location.hostname}: on another server that is the server itself, so the agent
+          would not find the console. Open the console by the address the server reaches it at (e.g. its LAN address)
+          and add the server again.
+        </p>
+      ) : null}
       <pre className="mt-2 overflow-x-auto rounded-md border border-line bg-bg p-3 font-mono text-xs text-fg">{commands[form]}</pre>
       <div className="mt-2 flex flex-wrap items-center gap-3">
         <Copy text={commands[form]} label="Copy" />
         <span className="text-xs text-faint">
-          The image is built from <span className="font-mono">agent/</span> for now (
-          <span className="font-mono">docker build -t nexus3d-agent agent/</span>).
+          Image <span className="font-mono">{AGENT_IMAGE}</span>, signed, for amd64, arm64 and armv7.
         </span>
       </div>
       <p role="status" className={`mt-3 text-sm ${connected ? "text-healthy" : "text-muted"}`}>
@@ -94,6 +101,12 @@ function Join({ join, server, onDone }: { join: ServerJoin; server: Server | und
           ? `Connected: ${String(server.containers)} ${server.containers === 1 ? "container" : "containers"} found`
           : "Waiting for the agent…"}
       </p>
+      {connected ? null : (
+        <p className="mt-1 text-xs text-faint">
+          Nothing after a minute? On the server, <span className="font-mono">docker logs nexus3d-agent</span>: the first
+          line shows the address it connects to, each <span className="font-mono">disconnected</span> line why it failed.
+        </p>
+      )}
       <button type="button" className={`${small} mt-3`} onClick={onDone}>
         Done
       </button>

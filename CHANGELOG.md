@@ -89,6 +89,8 @@ First version for self-hosters.
   signals, version and container count; down when the guest is stopped, degraded when
   Docker cannot be read; one entry in the list, the city, search, incidents and
   alerts; `merged: false` keeps two.
+- The agent says why it cannot connect (refused, HTTP 404, no WebSocket upgrade,
+  certificate, DNS, timeout) instead of "connection lost".
 - The agent image is published to `ghcr.io/rallehoii/nexus3d-agent` (amd64, arm64,
   armv7; signed, with SBOM) by a workflow; the join snippet uses it and adds
   `NEXUS3D_AGENT_INSECURE=1` for a console on `http://`. CI runs again on `main` and
