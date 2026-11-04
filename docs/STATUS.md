@@ -1300,6 +1300,14 @@ Task 6:
 
 ## Open (maintainer)
 
+Decided 2026-11-04: `main` fast-forwarded to `dev` after a review of the range (10
+commits from 2137014: homelab feedback and test points 1–4, CI): no secrets or
+tokens, addresses only from RFC 5737 and the services the console talks to (ghcr.io,
+GitHub's OIDC issuer), no debug leftovers, no new dependencies, import contracts
+unchanged (15), new routes only `GET /resources/{id}/checks` (viewer, scoped).
+Next for the maintainer: Actions → Agent image → Run workflow, then make the package
+`nexus3d-agent` public on ghcr.io.
+
 Decided 2026-10-30: `main` fast-forwarded to `dev` (369badb) after a review of the
 range (22 commits): no secrets, key material only as cut-off test text, no real
 addresses or hosts besides the services the console sends to, no debug leftovers,
@@ -1344,8 +1352,8 @@ Decided 2026-10-23: ADR 0017 and 0019–0025 accepted; stage 2e approved (change
 chooses; publishing the agent image is approved but waits for GitHub Actions;
 `main` follows `dev`.
 
-- Publish the agent image to ghcr.io (signed, with SBOM) once GitHub Actions runs again
-  (end of the month); restore the triggers in `.github/workflows/ci.yml` then.
+- Agent image and CI triggers: built (2026-11-03); the image is published once the
+  maintainer runs the workflow from `main`.
 - Measure `/?perf=300` on a real GPU (ADR 0008).
 - Live evaluation of the AI assistant with your key (`make eval-llm`, costs money);
   re-record after the prompt changes of 2026-10-24 (postponed by the maintainer).

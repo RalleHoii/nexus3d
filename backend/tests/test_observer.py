@@ -325,13 +325,13 @@ def test_when_a_round_is_suspicious(outcome: RoundOutcome, suspicious: bool) -> 
 
 
 ROUTES = """Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT
-eth0\t00000000\t0102000A\t0003\t0\t0\t0\t00000000\t0\t0\t0
-eth0\t0002000A\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0
+eth0\t00000000\t010200C0\t0003\t0\t0\t0\t00000000\t0\t0\t0
+eth0\t000200C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0
 """
 
 
 def test_the_default_gateway_from_the_routing_table() -> None:
-    assert default_gateway(ROUTES) == "10.0.2.1"
+    assert default_gateway(ROUTES) == "192.0.2.1"
     without = "\n".join(ROUTES.splitlines()[::2])  # the header and the LAN only
     assert default_gateway(without) == ""
 
