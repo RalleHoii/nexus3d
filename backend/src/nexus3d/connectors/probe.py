@@ -78,11 +78,17 @@ class Confirmations:
         now: Callable[[], datetime],
         confirm_after: int | None = None,
     ) -> tuple[Status, str, bool]:
-        """Status, detail and whether the failure is unconfirmed."""
+        """Status, detail and whether the failure is unconfirmed. The second try runs
+        only when this failure would confirm "down": a first failure is unconfirmed at
+        once instead of waiting for it (a check against an address that does not answer
+        took its time limit twice plus the pause, and held up the whole round)."""
         started = time.monotonic()
         status, detail = await attempt()
         retried = False
-        if status is Status.DOWN and self.retry_seconds >= 0:
+        key = (external_id, signal)
+        needed = max(1, confirm_after or self.confirm_after)
+        confirms = self._failures.get(key, 0) + 1 >= needed
+        if status is Status.DOWN and confirms and self.retry_seconds >= 0:
             if self.retry_seconds:
                 await asyncio.sleep(self.retry_seconds)
             started, retried = time.monotonic(), True
@@ -90,12 +96,10 @@ class Confirmations:
         took = int((time.monotonic() - started) * 1000)
         history = self._history.setdefault(external_id, deque(maxlen=HISTORY))
         history.appendleft(CheckRecord(now(), signal, status, detail, took, retried))
-        key = (external_id, signal)
         if status is not Status.DOWN:
             self._failures.pop(key, None)
             return status, (f"{detail} (on the second try)" if retried else detail), False
         failed = self._failures[key] = self._failures.get(key, 0) + 1
-        needed = max(1, confirm_after or self.confirm_after)
         if failed >= needed:
             return Status.DOWN, detail, False
         return (

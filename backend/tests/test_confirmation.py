@@ -43,10 +43,10 @@ def _rounds(*answers: Status, confirm_after: int = 2) -> list[tuple[Status, str,
     return asyncio.run(run())
 
 
-def test_a_failure_is_tried_again_and_confirmed_only_in_a_row() -> None:
-    # Round 1 fails twice (first try and second try): degraded, not confirmed yet.
-    # Round 2 fails twice as well: down.
-    [first, second] = _rounds(Status.DOWN, Status.DOWN, Status.DOWN, Status.DOWN)
+def test_a_failure_is_confirmed_only_in_a_row_and_by_a_second_try() -> None:
+    # Round 1 fails: degraded, not confirmed yet (no second try: it would not confirm).
+    # Round 2 fails, and its second try too: down.
+    [first, second] = _rounds(Status.DOWN, Status.DOWN, Status.DOWN)
     assert first == (
         Status.DEGRADED,
         "not confirmed yet, 1 of 2 checks failed: connection refused",
@@ -56,12 +56,30 @@ def test_a_failure_is_tried_again_and_confirmed_only_in_a_row() -> None:
 
 
 def test_a_second_try_that_works_is_no_failure_and_starts_the_count_again() -> None:
-    rounds = _rounds(
-        Status.DOWN, Status.HEALTHY, Status.DOWN, Status.DOWN, Status.DOWN, Status.HEALTHY
-    )
-    assert rounds[0] == (Status.HEALTHY, "connection refused (on the second try)", False)
-    assert rounds[1][2] is True  # a new failure: unconfirmed again, not confirmed
-    assert rounds[2] == (Status.HEALTHY, "connection refused (on the second try)", False)
+    rounds = _rounds(Status.DOWN, Status.DOWN, Status.HEALTHY, Status.DOWN, Status.HEALTHY)
+    assert rounds[0][2] is True  # unconfirmed
+    assert rounds[1] == (Status.HEALTHY, "connection refused (on the second try)", False)
+    assert rounds[2][2] is True  # a new failure: unconfirmed again, not confirmed
+    assert rounds[3] == (Status.HEALTHY, "connection refused", False)  # no second try needed
+
+
+def test_a_first_failure_does_not_wait_for_a_second_try() -> None:
+    """An address that does not answer took its time limit twice plus the pause per
+    round, so a new check showed up late (CI of 2026-11-04)."""
+    confirmations = Confirmations(2, retry_seconds=30)
+    tries = 0
+
+    async def attempt() -> tuple[Status, str]:
+        nonlocal tries
+        tries += 1
+        return Status.DOWN, "no answer"
+
+    async def run() -> tuple[Status, str, bool]:
+        async with asyncio.timeout(5):  # far less than the 30 s pause
+            return await confirmations.check("site:shop", "http", attempt, lambda: NOW)
+
+    status, _detail, unconfirmed = asyncio.run(run())
+    assert (status, unconfirmed, tries) == (Status.DEGRADED, True, 1)
 
 
 def test_confirm_after_one_is_down_at_once_and_the_last_checks_are_kept() -> None:
@@ -100,7 +118,8 @@ def test_a_closed_port_is_unconfirmed_first_then_down() -> None:
     first, second = asyncio.run(two_rounds())
     assert (first.status, first.unconfirmed) == (Status.DEGRADED, True)
     assert (second.status, second.unconfirmed) == (Status.DOWN, False)
-    assert [c.retried for c in connector.recent_checks("site:closed")] == [True, True]
+    # Newest first: the confirming round tried twice, the first one once.
+    assert [c.retried for c in connector.recent_checks("site:closed")] == [True, False]
 
 
 SNAPSHOT = InventorySnapshot(
@@ -169,7 +188,9 @@ def test_the_details_list_the_last_checks(client: TestClient) -> None:
     [resource] = found
     assert (resource["status"], resource["unconfirmed"]) == ("degraded", True)
     checks = client.get(f"/api/v1/resources/{resource['id']}/checks").json()
-    assert checks and checks[0]["status"] == "down" and checks[0]["retried"] is True
+    assert (
+        checks and checks[0]["status"] == "down" and checks[0]["retried"] is False
+    )  # a first failure: no second try yet
     assert checks[0]["signal"] == "tcp" and checks[0]["milliseconds"] >= 0
     assert (
         client.get("/api/v1/resources/00000000-0000-0000-0000-000000000000/checks").status_code

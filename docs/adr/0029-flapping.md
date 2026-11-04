@@ -47,8 +47,12 @@ incident at once, which people rely on.
 A single failed check made a website, DNS record, certificate or check by hand down and
 opened an incident. Decided at the maintainer's request:
 
-- **A second try:** a check that fails is tried once more after 3 seconds; only when
-  both fail is the round a failure ("on the second try" when the second one works).
+- **A second try:** a check whose failure would confirm "down" is tried once more after
+  3 seconds; only when both fail is it down ("on the second try" when the second one
+  works). Changed on 2026-11-04 (CI): at first every failure was tried twice, so a
+  check against an address that does not answer held up its round for twice its time
+  limit plus the pause, and a new resource appeared after 20 s or more. A first
+  failure is unconfirmed anyway and needs no second try.
 - **Confirmed in a row:** a target is down only after **2** failed rounds in a row
   (`confirm_after`, 1 to 10, per probe source and per endpoint, and per manual source).
   Until then it is *degraded, unconfirmed*: shown as such in every view, but it counts

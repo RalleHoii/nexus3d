@@ -182,8 +182,8 @@ sources:
 Every endpoint becomes a website, its DNS record and (for HTTPS) its certificate.
 Probes only send `GET`, never follow redirects and never read response bodies.
 
-A failed check is tried again after 3 seconds, and a target is **down** only after
-two failed rounds in a row; until then it shows as *degraded, unconfirmed*, without an
+A target is **down** only after two failed rounds in a row, and the second of them is
+tried once more after 3 seconds; until then it shows as *degraded, unconfirmed*, without an
 incident or alert. Change it per source or endpoint with `confirm_after: 3` (1 is
 down at the first failed round). The details list the last checks with their time,
 duration and reason.

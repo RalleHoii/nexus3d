@@ -7,8 +7,10 @@ import asyncio
 import ipaddress
 import socket
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 
 from sqlalchemy import select
@@ -224,11 +226,18 @@ async def _gateway(seconds: float) -> bool | None:
     return await _reach(gateway, 53, seconds)
 
 
+_RESOLVER = ThreadPoolExecutor(max_workers=MAX_NAMES, thread_name_prefix="self-test-dns")
+"""Its own threads: a resolver that hangs must not take the threads the database work
+runs in (``asyncio.to_thread``); a timed-out lookup keeps its thread until it ends."""
+
+
 async def _resolves(name: str, seconds: float) -> bool:
     loop = asyncio.get_running_loop()
     try:
         async with asyncio.timeout(seconds):
-            await loop.getaddrinfo(name, None, type=socket.SOCK_STREAM)
+            await loop.run_in_executor(
+                _RESOLVER, partial(socket.getaddrinfo, name, None, type=socket.SOCK_STREAM)
+            )
     except socket.gaierror as exc:
         # "No such name" is an answer: the resolver works.
         return exc.errno in (socket.EAI_NONAME, getattr(socket, "EAI_NODATA", -5))

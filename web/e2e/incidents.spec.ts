@@ -27,8 +27,13 @@ test("a simulated outage appears as an incident without reloading", async ({ pag
   await expect(
     page.getByRole("list", { name: "Resources" }).locator("[data-resource-id]").filter({ has: page.getByText("postgres", { exact: true }) }),
   ).toContainText("Database");
-  // Newest first; earlier specs may have run the same fault.
-  await expect(timeline(page).getByText("postgres: healthy → down").first()).toBeVisible();
+  // Newest first; earlier specs may have run the same fault. Changes of one moment
+  // share a row that opens (homelab test 2026-11-03).
+  const change = timeline(page).getByText("postgres: healthy → down").first();
+  const together = timeline(page).getByRole("button", { name: /\d+ status changes/, expanded: false }).first();
+  await expect(change.or(together)).toBeVisible();
+  if (!(await change.isVisible())) await together.click();
+  await expect(change).toBeVisible();
 
   await card.click();
   const panel = page.getByRole("complementary", { name: "Incident details" });

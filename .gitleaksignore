@@ -2,3 +2,11 @@
 # Proxmox token secret in tests (commit 7ee4d61), replaced by a low-entropy value since.
 7ee4d61d1803036f369dccf938fadccc6ab0b75a:web/src/settings/Proxmox.test.tsx:generic-api-key:70
 7ee4d61d1803036f369dccf938fadccc6ab0b75a:backend/tests/test_proxmox.py:generic-api-key:31
+# Redaction tests: made-up keys, headers and tokens (commits b9cf894, b95f097; restored
+# after 6fb37d0 dropped them by mistake) and cut-off key headers (commit 76f3506).
+b9cf8944c648a30fec970c18b235bcd32f6d7898:backend/tests/test_tools.py:generic-api-key:379
+b9cf8944c648a30fec970c18b235bcd32f6d7898:backend/tests/test_tools.py:aws-access-token:382
+b9cf8944c648a30fec970c18b235bcd32f6d7898:backend/tests/test_tools.py:jwt:384
+b95f0971eea11f628589a653d09f7b6672f56ed6:backend/tests/test_tools.py:generic-api-key:404
+76f350643b18fdd31d6fa5f64fff22aa2bf45314:backend/tests/test_hardening.py:private-key:41
+76f350643b18fdd31d6fa5f64fff22aa2bf45314:backend/tests/test_hardening.py:private-key:52

@@ -63,10 +63,14 @@ test("a device added by hand is checked, linked and survives export and import",
     ]);
     const exported = await readFile(await download.path(), "utf-8");
     expect(exported).toContain("name: gateway");
+    // A failure is down after two rounds by default (left out of the export); the
+    // import sets one, so the changed port shows as down within a round.
+    expect(exported).toContain("- kind: manual\n");
+    expect(exported).not.toContain("confirm_after");
 
     await dialog
       .getByLabel("Configuration", { exact: true })
-      .fill(exported.replace("port: 8765", "port: 9"));
+      .fill(exported.replace("port: 8765", "port: 9").replace("- kind: manual\n", "- kind: manual\n  confirm_after: 1\n"));
     await dialog.getByRole("button", { name: "Preview" }).click();
     await expect(
       dialog.getByLabel("Import preview").getByText("inventory"),

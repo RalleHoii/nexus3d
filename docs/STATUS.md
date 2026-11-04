@@ -1023,6 +1023,23 @@ words were shown as they were.
 - Tests: every `pattern` in the console is compiled with the `v` flag; a channel
   typed as "My Phone" is sent as "my-phone"; both fail without the fix.
 
+### CI on main, first run since the pause (2026-11-04)
+
+Two jobs failed, the six others passed. **secrets:** gitleaks reported seven made-up
+test values of the redaction tests: four had been in `.gitleaksignore` until 6fb37d0
+dropped them by mistake, two (cut-off key headers, 76f3506) were never added; all
+listed again with their commit. **e2e:** 22 of 65 failed, nearly all in a cascade: the
+chat test timed out before undoing its proposal, and every later test found 28
+resources instead of 25. The cause was point 4: every failed check was tried twice
+(time limit, 3 s, time limit again), so the round with the proposal's unreachable
+check took longer than the test's 20 s. Now the second try runs only for the failure
+that would confirm "down" (ADR 0029 addendum). Two tests followed the new behaviour:
+the timeline groups the outage's changes (the incidents test opens the row), and a
+first failure is unconfirmed (the inventory test imports `confirm_after: 1`). The
+self-test resolves names in threads of its own. Locally the full suite then had one
+failure left, the known 3 s click in `diagnosis.spec` under software rendering; CI's
+slower runner may still show such timeouts (Task 3 notes).
+
 ### What runs on what, shown by itself (homelab test 2026-11-03, point 1)
 
 The city showed containers by type, not by the guest they run on. `topology/hierarchy.ts`
