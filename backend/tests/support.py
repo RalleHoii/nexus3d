@@ -18,6 +18,9 @@ def make_settings(database_url: str, **overrides: object) -> Settings:
         "sync_interval_seconds": 3600,
         "setup_token": SETUP_TOKEN,
         "backup_interval_hours": 0,  # tests that copy ask for it
+        # Test servers (mail, webhooks, models, sites) listen on 127.0.0.1; the egress
+        # rules themselves are tested with this off (test_egress.py).
+        "egress_loopback": True,
     }
     return Settings.model_validate(values | overrides)
 

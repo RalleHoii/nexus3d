@@ -4,7 +4,7 @@ it was fixed. Numbers follow the review."""
 import asyncio
 import json
 import logging
-import smtplib
+import socket
 import sqlite3
 import uuid
 from collections.abc import Iterator
@@ -87,7 +87,7 @@ def test_1_a_kept_password_is_not_sent_to_another_server(
     logins: list[tuple[str, int, str, str]] = []
 
     class FakeSMTP:
-        def __init__(self, host: str, port: int, **_: Any) -> None:
+        def __init__(self, _address: str, host: str, port: int, *_: Any) -> None:
             self.host, self.port = host, port
 
         def __enter__(self) -> "FakeSMTP":
@@ -105,7 +105,18 @@ def test_1_a_kept_password_is_not_sent_to_another_server(
         def send_message(self, _mail: object) -> None:
             return None
 
-    monkeypatch.setattr(smtplib, "SMTP", FakeSMTP)
+    monkeypatch.setattr(ch, "GuardedSMTP", FakeSMTP)
+    # The mail server's name stands for a public address (TEST-NET-1, RFC 5737).
+    real = socket.getaddrinfo
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda host, *a, **kw: (
+            [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.25", a[0]))]
+            if host == "mail.example.org"
+            else real(host, *a, **kw)
+        ),
+    )
     settings = {
         "host": "mail.example.org",
         "port": 587,
@@ -279,7 +290,7 @@ def test_8_a_mail_that_cannot_be_encoded_is_a_code(monkeypatch: pytest.MonkeyPat
         def send_message(self, _mail: object) -> None:
             raise UnicodeEncodeError("ascii", "ä", 0, 1, "not ascii")
 
-    monkeypatch.setattr(smtplib, "SMTP", Refusing)
+    monkeypatch.setattr(ch, "GuardedSMTP", Refusing)
     settings = ch.EmailSettings(
         host="127.0.0.1", port=25, tls="none", sender="a@example.org", recipients=["b@example.org"]
     )

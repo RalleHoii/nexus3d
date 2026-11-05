@@ -26,6 +26,8 @@ from nexus3d.alerts.models import (
 )
 from nexus3d.db import SessionFactory, transaction
 from nexus3d.domain.clock import Clock
+from nexus3d.domain.egress import EgressGuard
+from nexus3d.net import guarded_client
 from nexus3d.vault import Vault
 
 log = logging.getLogger(__name__)
@@ -62,6 +64,7 @@ class AlertService:
         http: Callable[[], httpx.AsyncClient] | None = None,
         stalled: Callable[[], float | None] = lambda: None,
         public_url: str | None = None,
+        guard: EgressGuard | None = None,
     ) -> None:
         """``parents``: zone -> parent zone, as the console's settings declare them;
         ``stalled``: seconds the sync loop has stalled, or None."""
@@ -72,7 +75,10 @@ class AlertService:
         self._clock = clock
         self._vault = vault
         self.webhook_hosts = frozenset(h.lower() for h in webhook_hosts)
-        self._http = http or (lambda: httpx.AsyncClient(follow_redirects=False))
+        self._guard = guard
+        self._http = http or (
+            lambda: guarded_client(guard, follow_redirects=False, trust_env=guard is None)
+        )
         self._lock = asyncio.Lock()
         self._wake = asyncio.Event()
 
@@ -129,7 +135,7 @@ class AlertService:
                 kind, settings, secret, message = job
                 code: str | None = None
                 try:
-                    await ch.send(kind, settings, secret, message, http)
+                    await ch.send(kind, settings, secret, message, http, self._guard)
                 except ch.DeliveryError as exc:
                     code = exc.code
                 except Exception:  # a channel must not stop the others
@@ -230,7 +236,7 @@ class AlertService:
         code: str | None = None
         async with self._http() as http:
             try:
-                await ch.send(kind, settings, secret, message, http)
+                await ch.send(kind, settings, secret, message, http, self._guard)
             except ch.DeliveryError as exc:
                 code = exc.code
             except Exception:  # an answer for the administrator, not a 500

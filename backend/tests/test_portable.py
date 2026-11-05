@@ -50,6 +50,7 @@ def _settings(url: str, **extra: object) -> Settings:
         "database_url": url,
         "sync_interval_seconds": 3600,
         "setup_token": SETUP_TOKEN,
+        "egress_loopback": True,  # test sites listen on 127.0.0.1 (see tests/support.py)
     }
     return Settings.model_validate(base | extra)
 

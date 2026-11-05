@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from nexus3d.api.context import AppContext
+from nexus3d.api.egress import refuse_new_targets
 from nexus3d.api.security import CurrentUser, expand_zones
 from nexus3d.audit.log import record
 from nexus3d.auth.models import GroupRow, MembershipRow
@@ -76,6 +77,7 @@ async def apply_change(
                     raise HTTPException(403, AREA) from None
                 raise
             before = store.load(session)
+            refuse_new_targets(context.egress, before, checked)
             if user.zones is not None:
                 zones = user.zones
                 if changed.renamed and changed.renamed[0] in zones:

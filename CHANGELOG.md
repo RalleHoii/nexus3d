@@ -89,6 +89,11 @@ First version for self-hosters.
   signals, version and container count; down when the guest is stopped, degraded when
   Docker cannot be read; one entry in the list, the city, search, incidents and
   alerts; `merged: false` keeps two.
+- Checks, alert channels and the AI's address may no longer reach link-local and cloud
+  metadata addresses, multicast, Nexus3d itself or its socket proxy; this machine only
+  when an administrator allows it, private networks as administrators choose (Settings
+  → Security). Names are resolved once and the connection goes to that checked address
+  (ADR 0035).
 - A check that timed out is tried again at once with a short limit before it is down
   (15 s of such tries per round; past that, one more failed round confirms).
 - Before sign-in, the health check tells only its status (version and checks with a

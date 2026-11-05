@@ -15,6 +15,7 @@ const HINTS: Record<string, string> = {
   rate_limited: "The service asked to slow down. Try again in a minute.",
   timeout: "The service did not answer in time. Check that this server can reach the internet (DNS, firewall, proxy).",
   connect: "The service could not be reached. Check DNS, firewall and proxy settings of the server Nexus3d runs on.",
+  not_allowed: "Nexus3d may not connect to this server's address. An administrator allows private networks or this machine under Settings → Security.",
   tls: "The secure connection failed: the server's certificate is not trusted, or it does not speak TLS on this port.",
   invalid_url: "The stored address is not valid. Enter it again.",
   no_secret: "The token or webhook URL is missing. Edit the channel and enter it.",

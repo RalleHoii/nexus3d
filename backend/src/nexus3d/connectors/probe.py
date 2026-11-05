@@ -31,6 +31,8 @@ from nexus3d.connectors.base import (
 from nexus3d.connectors.tls import tls_failure
 from nexus3d.domain import Capability, CheckRecord, RelationType, ResourceType, Status
 from nexus3d.domain.clock import Clock
+from nexus3d.domain.egress import EgressGuard, EgressRefused
+from nexus3d.net import guarded_client, open_connection
 
 USER_AGENT = "Nexus3d-probe (read-only)"
 TIMEOUT_SECONDS = 8.0
@@ -262,12 +264,15 @@ class ProbeConnector(Connector):
         ssl_context: ssl.SSLContext | None = None,
         confirm_after: int = CONFIRM_AFTER,
         retry_seconds: float | None = None,
+        guard: EgressGuard | None = None,
     ) -> None:
-        """``http_client`` and ``ssl_context`` are for tests (e.g. a private CA)."""
+        """``http_client`` and ``ssl_context`` are for tests (e.g. a private CA).
+        ``guard``: where checks may connect (the console always passes one)."""
         self._endpoints = list(endpoints)
         self._clock = clock
         self._ttl = ttl_seconds
-        self._client = http_client or probe_client()
+        self._guard = guard
+        self._client = http_client or probe_client(guard)
         self._slots = asyncio.Semaphore(MAX_PARALLEL)
         self._rounds = CheckRounds()
         self._ssl_context = ssl_context
@@ -388,7 +393,9 @@ class ProbeConnector(Connector):
     async def _tls(self, host: str, port: int) -> tuple[Status, str]:
         context = self._ssl_context or ssl.create_default_context()
         try:
-            _, writer = await asyncio.open_connection(host, port, ssl=context, server_hostname=host)
+            _, writer = await open_connection(self._guard, host, port, ssl_context=context)
+        except EgressRefused as exc:
+            return Status.UNKNOWN, str(exc)
         except ssl.SSLCertVerificationError as exc:
             return Status.DOWN, f"certificate not trusted: {exc.verify_message}"
         except (ssl.SSLError, OSError) as exc:
@@ -404,10 +411,15 @@ class ProbeConnector(Connector):
         await self._client.aclose()
 
 
-def probe_client() -> httpx2.AsyncClient:
-    """The client every probe uses: no redirects, bounded time, identifiable."""
-    return httpx2.AsyncClient(
-        timeout=TIMEOUT_SECONDS, follow_redirects=False, headers={"User-Agent": USER_AGENT}
+def probe_client(guard: EgressGuard | None = None) -> httpx2.AsyncClient:
+    """The client every probe uses: no redirects, bounded time, identifiable, and under
+    ``guard``; no proxy from the environment (the address checked is the one used)."""
+    return guarded_client(
+        guard,
+        timeout=TIMEOUT_SECONDS,
+        follow_redirects=False,
+        headers={"User-Agent": USER_AGENT},
+        trust_env=guard is None,
     )
 
 
@@ -422,6 +434,8 @@ async def http_check(
     except httpx2.TimeoutException:
         return Status.DOWN, "no response in time"
     except httpx2.ConnectError as exc:
+        if isinstance(exc.__cause__, EgressRefused):
+            return Status.UNKNOWN, str(exc.__cause__)
         return Status.DOWN, _connect_reason(exc)
     except httpx2.HTTPError as exc:
         return Status.DOWN, f"request failed ({type(exc).__name__})"
@@ -435,11 +449,13 @@ async def http_check(
     return Status.HEALTHY, text
 
 
-async def tcp_check(host: str, port: int) -> tuple[Status, str]:
+async def tcp_check(host: str, port: int, guard: EgressGuard | None = None) -> tuple[Status, str]:
     """Open a TCP connection and close it at once; nothing is sent."""
     started = time.monotonic()
     try:
-        _, writer = await asyncio.open_connection(host, port)
+        _, writer = await open_connection(guard, host, port)
+    except EgressRefused as exc:
+        return Status.UNKNOWN, str(exc)
     except socket.gaierror:
         return Status.DOWN, "does not resolve"
     except ConnectionRefusedError:

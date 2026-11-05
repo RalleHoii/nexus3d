@@ -2125,6 +2125,70 @@
         "title": "DockerSourceConfig",
         "type": "object"
       },
+      "EgressSetting": {
+        "description": "Where checks, alert channels and the AI may connect besides the internet; some\naddresses never (link-local, metadata, Nexus3d itself, its internal services).",
+        "properties": {
+          "lan": {
+            "title": "Lan",
+            "type": "boolean"
+          },
+          "lan_pinned": {
+            "default": false,
+            "title": "Lan Pinned",
+            "type": "boolean"
+          },
+          "loopback": {
+            "title": "Loopback",
+            "type": "boolean"
+          },
+          "loopback_pinned": {
+            "default": false,
+            "title": "Loopback Pinned",
+            "type": "boolean"
+          },
+          "networks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Networks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "lan",
+          "loopback",
+          "networks"
+        ],
+        "title": "EgressSetting",
+        "type": "object"
+      },
+      "EgressUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "lan": {
+            "title": "Lan",
+            "type": "boolean"
+          },
+          "loopback": {
+            "title": "Loopback",
+            "type": "boolean"
+          },
+          "networks": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Networks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "lan",
+          "loopback"
+        ],
+        "title": "EgressUpdate",
+        "type": "object"
+      },
       "EndpointConfig": {
         "additionalProperties": false,
         "properties": {
@@ -6341,6 +6405,16 @@
           },
           "demo": {
             "$ref": "#/components/schemas/DemoSetting"
+          },
+          "egress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EgressSetting"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "file_sources": {
             "items": {
@@ -15511,6 +15585,82 @@
           }
         },
         "summary": "Set Demo",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/egress": {
+      "put": {
+        "description": "Where checks, alert channels and the AI may connect (finding 1 of 2026-11-05):\nprivate networks (optionally only those listed) and this machine. Administrators\nonly; a part fixed by the operator cannot be changed.",
+        "operationId": "setEgress",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EgressUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Set Egress",
         "tags": [
           "settings"
         ]

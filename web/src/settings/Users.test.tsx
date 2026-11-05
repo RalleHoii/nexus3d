@@ -166,6 +166,25 @@ describe("the security panel", () => {
     expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
   });
 
+  it("lets administrators choose what checks may reach (finding 1 of 2026-11-05)", async () => {
+    renderPanel(<SecurityPanel settings={settings} submitLabel="Save" />);
+    const section = screen.getByRole("region", { name: "Outbound checks" });
+    expect(within(section).getByLabelText<HTMLInputElement>(/Private networks/).checked).toBe(true);
+    expect(within(section).getByLabelText<HTMLInputElement>(/This machine/).checked).toBe(false);
+    fireEvent.click(within(section).getByLabelText(/This machine/));
+    fireEvent.change(within(section).getByLabelText(/Only these private networks/), {
+      target: { value: "192.168.1.0/24\n10.0.0.0/8" },
+    });
+    fireEvent.click(within(section).getByRole("button", { name: "Save rules" }));
+    await waitFor(() => {
+      expect(calls.find((c) => c.url === "/api/v1/settings/egress")?.body).toEqual({
+        lan: true,
+        loopback: true,
+        networks: ["192.168.1.0/24", "10.0.0.0/8"],
+      });
+    });
+  });
+
   it("shows a requirement fixed by the server", () => {
     renderPanel(<SecurityPanel settings={{ ...settings, require_2fa_admins: true, require_2fa_pinned: true }} submitLabel="Save" />);
     expect(screen.getByText(/NEXUS3D_REQUIRE_2FA_ADMINS/)).toBeDefined();

@@ -270,7 +270,12 @@ def test_the_operators_file_may_use_anchors(tmp_path: Path) -> None:
 @pytest.fixture
 def console(database_url: str, clock: FixedClock) -> Iterator[TestClient]:
     settings = Settings.model_validate(
-        {"database_url": database_url, "sync_interval_seconds": 3600, "setup_token": SETUP_TOKEN}
+        {
+            "database_url": database_url,
+            "sync_interval_seconds": 3600,
+            "setup_token": SETUP_TOKEN,
+            "egress_loopback": True,  # the checked ports are on 127.0.0.1
+        }
     )
     with TestClient(create_app(settings, SystemClock())) as client:
         sign_in(client)

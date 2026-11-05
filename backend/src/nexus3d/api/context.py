@@ -19,6 +19,7 @@ from nexus3d.db import SessionFactory
 from nexus3d.diagnosis.service import DiagnosisService
 from nexus3d.domain import Capability, CheckRecord, Load
 from nexus3d.domain.clock import Clock
+from nexus3d.domain.egress import EgressGuard
 from nexus3d.incidents.broadcast import Broadcaster
 from nexus3d.push.service import PushService
 from nexus3d.rehearsal.player import Player
@@ -77,6 +78,10 @@ class Pinned:
     """``NEXUS3D_BACKUP_*``: the automatic database copies."""
     ai: bool = False
     """``NEXUS3D_AI_ENABLED``: whether the console uses AI at all (ADR 0026)."""
+    egress_lan: bool = False
+    """``NEXUS3D_EGRESS_LAN``: whether checks may reach private networks."""
+    egress_loopback: bool = False
+    """``NEXUS3D_EGRESS_LOOPBACK``: whether checks may reach this machine."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,6 +132,8 @@ class AppContext:
     """``NEXUS3D_METRICS_TOKEN``: ``/api/v1/metrics`` answers only with it."""
     """``NEXUS3D_WEBAUTHN_RP_ID``; default: the host the console is served from."""
     writes: asyncio.Lock = field(default_factory=asyncio.Lock)
+    egress: EgressGuard = field(default_factory=EgressGuard)
+    """Where checks, alert channels and the AI may connect (finding 1 of 2026-11-05)."""
     """Settings changes wait here, not in a worker thread holding a connection."""
 
 

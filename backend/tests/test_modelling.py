@@ -154,6 +154,7 @@ def console(tmp_path: Path) -> Iterator[TestClient]:
             "database_url": f"sqlite:///{tmp_path / 'n.db'}",
             "sync_interval_seconds": 3600,
             "setup_token": SETUP_TOKEN,
+            "egress_loopback": True,  # test sites listen on 127.0.0.1
             "config": config,
             "demo": False,
         }

@@ -194,6 +194,16 @@ your router's web port). When that fails, it opens one incident "Nexus3d cannot 
 its targets" and sends one message; what it could not check shows as unknown, not
 down.
 
+**What checks may reach** (Settings → Security, administrators only): websites, checks
+by hand, alert channels with a server of their own and the AI's address go out from
+where Nexus3d runs. The internet and private networks (your LAN) are allowed; "This
+machine" (127.0.0.1, a local model or mail relay) only when you tick it; you can narrow
+private networks to a list (`192.168.1.0/24`). Never allowed: link-local and cloud
+metadata addresses (169.254.169.254), multicast, Nexus3d's own port and its socket
+proxy. A check that is not allowed shows *unknown: not checked* and raises no alert.
+`NEXUS3D_EGRESS_LAN` and `NEXUS3D_EGRESS_LOOPBACK` (`true`/`false`) fix the two choices
+(ADR 0035).
+
 ## 2b. Devices and services by hand
 
 Routers, switches, a NAS or services without an API: **+ Add → Device or service**,

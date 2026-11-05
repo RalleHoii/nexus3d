@@ -27,6 +27,7 @@ from nexus3d.alerts.models import (
 from nexus3d.alerts.service import AlertService, secret_name
 from nexus3d.api import scope as area
 from nexus3d.api.context import AppContext, ContextDep, SessionDep
+from nexus3d.api.egress import refuse_target, url_target
 from nexus3d.api.problems import PROBLEM_RESPONSES
 from nexus3d.api.security import AdminDep, CurrentUser, OperatorDep, UserDep
 from nexus3d.audit.log import record
@@ -456,6 +457,13 @@ def _checked(
                 raise ValueError("without TLS no password is sent: choose starttls or tls")
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
+    # A channel with an address of its own: not one the egress rules refuse (finding 1).
+    if body.kind is ChannelKind.EMAIL:
+        refuse_target(context.egress, "mail server", str(settings["host"]), int(settings["port"]))
+    elif body.kind in (ChannelKind.NTFY, ChannelKind.GOTIFY) and (
+        found := url_target(str(settings.get("url", "")))
+    ):
+        refuse_target(context.egress, f"{body.kind.value} server", *found)
     return settings, secret
 
 

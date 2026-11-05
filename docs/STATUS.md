@@ -1023,6 +1023,21 @@ words were shown as they were.
 - Tests: every `pattern` in the console is compiled with the `v` flag; a channel
   typed as "My Phone" is sent as "my-phone"; both fail without the fix.
 
+### Findings of the test against a real installation (2026-11-05), point 1 (SSRF)
+
+Checks could reach 127.0.0.1:8000, `socket-proxy:2375`, 169.254.169.254 and any LAN
+address. New: `nexus3d.domain.egress` (rules, `EgressGuard` with the policy in force),
+`nexus3d.net` (an httpx transport, TCP/TLS connections and SMTP to the checked address),
+`nexus3d.egress` (the policy from Settings → Security, `NEXUS3D_EGRESS_LAN`,
+`NEXUS3D_EGRESS_LOOPBACK`, Nexus3d's own port and addresses, the internal services'
+networks from `/proc/net/route`). One guard in `main.py` for the probes and checks by
+hand (`build_connector`), the alert service (HTTP and mail) and the AI's client; the
+settings API refuses refused targets when saved (`nexus3d.api.egress`) and has
+`PUT /settings/egress` for administrators. Settings → Security has "What checks may
+reach". Tests run with loopback allowed (their servers are on 127.0.0.1); the e2e
+backend sets `NEXUS3D_EGRESS_LOOPBACK`. ADR 0035, threat model T42. Tests:
+`test_egress.py`, `Users.test.tsx` (the panel), `deliveryHint.test.ts`.
+
 ### Findings of the test against a real installation (2026-11-05), point 2
 
 A time-out was down without a second try (after the CI fix that dropped second tries

@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     the current key at start."""
 
     metrics_token: SecretStr | None = None
+    egress_lan: bool | None = None
+    """Fixes Settings → Security → private networks (checks, channels, AI)."""
+    egress_loopback: bool | None = None
+    """Fixes Settings → Security → this machine (never Nexus3d's own port)."""
     api_docs: bool = False
     """Describe the API at ``/api/docs`` and ``/api/v1/openapi.json``, for signed-in
     administrators only. Off: no description is served at all."""

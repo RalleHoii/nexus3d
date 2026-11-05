@@ -1,8 +1,10 @@
 """Builds the configured AI assistant provider (composition, ADR 0012, ADR 0015)."""
 
+from nexus3d.domain.egress import EgressGuard
 from nexus3d.llm import LLMProvider
 from nexus3d.llm.anthropic import DEFAULT_MODEL, AnthropicProvider
 from nexus3d.llm.openai_compatible import OpenAICompatibleProvider
+from nexus3d.net import guarded_client
 from nexus3d.preferences.store import AssistantPreference
 from nexus3d.settings import Settings
 
@@ -16,6 +18,7 @@ def build_assistant(
     settings: Settings,
     preference: AssistantPreference | None = None,
     api_key: str | None = None,
+    guard: EgressGuard | None = None,
 ) -> LLMProvider | None:
     """The configured model provider, or None for rule-based reports only. The
     environment wins; otherwise the console's choice (``preference``, ``api_key``)."""
@@ -46,5 +49,7 @@ def build_assistant(
             max_output_tokens=settings.llm_max_output_tokens,
             timeout_seconds=timeout,
             require_zdr=zdr,
+            # Its own address (a local model, a gateway): under the egress rules.
+            http_client=guarded_client(guard, timeout=timeout) if guard else None,
         )
     return None

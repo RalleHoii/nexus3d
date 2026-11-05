@@ -31,6 +31,7 @@ from nexus3d.connectors.probe import (
 )
 from nexus3d.domain import AttributeValue, Capability, CheckRecord, ResourceType, Status
 from nexus3d.domain.clock import Clock
+from nexus3d.domain.egress import EgressGuard
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,11 +73,13 @@ class ManualConnector(Connector):
         http_client: httpx2.AsyncClient | None = None,
         confirm_after: int = CONFIRM_AFTER,
         retry_seconds: float | None = None,
+        guard: EgressGuard | None = None,
     ) -> None:
         self._entries = list(entries)
         self._clock = clock
         self._ttl = ttl_seconds
-        self._client = http_client or probe_client()
+        self._guard = guard
+        self._client = http_client or probe_client(guard)
         self._slots = asyncio.Semaphore(MAX_PARALLEL)
         self._rounds = CheckRounds()
         self._confirm = Confirmations(confirm_after, retry_seconds)
@@ -135,7 +138,7 @@ class ManualConnector(Connector):
     async def _check(self, check: ManualCheck) -> tuple[Status, str]:
         if check.kind == "http":
             return await http_check(self._client, check.url, check.expect_status)
-        return await tcp_check(check.host, check.port)
+        return await tcp_check(check.host, check.port, self._guard)
 
     async def close(self) -> None:
         await self._client.aclose()

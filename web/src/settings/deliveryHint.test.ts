@@ -14,6 +14,7 @@ it("explains every code the server sends", () => {
     "rate_limited",
     "timeout",
     "connect",
+    "not_allowed",
     "tls",
     "invalid_url",
     "no_secret",

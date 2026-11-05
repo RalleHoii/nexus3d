@@ -1963,6 +1963,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings/egress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Egress
+         * @description Where checks, alert channels and the AI may connect (finding 1 of 2026-11-05):
+         *     private networks (optionally only those listed) and this machine. Administrators
+         *     only; a part fixed by the operator cannot be changed.
+         */
+        put: operations["setEgress"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings/export": {
         parameters: {
             query?: never;
@@ -3075,6 +3097,38 @@ export interface components {
             url: string;
             /** Zone */
             zone?: string | null;
+        };
+        /**
+         * EgressSetting
+         * @description Where checks, alert channels and the AI may connect besides the internet; some
+         *     addresses never (link-local, metadata, Nexus3d itself, its internal services).
+         */
+        EgressSetting: {
+            /** Lan */
+            lan: boolean;
+            /**
+             * Lan Pinned
+             * @default false
+             */
+            lan_pinned: boolean;
+            /** Loopback */
+            loopback: boolean;
+            /**
+             * Loopback Pinned
+             * @default false
+             */
+            loopback_pinned: boolean;
+            /** Networks */
+            networks: string[];
+        };
+        /** EgressUpdate */
+        EgressUpdate: {
+            /** Lan */
+            lan: boolean;
+            /** Loopback */
+            loopback: boolean;
+            /** Networks */
+            networks?: string[];
         };
         /** EndpointConfig */
         EndpointConfig: {
@@ -4640,6 +4694,7 @@ export interface components {
             appearance: components["schemas"]["AppearanceSetting"];
             assistant: components["schemas"]["AssistantSetting"];
             demo: components["schemas"]["DemoSetting"];
+            egress?: components["schemas"]["EgressSetting"] | null;
             /** File Sources */
             file_sources: (components["schemas"]["ProbeSourceConfig"] | components["schemas"]["DockerSourceConfig"] | components["schemas"]["AgentSourceConfig"] | components["schemas"]["ManualSourceConfig"] | components["schemas"]["ProxmoxSourceConfig"])[];
             /** Onboarding Done */
@@ -11321,6 +11376,70 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["DemoUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsView"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    setEgress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EgressUpdate"];
             };
         };
         responses: {

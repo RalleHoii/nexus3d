@@ -37,6 +37,7 @@ from nexus3d.config import (
     check_scenarios,
     check_zones,
 )
+from nexus3d.domain.egress import parse_networks
 from nexus3d.llm.openai_compatible import ZDR_HOSTS, validate_base_url
 from nexus3d.preferences.models import SettingRow
 from nexus3d.vault import Vault
@@ -91,6 +92,24 @@ class AssistantPreference(_Strict):
         return self
 
 
+class EgressPreference(_Strict):
+    """Where checks, alert channels and the AI may connect besides the internet (finding
+    1 of 2026-11-05); administrators only. Some addresses are never allowed
+    (``nexus3d.domain.egress``)."""
+
+    lan: bool = True
+    """Private networks (RFC 1918, ULA, shared address space)."""
+    loopback: bool = False
+    """The machine Nexus3d runs on (never Nexus3d's own port)."""
+    networks: list[str] = Field(default_factory=list, max_length=50)
+    """If any, only these private networks (``192.168.1.0/24``)."""
+
+    @field_validator("networks")
+    @classmethod
+    def _networks(cls, values: list[str]) -> list[str]:
+        return [str(n) for n in parse_networks(values)]
+
+
 class BackupPreference(ExportedBackup):
     """Automatic copies of the database (phase 2 plan §9.2), set in the console."""
 
@@ -124,6 +143,7 @@ class Preferences(_Strict):
     require_2fa_admins: bool = False
     """Administrators must set up a second factor before anything else (ADR 0021)."""
     backup: BackupPreference = Field(default_factory=BackupPreference)
+    egress: EgressPreference = Field(default_factory=EgressPreference)
     ai_enabled: bool = True
     """Off: no AI anywhere in the console; the assistant's settings stay (ADR 0026)."""
     assistant_notes: Notes | None = None

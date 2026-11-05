@@ -45,6 +45,7 @@ from nexus3d.db import (
 from nexus3d.diagnosis.service import DiagnosisService
 from nexus3d.domain import AuditAction, AuditOutcome
 from nexus3d.domain.clock import Clock, SystemClock
+from nexus3d.domain.egress import EgressGuard
 from nexus3d.history.retention import Keep, prune
 from nexus3d.incidents.broadcast import Broadcaster
 from nexus3d.llm import LLMProvider
@@ -181,6 +182,9 @@ def create_app(
             age = runtime.round_age()
             return age if age > stall else None
 
+        # Where checks, alert channels and the AI may connect (finding 1 of 2026-11-05);
+        # its policy follows Settings → Security.
+        guard = EgressGuard()
         alerts = AlertService(
             factory,
             clock,
@@ -189,6 +193,7 @@ def create_app(
             webhook_hosts=settings.alert_webhook_hosts,
             stalled=stalled,
             public_url=settings.public_url,
+            guard=guard,
         )
         runtime.listeners.append(alerts.kick)
         agents = AgentHub(factory, clock, on_change=runtime.refresh)
@@ -226,6 +231,7 @@ def create_app(
             assistant=assistant,
             agents=agents,
             backups=backups,
+            guard=guard,
         )
         await wiring.apply(refresh=False)
         setup_token = SetupToken(settings.setup_token)
@@ -238,6 +244,7 @@ def create_app(
                     setup_token.value,
                 )
         app.state.context = AppContext(
+            egress=guard,
             session_factory=factory,
             clock=clock,
             live=live,

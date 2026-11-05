@@ -58,6 +58,9 @@ export default defineConfig({
         NEXUS3D_DATABASE_URL: `sqlite:///${database}`,
         NEXUS3D_DEMO: "true",
         NEXUS3D_SETUP_TOKEN: SETUP_TOKEN,
+        // The test sinks (mail, webhooks, a model) and the checked sites run on this
+        // machine; the egress rules refuse it by default (finding 1 of 2026-11-05).
+        NEXUS3D_EGRESS_LOOPBACK: "true",
         // Alerts: evaluated every second; a Slack-compatible webhook on this machine.
         NEXUS3D_ALERT_INTERVAL_SECONDS: "1",
         NEXUS3D_ALERT_WEBHOOK_HOSTS: JSON.stringify([`127.0.0.1:${String(SINK.webhook)}`]),

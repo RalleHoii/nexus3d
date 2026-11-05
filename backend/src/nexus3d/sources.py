@@ -37,6 +37,7 @@ from nexus3d.connectors.tls import tls_failure
 from nexus3d.db import SessionFactory, transaction
 from nexus3d.domain import Capability, CheckRecord, EventKind, Load, RelationType, SyncErrorCode
 from nexus3d.domain.clock import Clock
+from nexus3d.domain.egress import EgressGuard
 from nexus3d.history.queries import record_load
 from nexus3d.incidents.broadcast import Broadcaster
 from nexus3d.incidents.detection import evaluate, track_observer
@@ -120,8 +121,10 @@ def build_connector(
     agents: AgentHub | None = None,
     neighbourhood: Neighbourhood | None = None,
     secret: str | None = None,
+    guard: EgressGuard | None = None,
 ) -> Connector:
-    """``secret``: the source's token secret, for sources that use one (ADR 0031)."""
+    """``secret``: the source's token secret, for sources that use one (ADR 0031).
+    ``guard``: where the checks of websites and of resources by hand may connect."""
     if isinstance(source, ProbeSourceConfig):
         endpoints = [
             ProbeEndpoint(
@@ -134,7 +137,9 @@ def build_connector(
             )
             for e in source.endpoints
         ]
-        return ProbeConnector(endpoints, clock, ttl_seconds=ttl, confirm_after=source.confirm_after)
+        return ProbeConnector(
+            endpoints, clock, ttl_seconds=ttl, confirm_after=source.confirm_after, guard=guard
+        )
     if isinstance(source, ManualSourceConfig):
         entries = [
             ManualEntry(
@@ -155,7 +160,9 @@ def build_connector(
             )
             for r in source.resources
         ]
-        return ManualConnector(entries, clock, ttl_seconds=ttl, confirm_after=source.confirm_after)
+        return ManualConnector(
+            entries, clock, ttl_seconds=ttl, confirm_after=source.confirm_after, guard=guard
+        )
     if isinstance(source, AgentSourceConfig):
         if agents is None:
             raise ValueError("agent sources need the agent hub")

@@ -46,6 +46,7 @@ from nexus3d.preferences.portable import (
 from nexus3d.preferences.store import (
     AssistantPreference,
     Effort,
+    EgressPreference,
     Preferences,
     Provider,
 )
@@ -101,6 +102,18 @@ class ProxySetting(BaseModel):
     """This request came through a proxy (it carries ``X-Forwarded-For``)."""
 
 
+class EgressSetting(BaseModel):
+    """Where checks, alert channels and the AI may connect besides the internet; some
+    addresses never (link-local, metadata, Nexus3d itself, its internal services)."""
+
+    lan: bool
+    loopback: bool
+    networks: list[str]
+    lan_pinned: bool = False
+    loopback_pinned: bool = False
+    """Fixed by ``NEXUS3D_EGRESS_LAN`` / ``NEXUS3D_EGRESS_LOOPBACK``."""
+
+
 class SettingsView(BaseModel):
     demo: DemoSetting
     sources: list[SourceConfig]
@@ -124,6 +137,7 @@ class SettingsView(BaseModel):
     tokens: list[str] = Field(default_factory=list)
     """Sources with a token stored (ADR 0031); the secrets are never returned.
     Administrators only."""
+    egress: EgressSetting | None = None
 
 
 class _Update(BaseModel):
@@ -181,6 +195,12 @@ class SecurityUpdate(_Update):
     require_2fa_admins: bool
 
 
+class EgressUpdate(_Update):
+    lan: bool
+    loopback: bool
+    networks: list[str] = Field(default_factory=list, max_length=50)
+
+
 class ImportRequest(_Update):
     content: str = Field(max_length=1_100_000)
     """The exported YAML (or JSON) document."""
@@ -218,6 +238,17 @@ def _scoped(p: Preferences, user: CurrentUser, refs: set[str] | None) -> list[So
             if endpoints:
                 out.append(s.model_copy(update={"endpoints": endpoints}))
     return out
+
+
+def _egress(context: AppContext) -> EgressSetting:
+    policy = context.egress.policy
+    return EgressSetting(
+        lan=policy.lan,
+        loopback=policy.loopback,
+        networks=[str(n) for n in policy.networks],
+        lan_pinned=context.pinned.egress_lan,
+        loopback_pinned=context.pinned.egress_loopback,
+    )
 
 
 def _view(context: AppContext, request: Request, user: CurrentUser | None = None) -> SettingsView:
@@ -261,6 +292,7 @@ def _view(context: AppContext, request: Request, user: CurrentUser | None = None
             revision=store.revision(preferences),
             require_2fa_admins=context.pinned.require_2fa or preferences.require_2fa_admins,
             require_2fa_pinned=context.pinned.require_2fa,
+            egress=_egress(context),
         )
     pinned = context.pinned
     assistant = preferences.assistant
@@ -295,6 +327,7 @@ def _view(context: AppContext, request: Request, user: CurrentUser | None = None
         revision=store.revision(preferences),
         require_2fa_admins=context.pinned.require_2fa or preferences.require_2fa_admins,
         require_2fa_pinned=context.pinned.require_2fa,
+        egress=_egress(context),
     )
 
 
@@ -642,6 +675,35 @@ async def set_security(
             + " for administrators",
         ),
         reconfigure=False,
+    )
+    return _view(context, request)
+
+
+@router.put("/egress", operation_id="setEgress")
+async def set_egress(
+    body: EgressUpdate, context: ContextDep, user: AdminDep, request: Request
+) -> SettingsView:
+    """Where checks, alert channels and the AI may connect (finding 1 of 2026-11-05):
+    private networks (optionally only those listed) and this machine. Administrators
+    only; a part fixed by the operator cannot be changed."""
+    effective = context.egress.policy
+    if context.pinned.egress_lan and body.lan != effective.lan:
+        raise HTTPException(409, "Set by the operator (NEXUS3D_EGRESS_LAN)")
+    if context.pinned.egress_loopback and body.loopback != effective.loopback:
+        raise HTTPException(409, "Set by the operator (NEXUS3D_EGRESS_LOOPBACK)")
+    try:
+        chosen = EgressPreference(lan=body.lan, loopback=body.loopback, networks=body.networks)
+    except ValidationError as exc:
+        raise HTTPException(422, first_error(exc)) from None
+    networks = ", ".join(chosen.networks) or "all"
+    await apply_change(
+        context,
+        user,
+        lambda p, _: Changed(
+            p.model_copy(update={"egress": chosen}),
+            f"checks may reach private networks: {'yes' if chosen.lan else 'no'} "
+            f"({networks}), this machine: {'yes' if chosen.loopback else 'no'}",
+        ),
     )
     return _view(context, request)
 

@@ -22,6 +22,8 @@ import httpx2 as httpx
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from nexus3d.alerts.models import ChannelKind, MessageKind
+from nexus3d.domain.egress import EgressGuard, EgressRefused
+from nexus3d.net import GuardedSMTP, GuardedSMTPSSL
 
 # The HTTP client logs every request URL at INFO; a webhook URL or a Telegram URL is a
 # secret (ADR 0023). Only warnings and errors are logged, and those name no URL.
@@ -342,9 +344,21 @@ async def send(
     secret: str | None,
     message: Message,
     http: httpx.AsyncClient,
+    guard: EgressGuard | None = None,
 ) -> None:
+    """``guard``: where a channel with an address of its own (mail server, ntfy, Gotify,
+    webhooks) may connect; ``http`` must be under the same guard."""
     if kind is ChannelKind.EMAIL:
-        await asyncio.to_thread(_send_mail, EmailSettings.model_validate(settings), secret, message)
+        mail = EmailSettings.model_validate(settings)
+        address = mail.host
+        if guard is not None:
+            try:
+                address = await guard.resolve(mail.host, mail.port)
+            except EgressRefused:
+                raise DeliveryError("not_allowed") from None
+            except OSError:
+                raise DeliveryError("connect") from None
+        await asyncio.to_thread(_send_mail, mail, secret, message, address)
         return
     if kind is ChannelKind.NTFY:  # a token only for topics with access control
         await _post(http, *ntfy_request(str(settings.get("url", "")), secret, message))
@@ -466,8 +480,12 @@ async def _post(
         raise DeliveryError("timeout") from None
     except httpx.InvalidURL:
         raise DeliveryError("invalid_url") from None
-    except httpx.HTTPError:
+    except httpx.ConnectError as exc:
+        if isinstance(exc.__cause__, EgressRefused):
+            raise DeliveryError("not_allowed") from None
         raise DeliveryError("connect") from None  # the URL holds the secret: not logged
+    except httpx.HTTPError:
+        raise DeliveryError("connect") from None
     if not 200 <= response.status_code < 300:
         raise DeliveryError(failed(response) if failed else f"http_{response.status_code}")
 
@@ -477,7 +495,12 @@ def tls_context() -> ssl.SSLContext:
     return ssl.create_default_context()
 
 
-def _send_mail(settings: EmailSettings, password: str | None, message: Message) -> None:
+def _send_mail(
+    settings: EmailSettings, password: str | None, message: Message, address: str | None = None
+) -> None:
+    """``address``: the checked address of the mail server to connect to (the name is
+    still used for TLS)."""
+    address = address or settings.host
     mail = EmailMessage()
     mail["Subject"] = clean(message.subject, 200)
     mail["From"] = settings.sender
@@ -488,11 +511,11 @@ def _send_mail(settings: EmailSettings, password: str | None, message: Message) 
     context = tls_context()
     try:
         if settings.tls == "tls":
-            client: smtplib.SMTP = smtplib.SMTP_SSL(
-                settings.host, settings.port, timeout=TIMEOUT_SECONDS, context=context
+            client: smtplib.SMTP = GuardedSMTPSSL(
+                address, settings.host, settings.port, TIMEOUT_SECONDS, context
             )
         else:
-            client = smtplib.SMTP(settings.host, settings.port, timeout=TIMEOUT_SECONDS)
+            client = GuardedSMTP(address, settings.host, settings.port, TIMEOUT_SECONDS)
         with client:
             if settings.tls == "starttls":
                 client.starttls(context=context)

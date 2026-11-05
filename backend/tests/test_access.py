@@ -62,6 +62,7 @@ REQUIRED: dict[tuple[str, str], str] = {
     ("PUT", "/api/v1/settings/onboarding"): "admin",
     ("PUT", "/api/v1/settings/proxy"): "admin",
     ("PUT", "/api/v1/settings/security"): "admin",
+    ("PUT", "/api/v1/settings/egress"): "admin",
     ("PUT", "/api/v1/settings/sources"): "admin",
     ("GET", "/api/v1/simulation"): "viewer",
     ("DELETE", "/api/v1/simulation/faults"): "operator",

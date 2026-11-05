@@ -388,6 +388,8 @@ export const api = {
     request<InvitationCreated>("POST", "/api/v1/invitations", undefined, invitation),
   revokeInvitation: (invitationId: string) =>
     request<undefined>("DELETE", `/api/v1/invitations/${id(invitationId)}`),
+  setEgress: (egress: { lan: boolean; loopback: boolean; networks: string[] }) =>
+    request<ConsoleSettings>("PUT", "/api/v1/settings/egress", undefined, egress),
   setSecurity: (requireAdmins: boolean) =>
     request<ConsoleSettings>("PUT", "/api/v1/settings/security", undefined, {
       require_2fa_admins: requireAdmins,

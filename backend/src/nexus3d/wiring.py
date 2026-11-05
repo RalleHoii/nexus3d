@@ -20,6 +20,8 @@ from nexus3d.connectors.discovery import Neighbourhood
 from nexus3d.db import SessionFactory
 from nexus3d.diagnosis.service import DiagnosisService
 from nexus3d.domain.clock import Clock
+from nexus3d.domain.egress import Address, EgressGuard, Network
+from nexus3d.egress import internal_networks, own_addresses, policy_of
 from nexus3d.llm import Gated, LLMProvider
 from nexus3d.preferences import store
 from nexus3d.settings import Settings
@@ -53,6 +55,8 @@ def pinned(settings: Settings) -> Pinned:
         require_2fa=settings.require_2fa_admins,
         backup=backup_pinned(settings),
         ai="ai_enabled" in settings.model_fields_set,
+        egress_lan=settings.egress_lan is not None,
+        egress_loopback=settings.egress_loopback is not None,
     )
 
 
@@ -70,6 +74,7 @@ class Wiring:
         assistant: LLMProvider | None = None,
         agents: AgentHub | None = None,
         backups: BackupService | None = None,
+        guard: EgressGuard | None = None,
     ) -> None:
         """``assistant`` replaces the configured provider (tests, evaluation)."""
         self._agents = agents
@@ -90,6 +95,13 @@ class Wiring:
         self._lock = asyncio.Lock()
         self._tasks: set[asyncio.Task[object]] = set()
         self._draining: list[ConfiguredSource] = []
+        self.guard = guard or EgressGuard()
+        """Where checks, alert channels and the AI may connect (finding 1 of
+        2026-11-05); its policy is replaced in place when the settings change."""
+        self._itself: tuple[tuple[Network, ...], frozenset[Address]] | None = None
+
+    def _find_itself(self) -> tuple[tuple[Network, ...], frozenset[Address]]:
+        return internal_networks(), own_addresses(self._settings)
 
     def _load(self) -> tuple[store.Preferences, str | None]:
         with self._factory() as session:
@@ -113,6 +125,10 @@ class Wiring:
         """Rebuild from the stored settings; with ``refresh``, sync in the background."""
         async with self._lock:
             preferences, api_key = await asyncio.to_thread(self._load)
+            if self._itself is None:
+                self._itself = await asyncio.to_thread(self._find_itself)
+            internal, own = self._itself
+            self.guard.policy = policy_of(preferences.egress, self._settings, internal, own)
             demo = (
                 self._settings.demo
                 if self.pinned.demo or preferences.demo is None
@@ -158,6 +174,7 @@ class Wiring:
                             self._agents,
                             self.neighbourhood,
                             secret=tokens.get(name, (None, None))[0],
+                            guard=self.guard,
                         ),
                     )
                 sources.append(source)
@@ -197,7 +214,7 @@ class Wiring:
             self._live.ai_enabled = ai
             # Off: no provider at all, so nothing can reach one (ADR 0026).
             provider = self._assistant_override or build_assistant(
-                self._settings, preferences.assistant, api_key
+                self._settings, preferences.assistant, api_key, self.guard
             )
             # Off: no provider for new work, and work already running stops before its
             # next request to the old one.
