@@ -450,6 +450,15 @@ describe("Console", () => {
     expect(panel.querySelector("img")).toBeNull();
   });
 
+  it("shows names with markup as text (finding 10 of 2026-11-05)", async () => {
+    const name = '<b onmouseover="alert(1)">x</b> "quoted" <script>';
+    topology = { ...baseTopology, resources: [...baseTopology.resources, resource("9", name)] };
+    renderConsole();
+    const list = await screen.findByRole("table", { name: "Resources" });
+    expect(await within(list).findByText(name)).toBeDefined();
+    expect(document.querySelector("b, script")).toBeNull();
+  });
+
   it("closes the details with Escape and returns focus to the list", async () => {
     renderConsole();
     const item = await row("shop-api");

@@ -89,6 +89,11 @@ First version for self-hosters.
   signals, version and container count; down when the guest is stopped, degraded when
   Docker cannot be read; one entry in the list, the city, search, incidents and
   alerts; `merged: false` keeps two.
+- The topology view is grouped like the city: a district per zone (a node of its
+  own when a zone has several), resources without a zone by their source instead of
+  one "cross-zone" heap, and a block per guest with what runs on it, so a node with
+  fifty containers is no longer one long row. Block labels in the city move to
+  another corner when they would cover each other.
 - Checks, alert channels and the AI's address may no longer reach link-local and cloud
   metadata addresses, multicast, Nexus3d itself or its socket proxy; this machine only
   when an administrator allows it, private networks as administrators choose (Settings

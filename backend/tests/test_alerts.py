@@ -217,6 +217,60 @@ def test_each_service_gets_plain_text_without_mentions() -> None:
     assert str(seen[2].url) == f"https://api.telegram.org/bot{TOKEN}/sendMessage"
 
 
+def test_names_with_markup_reach_every_channel_as_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Finding 10 of 2026-11-05: < > " & in a name are never markup in a notification."""
+    name = '<b onclick="x">db</b> & <https://evil.example|click>'
+    message = _message(name)
+    seen: list[httpx.Request] = []
+    mails: list[Any] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"ok": True})
+
+    class Mailbox:
+        def __init__(self, *_: Any) -> None:
+            return None
+
+        def __enter__(self) -> "Mailbox":
+            return self
+
+        def __exit__(self, *_: object) -> None:
+            return None
+
+        def send_message(self, mail: Any) -> None:
+            mails.append(mail)
+
+    monkeypatch.setattr(ch, "GuardedSMTP", Mailbox)
+
+    async def run() -> None:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            await ch.send(ChannelKind.DISCORD, {}, DISCORD, message, http)
+            await ch.send(ChannelKind.SLACK, {}, SLACK, message, http)
+            await ch.send(ChannelKind.TELEGRAM, {"chat_id": "-100123"}, TOKEN, message, http)
+            await ch.send(
+                ChannelKind.NTFY, {"url": "https://ntfy.example/alerts"}, None, message, http
+            )
+            await ch.send(ChannelKind.GOTIFY, {"url": "https://gotify.example"}, "t", message, http)
+            mail = {"host": "192.0.2.25", "port": 25, "tls": "none"}
+            mail |= {"sender": "a@example.org", "recipients": ["b@example.org"]}
+            await ch.send(ChannelKind.EMAIL, mail, None, message, http)
+
+    import asyncio
+
+    asyncio.run(run())
+    discord, slack, telegram, ntfy, gotify = (json.loads(r.content) for r in seen)
+    assert re.search(r"(?<!\\)[<>\[\]()]", discord["content"]) is None
+    assert (
+        "<b" not in slack["text"] and "&lt;b onclick" in slack["text"] and slack["mrkdwn"] is False
+    )
+    assert "parse_mode" not in telegram and name in telegram["text"]
+    assert "markdown" not in ntfy and name in ntfy["title"]
+    assert gotify["extras"]["client::display"] == {"contentType": "text/plain"}
+    (mail,) = mails
+    assert mail.get_content_type() == "text/plain" and name in mail["Subject"]
+
+
 def test_failures_are_codes_without_the_secret() -> None:
     def refuse(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError(f"cannot reach {request.url}")

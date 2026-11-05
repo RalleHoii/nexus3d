@@ -390,6 +390,12 @@ export default function CityScene({
         centered: false,
         dimmed: false,
         priority: 85,
+        // Where its corner is taken by a neighbour's label, another corner of the block.
+        alternatives: [
+          { x: b.maxX - 2.2, y: BASE + PLATE, z: b.maxZ - 0.15 },
+          { x: b.minX + 0.2, y: BASE + PLATE, z: b.minZ + 0.6 },
+          { x: b.maxX - 2.2, y: BASE + PLATE, z: b.minZ + 0.6 },
+        ],
         content: (
           <span className="mono-label mt-0.5 inline-block rounded-sm bg-raised/85 px-1 normal-case text-fg">{b.name}</span>
         ),

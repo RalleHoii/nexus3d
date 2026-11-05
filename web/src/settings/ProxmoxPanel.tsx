@@ -13,7 +13,7 @@ interface Draft {
   ca: string;
   /** A new secret to store; empty keeps the stored one. */
   secret: string;
-  /** Where its nodes, VMs and containers stand in the views; empty: "cross-zone". */
+  /** Where its nodes, VMs and containers stand in the views; empty: grouped by the source. */
   zone: string;
   /** Changed by hand: no longer follows the name. */
   zoneTouched: boolean;
@@ -158,7 +158,7 @@ export function ProxmoxPanel({ settings, submitLabel, onSaved, onReload }: Panel
                 </div>
                 <TextField
                   label="Zone"
-                  placeholder="empty: shown as cross-zone"
+                  placeholder="empty: grouped by this source"
                   value={host.zone}
                   maxLength={100}
                   onChange={(e) => {

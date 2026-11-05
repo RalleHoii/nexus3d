@@ -329,7 +329,7 @@ one, and refuses any other certificate). The secret is stored encrypted, never s
 again and never exported; Nexus3d only sends `GET` to the version and the cluster's
 resources. VMs and containers appear running on their node, templates are left out.
 They stand in the zone chosen in the form (a new host proposes its own name; empty:
-"cross-zone").
+grouped by the source in the views, and listed as "cross-zone").
 
 If the source says *tls*, the certificate was refused, with the reason next to it:
 paste `/etc/pve/pve-root-ca.pem`, and use the address or name the node's certificate

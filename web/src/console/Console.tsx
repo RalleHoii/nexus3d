@@ -29,7 +29,6 @@ import type { MenuEntry } from "../ui/Menu";
 import { useSettings } from "../settings/useSettings";
 import { type Filters, isFiltering, matches, NO_FILTERS } from "../topology/filters";
 import { NamesContext, namesOf } from "../topology/names";
-import { SHARED_ZONE } from "../topology/layout";
 import { supportsWebGL } from "../scene/webgl";
 import { download } from "../ui/download";
 import { Menu } from "../ui/Menu";
@@ -725,8 +724,8 @@ function ConsoleView() {
                         setMenu({ kind: "resource", id, at });
                       }}
                       onZoneMenu={(zone, at) => {
-                        // Resources without a zone are drawn in a pseudo zone: none to fill in.
-                        setMenu({ kind: "zone", zone: zone === SHARED_ZONE ? null : zone, at });
+                        // null: resources without a zone, grouped by source; none to fill in.
+                        setMenu({ kind: "zone", zone, at });
                       }}
                       fitToken={fitToken}
                       focusIds={focusIds}

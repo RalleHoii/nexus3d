@@ -52,3 +52,6 @@ export const RELATION_VERB: Record<RelationType, { out: string; in: string }> = 
   connects_to: { out: "connects to", in: "used by" },
   member_of: { out: "member of", in: "has member" },
 };
+
+/** Shown for resources without a zone (e.g. a mesh network spanning zones). */
+export const SHARED_ZONE = "cross-zone";

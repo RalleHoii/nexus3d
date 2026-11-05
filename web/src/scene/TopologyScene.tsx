@@ -14,6 +14,7 @@ import { type Anchor, Animator, CameraRig,
 import { CLICK_SLOP, type Drag, type Point2, useRightClick } from "./gestures";
 import { type Palette, paletteOf } from "./palette";
 import { useNames } from "../topology/names";
+import { useSources } from "../api/queries";
 
 const NO_COLORS: ReadonlyMap<string, string> = new Map();
 const NO_ZONES: readonly string[] = [];
@@ -30,7 +31,7 @@ function Zones({ layout, palette, colors, onMenu }: {
   palette: Palette;
   /** Colours of zones declared with one (ADR 0017). */
   colors: ReadonlyMap<string, string>;
-  onMenu?: (zone: string, at: { x: number; y: number }) => void;
+  onMenu?: (zone: string | null, at: { x: number; y: number }) => void;
 }) {
   return (
     <>
@@ -40,21 +41,33 @@ function Zones({ layout, palette, colors, onMenu }: {
         const cx = (zone.minX + zone.maxX) / 2;
         const cz = (zone.minZ + zone.maxZ) / 2;
         return (
-          <group key={zone.name}>
+          <group key={zone.key}>
             <mesh
               position={[cx, -0.05, cz]}
               onContextMenu={(e) => {
                 e.stopPropagation();
-                onMenu?.(zone.name, { x: e.nativeEvent.clientX, y: e.nativeEvent.clientY });
+                onMenu?.(zone.zone, { x: e.nativeEvent.clientX, y: e.nativeEvent.clientY });
               }}
             >
               <boxGeometry args={[width, 0.1, depth]} />
               <meshStandardMaterial color={palette.plate} roughness={0.9} />
-              <Outline color={colors.get(zone.name) ?? palette.faint} />
+              <Outline color={(zone.zone && colors.get(zone.zone)) || palette.faint} />
             </mesh>
           </group>
         );
       })}
+      {layout.blocks.map((block) => (
+        // A guest and what runs on it, as in the city: a thin outline on the plate.
+        <mesh
+          key={block.key}
+          position={[(block.minX + block.maxX) / 2, 0.01, (block.minZ + block.maxZ) / 2]}
+          raycast={() => null}
+        >
+          <boxGeometry args={[block.maxX - block.minX, 0.02, block.maxZ - block.minZ]} />
+          <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+          <Outline color={palette.faint} />
+        </mesh>
+      ))}
     </>
   );
 }
@@ -178,9 +191,13 @@ export default function TopologyScene({
   const palette = useMemo(() => paletteOf(themeId), [themeId]);
   const animate = useMemo(() => !prefersReducedMotion(), []);
   const shownIds = focusIds ?? visibleIds;
+  // Resources without a zone are grouped by their source, as in the city.
+  const sources = useSources().data;
+  const sourceNames = useMemo(() => new Map((sources ?? []).map((s) => [s.id, s.name])), [sources]);
+  const sourceKinds = useMemo(() => new Map((sources ?? []).map((s) => [s.id, s.kind])), [sources]);
   const layout = useMemo(
-    () => computeLayout(topology.resources, declaredZones, topology.relations),
-    [topology.resources, declaredZones, topology.relations],
+    () => computeLayout(topology.resources, declaredZones, topology.relations, sourceNames, sourceKinds),
+    [topology.resources, declaredZones, topology.relations, sourceNames, sourceKinds],
   );
   const bounds = useMemo(
     () => ({ width: layout.width, depth: layout.depth, height: 2, empty: layout.positions.size === 0 }),
@@ -267,7 +284,7 @@ export default function TopologyScene({
 
   const anchors = useMemo(() => {
     const result: Anchor[] = layout.zones.map((zone) => ({
-      key: `zone:${zone.name}`,
+      key: `zone:${zone.key}`,
       x: zone.minX + 0.2,
       y: 0.02,
       z: zone.maxZ - 0.2,
@@ -275,8 +292,8 @@ export default function TopologyScene({
       dimmed: false,
       content: (
         <span className="mono-label flex items-center gap-1.5 pt-1 text-faint">
-          {zoneColors.get(zone.name) ? (
-            <span aria-hidden className="h-2 w-2 rounded-full" style={{ background: zoneColors.get(zone.name) }} />
+          {zone.zone && zoneColors.get(zone.zone) ? (
+            <span aria-hidden className="h-2 w-2 rounded-full" style={{ background: zoneColors.get(zone.zone) }} />
           ) : null}
           {zone.name}
         </span>

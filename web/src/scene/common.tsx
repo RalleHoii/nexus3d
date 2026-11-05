@@ -1,3 +1,4 @@
+import { type Box, firstFree } from "./placement";
 /**
  * What the 3D views share: labels pinned to the scene, the camera that fits the
  * whole picture, rendering on demand, right click versus right drag, dragging a
@@ -33,7 +34,11 @@ export interface Anchor {
   /** With priorities, a label that would cover one of higher priority is hidden
    * (decluttering); without, every label on screen is shown. */
   priority?: number;
+  /** Other places for the label, tried in turn when its own is taken (a block's
+   * other corners): it moves instead of being hidden. */
+  alternatives?: readonly { x: number; y: number; z: number }[];
 }
+
 
 export type AnchorElements = RefObject<Map<string, HTMLElement>>;
 
@@ -94,7 +99,7 @@ export function LabelProjector({
     sizes.current.clear();
   }, [anchors]);
   useFrame(({ camera, size }) => {
-    const placed: [number, number, number, number][] = [];
+    const placed: Box[] = [];
     const list = ordered ? [...(always ? anchors.filter((a) => a.key === always) : []), ...ordered] : anchors;
     const done = new Set<string>();
     for (const a of list) {
@@ -106,8 +111,8 @@ export function LabelProjector({
       const close = a.near === undefined || a.key === always || camera.position.distanceTo(v) < a.near;
       v.project(camera);
       let onScreen = close && v.z < 1 && Math.abs(v.x) <= 1.1 && Math.abs(v.y) <= 1.1;
-      const px = ((v.x + 1) / 2) * size.width;
-      const py = ((1 - v.y) / 2) * size.height;
+      let px = ((v.x + 1) / 2) * size.width;
+      let py = ((1 - v.y) / 2) * size.height;
       if (onScreen && ordered) {
         let wh = sizes.current.get(a.key);
         if (!wh) {
@@ -115,11 +120,24 @@ export function LabelProjector({
           sizes.current.set(a.key, wh);
         }
         const [w, h] = wh;
-        const left = a.centered ? px - w / 2 : px;
-        const top = a.centered ? py - h / 2 : py;
-        const box: [number, number, number, number] = [left - 2, top - 1, left + w + 2, top + h + 1];
-        if (placed.some((p) => box[0] < p[2] && p[0] < box[2] && box[1] < p[3] && p[1] < box[3])) onScreen = false;
-        else placed.push(box);
+        const boxAt = (x: number, y: number): Box => {
+          const left = a.centered ? x - w / 2 : x;
+          const top = a.centered ? y - h / 2 : y;
+          return [left - 2, top - 1, left + w + 2, top + h + 1];
+        };
+        // Its own place first, then the alternatives (projected the same way).
+        const spots: [number, number][] = [[px, py]];
+        for (const alt of a.alternatives ?? []) {
+          v.set(alt.x, alt.y, alt.z).project(camera);
+          if (v.z < 1) spots.push([((v.x + 1) / 2) * size.width, ((1 - v.y) / 2) * size.height]);
+        }
+        const free = firstFree(spots.map(([x, y]) => boxAt(x, y)), placed);
+        const spot = spots[free];
+        if (free < 0 || !spot) onScreen = false;
+        else {
+          [px, py] = spot;
+          placed.push(boxAt(px, py));
+        }
       }
       el.style.visibility = onScreen ? "visible" : "hidden";
       el.style.transform = `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px)${a.centered ? " translate(-50%, -50%)" : ""}`;

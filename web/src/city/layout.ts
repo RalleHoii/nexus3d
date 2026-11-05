@@ -1,7 +1,6 @@
 import type { Relation, Resource, ResourceType } from "../api/client";
 import { chain, composeProject, type Hierarchy, hierarchy } from "../topology/hierarchy";
-import { SHARED_ZONE } from "../topology/layout";
-import { LAYER_OF, LAYERS } from "../topology/vocabulary";
+import { LAYER_OF, LAYERS, SHARED_ZONE } from "../topology/vocabulary";
 
 /**
  * The city (ADR 0018): one district per zone, in a grid; resources without a zone get a
