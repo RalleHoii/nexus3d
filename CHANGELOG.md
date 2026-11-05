@@ -89,6 +89,8 @@ First version for self-hosters.
   signals, version and container count; down when the guest is stopped, degraded when
   Docker cannot be read; one entry in the list, the city, search, incidents and
   alerts; `merged: false` keeps two.
+- A check that timed out is tried again at once with a short limit before it is down
+  (15 s of such tries per round; past that, one more failed round confirms).
 - Before sign-in, the health check tells only its status (version and checks with a
   session or the metrics token); no `Server: uvicorn` header; no API description by
   default (`NEXUS3D_API_DOCS=true` gives administrators a plain reference without

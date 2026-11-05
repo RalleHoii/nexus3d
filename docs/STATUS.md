@@ -1023,6 +1023,16 @@ words were shown as they were.
 - Tests: every `pattern` in the console is compiled with the `v` flag; a channel
   typed as "My Phone" is sent as "my-phone"; both fail without the fix.
 
+### Findings of the test against a real installation (2026-11-05), point 2
+
+A time-out was down without a second try (after the CI fix that dropped second tries
+after time-outs). Now `Confirmations` gives it a second try at once with a 3 s limit
+(`SHORT_RETRY_SECONDS`) from a budget of 15 s per round of one source
+(`RETRY_BUDGET_SECONDS`, `start_round`); without budget, the failure stays unconfirmed
+until one more round fails. A quick failure keeps the 3 s pause and the full limit.
+`attempt` takes the time limit. ADR 0029 addendum. Tests: `test_confirmation.py`
+(short second try, budget used up).
+
 ### Findings of the test against a real installation (2026-11-05), points 3 to 5
 
 - **Cache (3):** the console's files outside `assets/` (`index.html`, the service

@@ -95,6 +95,7 @@ class ManualConnector(Connector):
     async def get_status(self) -> Sequence[StatusObservation]:
         """Results within the sync budget (see ``CheckRounds``)."""
         checked = [e for e in self._entries if e.check]
+        self._confirm.start_round()
         return await self._rounds.run(
             checked, lambda e: (e.name, e.check.kind if e.check else ""), self._run
         )
@@ -102,20 +103,21 @@ class ManualConnector(Connector):
     async def get_status_of(self, external_id: str) -> Sequence[StatusObservation]:
         return [await self._run(e) for e in self._entries if e.check and e.name == external_id]
 
-    async def _attempt(self, check: ManualCheck) -> tuple[Status, str]:
+    async def _attempt(self, check: ManualCheck, limit: float | None = None) -> tuple[Status, str]:
+        seconds = limit or TIMEOUT_SECONDS
         async with self._slots:
             try:
-                async with asyncio.timeout(TIMEOUT_SECONDS):
+                async with asyncio.timeout(seconds):
                     return await self._check(check)
             except TimeoutError:
-                return Status.DOWN, f"no complete answer within {TIMEOUT_SECONDS:.0f} s"
+                return Status.DOWN, f"no complete answer within {seconds:.0f} s"
 
     async def _run(self, entry: ManualEntry) -> StatusObservation:
         check = entry.check
         if check is None:  # callers only pass entries with a check
             raise ValueError(f"{entry.name} has no check")
         status, detail, unconfirmed = await self._confirm.check(
-            entry.name, check.kind, lambda: self._attempt(check), self._clock.now
+            entry.name, check.kind, lambda limit: self._attempt(check, limit), self._clock.now
         )
         return StatusObservation(
             external_id=entry.name,

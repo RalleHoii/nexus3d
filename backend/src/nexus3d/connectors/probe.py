@@ -48,9 +48,16 @@ CONFIRM_AFTER = 2
 RETRY_SECONDS = 3.0
 """A failed check is tried once more after this long; only both failing is a failure."""
 QUICK_FAILURE = 2.0
-"""Seconds: a failure faster than this (refused, reset) gets its second try; one that
-waited out its time limit does not (a blip is unlikely, and a second try would hold up
-the round, and every settings change behind it, as long again)."""
+"""Seconds: a failure faster than this (refused, reset) gets its second try after the
+pause, with the full time limit."""
+SHORT_RETRY_SECONDS = 3.0
+"""A failure that waited out its time limit gets a second try at once with this short
+limit (finding 2 of 2026-11-05: time-outs cause most false alarms), paid from the
+round's budget: a full second try held up the round, and every settings change behind
+it, for the whole limit again (CI, 2026-11-05)."""
+RETRY_BUDGET_SECONDS = 15.0
+"""Seconds of short second tries per round of one source: many dead targets cannot
+stretch a round. Without budget left, a failure is confirmed by one more failed round."""
 HISTORY = 10
 """Checks kept per resource for its details (memory only)."""
 
@@ -69,6 +76,17 @@ class Confirmations:
         self._retry = retry_seconds
         self._failures: dict[tuple[str, str], int] = {}
         self._history: dict[str, deque[CheckRecord]] = {}
+        self._budget = RETRY_BUDGET_SECONDS
+
+    def start_round(self) -> None:
+        """A new round of checks: the budget for short second tries is full again."""
+        self._budget = RETRY_BUDGET_SECONDS
+
+    def _afford(self, seconds: float) -> bool:
+        if self._budget < seconds:
+            return False
+        self._budget -= seconds
+        return True
 
     @property
     def retry_seconds(self) -> float:
@@ -78,27 +96,35 @@ class Confirmations:
         self,
         external_id: str,
         signal: str,
-        attempt: Callable[[], Awaitable[tuple[Status, str]]],
+        attempt: Callable[[float | None], Awaitable[tuple[Status, str]]],
         now: Callable[[], datetime],
         confirm_after: int | None = None,
     ) -> tuple[Status, str, bool]:
-        """Status, detail and whether the failure is unconfirmed. The second try runs
-        only when this failure would confirm "down", and only after a quick failure
-        (``QUICK_FAILURE``): a first failure is unconfirmed at once, and a check against
-        an address that does not answer is not held up for its time limit twice plus
-        the pause (CI, 2026-11-05: settings changes waited behind such rounds)."""
+        """Status, detail and whether the failure is unconfirmed. ``attempt`` takes a
+        time limit (None: its own). The second try runs only when this failure would
+        confirm "down" (a first failure is unconfirmed at once): after a quick failure
+        with the pause and the full limit, after a time-out at once with
+        ``SHORT_RETRY_SECONDS`` from the round's budget. Without budget left it is
+        confirmed by one more failed round instead."""
         started = time.monotonic()
-        status, detail = await attempt()
+        status, detail = await attempt(None)
         retried = False
         key = (external_id, signal)
         needed = max(1, confirm_after or self.confirm_after)
         confirms = self._failures.get(key, 0) + 1 >= needed
         quick = time.monotonic() - started < QUICK_FAILURE
-        if status is Status.DOWN and confirms and quick and self.retry_seconds >= 0:
-            if self.retry_seconds:
-                await asyncio.sleep(self.retry_seconds)
-            started, retried = time.monotonic(), True
-            status, detail = await attempt()
+        unchecked = False  # a confirming failure without its second try
+        if status is Status.DOWN and confirms and self.retry_seconds >= 0:
+            if quick:
+                if self.retry_seconds:
+                    await asyncio.sleep(self.retry_seconds)
+                started, retried = time.monotonic(), True
+                status, detail = await attempt(None)
+            elif self._afford(SHORT_RETRY_SECONDS):
+                started, retried = time.monotonic(), True
+                status, detail = await attempt(SHORT_RETRY_SECONDS)
+            else:
+                unchecked = True
         took = int((time.monotonic() - started) * 1000)
         history = self._history.setdefault(external_id, deque(maxlen=HISTORY))
         history.appendleft(CheckRecord(now(), signal, status, detail, took, retried))
@@ -106,8 +132,15 @@ class Confirmations:
             self._failures.pop(key, None)
             return status, (f"{detail} (on the second try)" if retried else detail), False
         failed = self._failures[key] = self._failures.get(key, 0) + 1
-        if failed >= needed:
+        if failed >= needed and not (unchecked and failed == needed):
             return Status.DOWN, detail, False
+        if unchecked:
+            return (
+                Status.DEGRADED,
+                f"not confirmed yet, {failed} of {needed} checks failed, no time for a "
+                f"second try this round: {detail}",
+                True,
+            )
         return (
             Status.DEGRADED,
             f"not confirmed yet, {failed} of {needed} checks failed: {detail}",
@@ -293,6 +326,7 @@ class ProbeConnector(Connector):
 
     async def get_status(self) -> Sequence[StatusObservation]:
         """Results within ``SYNC_BUDGET_SECONDS`` (see ``CheckRounds``)."""
+        self._confirm.start_round()
         return await self._rounds.run(
             self._checks(), lambda c: (c.external_id, c.signal), self._run
         )
@@ -300,21 +334,22 @@ class ProbeConnector(Connector):
     async def get_status_of(self, external_id: str) -> Sequence[StatusObservation]:
         return [await self._run(c) for c in self._checks() if c.external_id == external_id]
 
-    async def _attempt(self, check: _Check) -> tuple[Status, str]:
+    async def _attempt(self, check: _Check, limit: float | None = None) -> tuple[Status, str]:
+        seconds = limit or TIMEOUT_SECONDS
         async with self._slots:
             try:
                 # One limit for the whole check: a server trickling bytes cannot
                 # hold a slot longer than this.
-                async with asyncio.timeout(TIMEOUT_SECONDS):
+                async with asyncio.timeout(seconds):
                     return await self._check(check)
             except TimeoutError:
-                return Status.DOWN, f"no complete answer within {TIMEOUT_SECONDS:.0f} s"
+                return Status.DOWN, f"no complete answer within {seconds:.0f} s"
 
     async def _run(self, check: _Check) -> StatusObservation:
         status, detail, unconfirmed = await self._confirm.check(
             check.external_id,
             check.signal,
-            lambda: self._attempt(check),
+            lambda limit: self._attempt(check, limit),
             self._clock.now,
             check.endpoint.confirm_after,
         )

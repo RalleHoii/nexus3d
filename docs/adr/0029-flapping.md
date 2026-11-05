@@ -55,7 +55,13 @@ opened an incident. Decided at the maintainer's request:
   failure is unconfirmed anyway and needs no second try. And on 2026-11-05: only a
   quick failure (under 2 s: refused, reset) gets the second try; one that waited out
   its time limit does not, since a blip is unlikely and a second try would hold up
-  the round, and every settings change waiting behind it, as long again.
+  the round, and every settings change waiting behind it, as long again. Revised the
+  same day (finding 2 of the test against a real installation: time-outs cause most
+  false alarms, and one was down without a second try): a time-out gets its second
+  try at once with a **3 s** limit, paid from a budget of **15 s per round** of one
+  source; without budget left, one more failed round confirms instead. A quick failure
+  keeps the pause and the full limit. Either way it stays *degraded, unconfirmed*
+  (no alert) until confirmed.
 - **Confirmed in a row:** a target is down only after **2** failed rounds in a row
   (`confirm_after`, 1 to 10, per probe source and per endpoint, and per manual source).
   Until then it is *degraded, unconfirmed*: shown as such in every view, but it counts

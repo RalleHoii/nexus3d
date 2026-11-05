@@ -11,7 +11,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from nexus3d.connectors.base import InventorySnapshot, ResourceRecord, StatusObservation
-from nexus3d.connectors.probe import Confirmations, ProbeConnector, ProbeEndpoint
+from nexus3d.connectors.probe import (
+    SHORT_RETRY_SECONDS,
+    Confirmations,
+    ProbeConnector,
+    ProbeEndpoint,
+)
 from nexus3d.db import SessionFactory, transaction
 from nexus3d.domain import ResourceType, Status
 from nexus3d.domain.clock import FixedClock, SystemClock
@@ -31,7 +36,7 @@ def _rounds(*answers: Status, confirm_after: int = 2) -> list[tuple[Status, str,
     left = list(answers)
     confirmations = Confirmations(confirm_after, retry_seconds=0)
 
-    async def attempt() -> tuple[Status, str]:
+    async def attempt(_limit: float | None = None) -> tuple[Status, str]:
         return left.pop(0), "connection refused"
 
     async def run() -> list[tuple[Status, str, bool]]:
@@ -69,7 +74,7 @@ def test_a_first_failure_does_not_wait_for_a_second_try() -> None:
     confirmations = Confirmations(2, retry_seconds=30)
     tries = 0
 
-    async def attempt() -> tuple[Status, str]:
+    async def attempt(_limit: float | None = None) -> tuple[Status, str]:
         nonlocal tries
         tries += 1
         return Status.DOWN, "no answer"
@@ -85,7 +90,7 @@ def test_a_first_failure_does_not_wait_for_a_second_try() -> None:
 def test_confirm_after_one_is_down_at_once_and_the_last_checks_are_kept() -> None:
     confirmations = Confirmations(1, retry_seconds=-1)  # no second try either
 
-    async def attempt() -> tuple[Status, str]:
+    async def attempt(_limit: float | None = None) -> tuple[Status, str]:
         return Status.DOWN, "HTTP 503 in 12 ms"
 
     async def run() -> tuple[Status, str, bool]:
@@ -198,24 +203,57 @@ def test_the_details_list_the_last_checks(client: TestClient) -> None:
     )
 
 
-def test_a_failure_that_waited_out_its_time_limit_is_not_tried_again(
+def test_a_time_out_gets_a_short_second_try_from_the_rounds_budget(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A second try after a time-out would hold the round up as long again (CI,
-    2026-11-05); a quick failure (refused) still gets it."""
+    """Finding 2 of 2026-11-05: a time-out was down without a second try, and time-outs
+    cause most false alarms. Now it gets one at once with a short limit, paid from the
+    round's budget; a quick failure (refused) gets the full one after the pause."""
     monkeypatch.setattr("nexus3d.connectors.probe.QUICK_FAILURE", 0.05)
+    confirmations = Confirmations(1, retry_seconds=0)
+    limits: list[float | None] = []
+
+    async def slow(limit: float | None = None) -> tuple[Status, str]:
+        limits.append(limit)
+        if limit is None:
+            await asyncio.sleep(0.1)  # waited out its limit
+            return Status.DOWN, "no complete answer within 10 s"
+        return Status.HEALTHY, "HTTP 200 in 900 ms"
+
+    async def run() -> tuple[Status, str, bool]:
+        confirmations.start_round()
+        return await confirmations.check("site:shop", "http", slow, lambda: NOW)
+
+    status, detail, unconfirmed = asyncio.run(run())
+    assert (status, unconfirmed) == (Status.HEALTHY, False)
+    assert detail == "HTTP 200 in 900 ms (on the second try)"
+    assert limits == [None, SHORT_RETRY_SECONDS]
+    assert [r.retried for r in confirmations.recent("site:shop")] == [True]
+
+
+def test_without_budget_left_one_more_failed_round_confirms(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Many dead targets cannot stretch a round: past the budget no second try, and the
+    failure stays unconfirmed (no alert) until one more round fails."""
+    monkeypatch.setattr("nexus3d.connectors.probe.QUICK_FAILURE", 0.05)
+    monkeypatch.setattr("nexus3d.connectors.probe.RETRY_BUDGET_SECONDS", 0.0)
     confirmations = Confirmations(1, retry_seconds=0)
     tries = 0
 
-    async def slow() -> tuple[Status, str]:
+    async def dead(_limit: float | None = None) -> tuple[Status, str]:
         nonlocal tries
         tries += 1
         await asyncio.sleep(0.1)
         return Status.DOWN, "no complete answer within 10 s"
 
-    async def run() -> tuple[Status, str, bool]:
-        return await confirmations.check("site:shop", "http", slow, lambda: NOW)
+    async def round_() -> tuple[Status, str, bool]:
+        confirmations.start_round()
+        return await confirmations.check("site:shop", "http", dead, lambda: NOW)
 
-    assert asyncio.run(run())[0] is Status.DOWN
-    assert tries == 1
-    assert [r.retried for r in confirmations.recent("site:shop")] == [False]
+    first = asyncio.run(round_())
+    assert (first[0], first[2]) == (Status.DEGRADED, True)
+    assert "no time for a second try this round" in first[1]
+    second = asyncio.run(round_())
+    assert (second[0], second[2]) == (Status.DOWN, False)
+    assert tries == 2  # one attempt per round, no second tries
