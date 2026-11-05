@@ -16,10 +16,11 @@ test("investigating an incident names the cause with cited evidence", async ({
   page,
 }, testInfo) => {
   await apiCall(page, "PUT", "/api/v1/simulation/faults/database-outage");
-  await page
-    .getByRole("region", { name: "Open incidents" })
-    .getByRole("button", { name: /postgres down/ })
-    .click({ timeout: 3_000 });
+  // Visible within 3 s (M3); the click then waits for the page to take it, which under
+  // software rendering can take longer (the city is busy drawing the outage).
+  const card = page.getByRole("region", { name: "Open incidents" }).getByRole("button", { name: /postgres down/ });
+  await expect(card).toBeVisible({ timeout: 3_000 });
+  await card.click();
   const incident = page.getByRole("complementary", { name: "Incident details" });
   // Without an AI provider configured, nothing leaves the server, and the UI says so.
   await expect(incident.getByText(/no data leaves this server/)).toBeVisible();

@@ -49,6 +49,20 @@ async function brightness(page: Page, point: { x: number; y: number }): Promise<
   }, png);
 }
 
+/** The brightness at `point` once the scene has drawn it: clearly brighter than the
+ * background at the canvas' corner. A slow machine (CI's two cores, software WebGL)
+ * draws a newly opened view late, and a value read before that is the background. */
+async function drawn(page: Page, point: { x: number; y: number }): Promise<number> {
+  const box = await page.locator("canvas").first().boundingBox();
+  if (!box) throw new Error("no canvas");
+  const background = await brightness(page, { x: box.x + 8, y: box.y + 8 });
+  let value = 0;
+  await expect
+    .poll(async () => (value = await brightness(page, point)), { timeout: 15_000 })
+    .toBeGreaterThan(background + 15);
+  return value;
+}
+
 const details = (page: Page) => page.getByRole("complementary", { name: "Resource details" });
 const list = (page: Page) => page.getByRole("list", { name: "Resources" });
 /** The resources' rows, without their "⋯" buttons. */
@@ -102,7 +116,7 @@ test("filtering dims buildings in the city", async ({ page }) => {
     id,
   );
   if (!point) throw new Error("backup is not in the city");
-  const before = await brightness(page, point);
+  const before = await drawn(page, point);
 
   await page.getByRole("group", { name: "Filter by status" }).getByRole("button", { name: /Healthy/ }).click();
   await expect(page.getByText("22 of 25 resources")).toBeVisible();
@@ -145,7 +159,7 @@ test("filtering dims resources in the 3D view", async ({ page }) => {
     id,
   );
   if (!point) throw new Error("app-vps is not in the scene");
-  const before = await brightness(page, point);
+  const before = await drawn(page, point);
 
   await page
     .getByRole("group", { name: "Filter by status" })

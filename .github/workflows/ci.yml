@@ -139,6 +139,24 @@ jobs:
         env:
           NEXUS3D_DOCKER_IT: "1"
 
+  agent-image:
+    # The image the workflow "Agent image" publishes starts and can write its key into
+    # a new volume (it could not: the agent restarted for ever, homelab 2026-11-05).
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t nexus3d-agent:ci agent/
+      - name: Start it once
+        run: |
+          docker volume create agent-ci
+          timeout 10 docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges \
+            -v agent-ci:/data -e NEXUS3D_URL=http://127.0.0.1:1 -e NEXUS3D_JOIN_TOKEN=ci \
+            -e NEXUS3D_AGENT_INSECURE=1 nexus3d-agent:ci > agent.log 2>&1 || true
+          cat agent.log
+          grep -q 'msg=starting' agent.log
+          ! grep -q 'msg=stopped' agent.log
+
   compose:
     # Fresh checkout -> docker compose up -> demo usable, within 5 minutes.
     runs-on: ubuntu-latest

@@ -57,7 +57,10 @@ line gives the reason: *connection refused* (nothing listens there; a console pu
 on `127.0.0.1` takes no connections from other hosts), *HTTP 404* or *does not pass the
 WebSocket upgrade* (a reverse proxy must pass `/api/v1/agents/connect`), *not trusted*
 (certificate), *rejected* (join token spent or older than an hour), *no answer in time*
-(firewall). A line `stopped` means it gave up: the message says what to set.
+(firewall). A line `stopped` means it gave up: the message says what to set; *not
+writable* means a volume made by an image before 2026-11-05, which belongs to root:
+`docker rm -f nexus3d-agent && docker volume rm nexus3d-agent`, then the command with a
+new join token.
 
 ## Develop
 

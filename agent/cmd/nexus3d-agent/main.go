@@ -4,6 +4,9 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -56,6 +59,10 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	id, err := identity.Load(s.Data)
+	if errors.Is(err, fs.ErrPermission) {
+		// A volume made by an image before 2026-11-05 belongs to root.
+		return fmt.Errorf("%w: %s is not writable for the agent's user (uid %d); remove the volume (docker rm -f nexus3d-agent && docker volume rm nexus3d-agent) and run the command again with a new join token", err, s.Data, os.Getuid())
+	}
 	if err != nil {
 		return err
 	}

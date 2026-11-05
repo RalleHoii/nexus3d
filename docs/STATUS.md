@@ -1023,6 +1023,20 @@ words were shown as they were.
 - Tests: every `pattern` in the console is compiled with the `v` flag; a channel
   typed as "My Phone" is sent as "my-phone"; both fail without the fix.
 
+### The agent image could not start (maintainer's homelab, 2026-11-05)
+
+"The command runs, the console sees nothing." Reproduced here with Docker (started by
+hand) and the image's final stage: Docker made the `/data` volume root's, the agent
+runs as `nonroot` (distroless), could not write its key and restarted for ever. The
+Dockerfile now creates `/data` owned by the agent's user; a new volume, and an older
+empty one (checked: a root-owned empty volume became 65532's and got the key), take
+that owner; a volume that is still not writable gets a message saying
+how to remove it. Checked end to end here: the snippet's `docker run` against a
+console, "connected" with its containers, and after a restart signed in with its key.
+CI has a job `agent-image` that builds the image and starts it once into a new volume.
+The agent's Go build inside Docker could not run here (the sandbox's proxy), so the
+final stage was built around a binary compiled outside; CI builds the whole file.
+
 ### CI on main, first run since the pause (2026-11-04)
 
 Two jobs failed, the six others passed. **secrets:** gitleaks reported seven made-up

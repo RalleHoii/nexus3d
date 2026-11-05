@@ -15,6 +15,11 @@ export default defineConfig({
   workers: 1, // all tests share one backend and its simulation state
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
+  // GitHub's runners (2 cores, software WebGL) take two to three times as long as a
+  // workstation: tests that pass there in 25 s ran out of the default 30 s. The budget
+  // per test, not any check inside it (those keep their own limits, e.g. 3 s for an
+  // incident to appear).
+  timeout: process.env.CI ? 60_000 : 30_000,
   reporter: [["list"], ["html", { open: "never" }]],
   use: {
     baseURL: `http://127.0.0.1:${String(WEB_PORT)}`,

@@ -89,6 +89,9 @@ First version for self-hosters.
   signals, version and container count; down when the guest is stopped, degraded when
   Docker cannot be read; one entry in the list, the city, search, incidents and
   alerts; `merged: false` keeps two.
+- The agent image starts: its data folder belongs to the user it runs as (it could not
+  write its key and restarted for ever, so the console saw nothing). CI builds and
+  starts the image once.
 - The agent says why it cannot connect (refused, HTTP 404, no WebSocket upgrade,
   certificate, DNS, timeout) instead of "connection lost".
 - The agent image is published to `ghcr.io/rallehoii/nexus3d-agent` (amd64, arm64,
