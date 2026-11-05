@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 
 import { AccountDialog } from "../account/AccountDialog";
 import type { AccountTab } from "../account/factors";
@@ -47,11 +47,13 @@ import { InventoryTable } from "./InventoryTable";
 import { ResourceList } from "./ResourceList";
 import { SimulationBanner } from "./Simulation";
 import { pageTitle, titleCounts } from "./title";
+import { lazyChunk } from "../ui/chunks";
+import { ChunkBoundary } from "../ui/ChunkBoundary";
 import { WhatIfBanner } from "./WhatIf";
 import { Timeline } from "./Timeline";
 
-const TopologyScene = lazy(() => import("../scene/TopologyScene"));
-const CityScene = lazy(() => import("../city/CityScene"));
+const TopologyScene = lazyChunk(() => import("../scene/TopologyScene"));
+const CityScene = lazyChunk(() => import("../city/CityScene"));
 
 const VIEWS: readonly View[] = ["city", "3d", "list"];
 
@@ -697,6 +699,7 @@ function ConsoleView() {
             {show3d && (
               <section className="relative h-[60vh] min-h-0 md:h-auto md:flex-1" aria-label={view === "city" ? "City" : "Topology"}>
                 {topology && (
+                  <ChunkBoundary>
                   <Suspense fallback={<p className="p-4 text-sm text-muted">Loading 3D view…</p>}>
                     <Scene
                       topology={topology}
@@ -729,6 +732,7 @@ function ConsoleView() {
                       focusIds={focusIds}
                     />
                   </Suspense>
+                  </ChunkBoundary>
                 )}
                 {topology && resources.length === 0 && declaredZones.length === 0 && can.change ? (
                   <div className="pointer-events-none absolute inset-0 grid place-items-center">

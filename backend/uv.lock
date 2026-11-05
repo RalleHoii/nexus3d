@@ -989,7 +989,7 @@ wheels = [
 
 [[package]]
 name = "nexus3d"
-version = "0.1.0.dev0"
+version = "1.0.0.dev0"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },

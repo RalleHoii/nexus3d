@@ -1143,8 +1143,9 @@ export interface paths {
         };
         /**
          * Get Health
-         * @description Coarse checks only (no names): the console answers, its database reads, its
-         *     sources are read. 503 when the database cannot be read.
+         * @description The status for anyone (load balancers, container checks); the version and the
+         *     coarse checks (no names) only for a session or the metrics token (finding 5 of
+         *     2026-11-05). 503 when the database cannot be read.
          */
         get: operations["getHealth"];
         put?: never;
@@ -3248,16 +3249,25 @@ export interface components {
             /** Zones */
             zones: string[];
         };
+        /** HTTPValidationError */
+        HTTPValidationError: {
+            /** Detail */
+            detail?: components["schemas"]["ValidationError"][];
+        };
         /** Health */
         Health: {
-            checks: components["schemas"]["HealthChecks"];
+            /** @description Only for a session or the metrics token. */
+            checks?: components["schemas"]["HealthChecks"] | null;
             /**
              * Status
              * @enum {string}
              */
             status: "ok" | "degraded" | "failed";
-            /** Version */
-            version: string;
+            /**
+             * Version
+             * @description Only for a session or the metrics token.
+             */
+            version?: string | null;
         };
         /** HealthChecks */
         HealthChecks: {
@@ -4999,6 +5009,19 @@ export interface components {
             sessions: number;
             /** Username */
             username: string;
+        };
+        /** ValidationError */
+        ValidationError: {
+            /** Context */
+            ctx?: Record<string, never>;
+            /** Input */
+            input?: unknown;
+            /** Location */
+            loc: (string | number)[];
+            /** Message */
+            msg: string;
+            /** Error Type */
+            type: string;
         };
         /**
          * Verdict
@@ -8705,7 +8728,9 @@ export interface operations {
     getHealth: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -8718,6 +8743,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Health"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
             /** @description The database cannot be read */

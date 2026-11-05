@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (planned 0.1.0)
+## Unreleased (planned 1.0.0)
 
 First version for self-hosters.
 
@@ -89,6 +89,12 @@ First version for self-hosters.
   signals, version and container count; down when the guest is stopped, degraded when
   Docker cannot be read; one entry in the list, the city, search, incidents and
   alerts; `merged: false` keeps two.
+- Before sign-in, the health check tells only its status (version and checks with a
+  session or the metrics token); no `Server: uvicorn` header; no API description by
+  default (`NEXUS3D_API_DOCS=true` gives administrators a plain reference without
+  outside scripts). The page itself is never cached, hashed assets for a year; a part
+  that is gone after an update reloads the page once and then says so. Version 1.0.0
+  from one source (`backend/pyproject.toml`).
 - The agent image starts: its data folder belongs to the user it runs as (it could not
   write its key and restarted for ever, so the console saw nothing). CI builds and
   starts the image once.

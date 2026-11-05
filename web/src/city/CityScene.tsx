@@ -1,6 +1,6 @@
 import { OrbitControls } from "@react-three/drei";
 import { Canvas, type ThreeEvent, useFrame, useThree } from "@react-three/fiber";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Color, Fog, Vector3 } from "three";
 
 import type { Load, Resource, Topology } from "../api/client";
@@ -16,13 +16,14 @@ import { type ArcColors, Arcs } from "./Arcs";
 import { classifyArcs, moving } from "./arcs";
 import { FrameJudge } from "./frames";
 import { Building } from "./Building";
+import { lazyChunk } from "../ui/chunks";
 import { BlockPlate, DistrictBlock, PLATE, StreetLamps, Streets } from "./Ground";
 import { BASE, topOf } from "./looks";
 import { cityLayout } from "./layout";
 import { cpuShare } from "./load";
 import { useNames } from "../topology/names";
 
-const Effects = lazy(() => import("./Effects"));
+const Effects = lazyChunk(() => import("./Effects"));
 
 const NO_COLORS: ReadonlyMap<string, string> = new Map();
 const NO_ZONES: readonly string[] = [];

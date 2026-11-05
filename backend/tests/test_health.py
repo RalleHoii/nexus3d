@@ -72,10 +72,14 @@ def test_a_database_that_cannot_be_read_fails_the_health_check(client: TestClien
     app.state.context = dataclasses.replace(context, session_factory=broken)  # type: ignore[attr-defined]
     try:
         response = client.get("/api/v1/health")
+        # The session cannot be checked without the database: details with the token.
+        detailed = client.get("/api/v1/health", headers={"Authorization": f"Bearer {TOKEN}"})
     finally:
         app.state.context = context  # type: ignore[attr-defined]
     assert response.status_code == 503
-    assert response.json()["checks"]["database"] == "failed"
+    assert response.json() == {"status": "failed"}
+    assert detailed.status_code == 503
+    assert detailed.json()["checks"]["database"] == "failed"
 
 
 def test_metrics_need_their_token(client: TestClient, clock: FixedClock) -> None:

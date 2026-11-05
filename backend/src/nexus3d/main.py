@@ -9,12 +9,15 @@ from collections import Counter
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime
+from os import PathLike
+from pathlib import Path
 from typing import Any, ClassVar, cast
 
 import uvicorn
 from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
+from starlette.responses import Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
@@ -22,6 +25,7 @@ from nexus3d import __version__
 from nexus3d.agents.hub import MAX_MESSAGE, AgentHub
 from nexus3d.alerts.service import AlertService, reseal_channels
 from nexus3d.api import v1
+from nexus3d.api.apidocs import install_api_docs
 from nexus3d.api.context import AppContext, LiveState
 from nexus3d.api.problems import install_problem_handlers
 from nexus3d.api.security import scope_of
@@ -322,9 +326,20 @@ def create_app(
             await wiring.close()
             engine.dispose()
 
-    app = FastAPI(title="Nexus3d", version=__version__, lifespan=lifespan)
+    # No /docs, /redoc or /openapi.json for anyone (finding 4 of 2026-11-05); on
+    # request, a plain reference for administrators.
+    app = FastAPI(
+        title="Nexus3d",
+        version=__version__,
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
     install_problem_handlers(app)
     app.include_router(v1.router)
+    if settings.api_docs:
+        install_api_docs(app)
     app.add_middleware(BodyLimit)
     app.add_middleware(SecurityHeaders)
     app.add_middleware(TrustedProxies)
@@ -335,8 +350,31 @@ def create_app(
             raise HTTPException(404, "Not found")  # problem+json, not the console's 404
 
         # After the API routes: everything else is the single-page console.
-        app.mount("/", StaticFiles(directory=settings.web_dir, html=True), name="web")
+        app.mount("/", Console(directory=settings.web_dir, html=True), name="web")
     return app
+
+
+class Console(StaticFiles):
+    """The built console. Its files under ``assets/`` carry a hash in their name and
+    never change: cached for a year. Everything else (``index.html``, the service
+    worker, the icons) is checked again every time, so an update is seen at once: a
+    cached ``index.html`` asked for chunks the update had removed, and the 3D view
+    stayed black (finding 3 of 2026-11-05)."""
+
+    def file_response(
+        self,
+        full_path: PathLike[str] | str,
+        stat_result: os.stat_result,
+        scope: Scope,
+        status_code: int = 200,
+    ) -> Response:
+        response = super().file_response(full_path, stat_result, scope, status_code)
+        relative = Path(full_path).resolve().relative_to(Path(str(self.directory)).resolve())
+        hashed = relative.parts[:1] == ("assets",)
+        response.headers["cache-control"] = (
+            "public, max-age=31536000, immutable" if hashed else "no-cache"
+        )
+        return response
 
 
 # Scripts only from this origin; styles also inline (the 3D label overlay positions
@@ -493,6 +531,7 @@ def serve() -> None:
         # WebSocket frames (only agents use them) are refused above the protocol's
         # limit before they are buffered (ADR 0025).
         ws_max_size=MAX_MESSAGE,
+        server_header=False,  # no "server: uvicorn" (finding 5 of 2026-11-05)
     )
 
 

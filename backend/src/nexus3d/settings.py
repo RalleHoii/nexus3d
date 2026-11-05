@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     the current key at start."""
 
     metrics_token: SecretStr | None = None
+    api_docs: bool = False
+    """Describe the API at ``/api/docs`` and ``/api/v1/openapi.json``, for signed-in
+    administrators only. Off: no description is served at all."""
     """Bearer token for ``/api/v1/metrics`` (Prometheus); without it there are none."""
     backup_interval_hours: float = Field(default=24, ge=0)
     """Copy the SQLite database this often (0: never); see ``nexus3d.backup``."""

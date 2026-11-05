@@ -1023,6 +1023,25 @@ words were shown as they were.
 - Tests: every `pattern` in the console is compiled with the `v` flag; a channel
   typed as "My Phone" is sent as "my-phone"; both fail without the fix.
 
+### Findings of the test against a real installation (2026-11-05), points 3 to 5
+
+- **Cache (3):** the console's files outside `assets/` (`index.html`, the service
+  worker) carry `Cache-Control: no-cache`, hashed `assets/` a year `immutable`
+  (`Console` in `main.py`). The 3D views and the effects load through `lazyChunk`: a
+  chunk that fails reloads the page once (not again within a minute), then
+  `ChunkBoundary` says "A new version of Nexus3d is available" with Reload.
+- **API description (4):** FastAPI's `/docs`, `/redoc` and `/openapi.json` are off.
+  `NEXUS3D_API_DOCS=true` serves `/api/docs` (plain HTML made from the document, no
+  script) and `/api/v1/openapi.json`, both administrators only; the CSP applies.
+  `make api-types` still builds the document offline.
+- **Open information (5):** `/api/v1/health` answers strangers `{"status": ...}`
+  only; version and checks with a session (active, second factor done) or the
+  metrics token; with an unreadable database only the token can show them. uvicorn
+  runs with `server_header=False`. The version is 1.0.0.dev0, read from the installed
+  package (`backend/pyproject.toml`); `test_version.py` holds `web/package.json` and
+  the changelog's heading to it.
+- Tests: `test_exposure.py`, `test_version.py`, `test_health.py`, `chunks.test.tsx`.
+
 ### CI on main, second run (2026-11-05)
 
 Eight of nine jobs green (secrets, backend, web, agent, the new agent-image, api,

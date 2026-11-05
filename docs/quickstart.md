@@ -436,9 +436,13 @@ volume.
 
 ## Watching Nexus3d itself
 
-- `/api/v1/health` (open, no names) reports the version and two checks: the database
-  reads, and the sources were read within the last rounds (at least 5 minutes). It
-  answers 503 when the database cannot be read; the container's health check uses it.
+- `/api/v1/health` is open and answers only `{"status": "ok"}` (or `degraded`,
+  `failed`). Signed in, or with the metrics token as bearer token, it also reports the
+  version and two checks: the database reads, and the sources were read within the last
+  rounds (at least 5 minutes). It answers 503 when the database cannot be read; the
+  container's health check uses it.
+- The API's description is off. `NEXUS3D_API_DOCS=true` shows administrators a plain
+  reference at `/api/docs` and the OpenAPI document at `/api/v1/openapi.json`.
 - An alert rule for **unreadable sources** also fires when Nexus3d has stopped reading
   its sources altogether.
 - With `NEXUS3D_METRICS_TOKEN` set, Prometheus can scrape `/api/v1/metrics` with that

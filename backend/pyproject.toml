@@ -1,6 +1,6 @@
 [project]
 name = "nexus3d"
-version = "0.1.0.dev0"
+version = "1.0.0.dev0"
 description = "Self-hosted operations console with 3D infrastructure topology and read-only, evidence-based diagnosis."
 license = "Apache-2.0"
 authors = [{ name = "Nexus3d contributors" }]

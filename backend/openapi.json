@@ -2626,10 +2626,31 @@
         "title": "GroupView",
         "type": "object"
       },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
       "Health": {
         "properties": {
           "checks": {
-            "$ref": "#/components/schemas/HealthChecks"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HealthChecks"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only for a session or the metrics token."
           },
           "status": {
             "enum": [
@@ -2641,14 +2662,20 @@
             "type": "string"
           },
           "version": {
-            "title": "Version",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only for a session or the metrics token.",
+            "title": "Version"
           }
         },
         "required": [
-          "status",
-          "version",
-          "checks"
+          "status"
         ],
         "title": "Health",
         "type": "object"
@@ -7402,6 +7429,46 @@
         "title": "UserView",
         "type": "object"
       },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
       "Verdict": {
         "enum": [
           "identified",
@@ -7629,7 +7696,7 @@
   },
   "info": {
     "title": "Nexus3d",
-    "version": "0.1.0.dev0"
+    "version": "1.0.0.dev0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -12084,8 +12151,26 @@
     },
     "/api/v1/health": {
       "get": {
-        "description": "Coarse checks only (no names): the console answers, its database reads, its\nsources are read. 503 when the database cannot be read.",
+        "description": "The status for anyone (load balancers, container checks); the version and the\ncoarse checks (no names) only for a session or the metrics token (finding 5 of\n2026-11-05). 503 when the database cannot be read.",
         "operationId": "getHealth",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -12096,6 +12181,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           },
           "503": {
             "content": {
