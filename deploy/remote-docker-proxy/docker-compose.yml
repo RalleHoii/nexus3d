@@ -24,3 +24,7 @@ services:
       - /run
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    # Bounded, so a flood of requests cannot take this host's memory, processes or CPU.
+    mem_limit: 64m
+    pids_limit: 64
+    cpus: 0.5

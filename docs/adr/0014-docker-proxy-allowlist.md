@@ -45,3 +45,16 @@ network without published ports.
   (Docker 20.10 and later).
 - The proxy's environment switches (`CONTAINERS`, `POST`, ...) no longer apply; the
   allowlist is the whole policy.
+
+## Addendum (2026-11-05, finding 7 of the test against a real installation)
+
+Besides the allowlist of paths and queries, the proxy refuses with 400 what a read
+never carries: a `Transfer-Encoding` header (together with `Content-Length` the
+classic request smuggling, which passed with 200), a body (`Content-Length` above 0;
+lengths that differ HAProxy refuses by itself, two equal ones it reads as one, as
+RFC 9110 allows), the method override headers
+(`X-HTTP-Method-Override`, `X-Method-Override`, `X-HTTP-Method`) that an API behind
+could honour, and any number of `Host` headers but one. The same rules in
+`deploy/docker-proxy/` and `deploy/remote-docker-proxy/`; both containers are bounded
+(64 MiB, 64 processes, half a CPU). `test_docker_integration.py` sends these requests
+raw, as no HTTP client would send them.

@@ -89,6 +89,11 @@ First version for self-hosters.
   signals, version and container count; down when the guest is stopped, degraded when
   Docker cannot be read; one entry in the list, the city, search, incidents and
   alerts; `merged: false` keeps two.
+- The image runs without package manager, pip, uv or bash; the containers have memory,
+  process and CPU limits; the socket proxies refuse requests with a body,
+  `Transfer-Encoding`, a method override or more than one `Host`; the console's pages
+  have no inline styles any more (`style-src 'self'`); the API schema states the
+  rules for names, tags and zones.
 - The topology view is grouped like the city: a district per zone (a node of its
   own when a zone has several), resources without a zone by their source instead of
   one "cross-zone" heap, and a block per guest with what runs on it, so a node with

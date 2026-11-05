@@ -36,6 +36,14 @@ def test_the_page_is_checked_again_and_hashed_files_are_kept(console: TestClient
     assert chunk.headers["cache-control"] == "public, max-age=31536000, immutable"
 
 
+def test_no_inline_script_or_style(console: TestClient) -> None:
+    """Finding 8 of 2026-11-05: style-src without 'unsafe-inline' (React positions the
+    labels through the DOM, which the policy does not limit)."""
+    policy = console.get("/").headers["content-security-policy"]
+    assert "'unsafe-inline'" not in policy and "'unsafe-eval'" not in policy
+    assert "style-src 'self';" in policy and "script-src 'self';" in policy
+
+
 def test_no_api_description_by_default(console: TestClient) -> None:
     for path in ("/docs", "/redoc", "/openapi.json", "/api/docs", "/api/v1/openapi.json"):
         response = console.get(path)

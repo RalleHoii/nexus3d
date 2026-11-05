@@ -43,6 +43,17 @@ frontend dockerfrontend
     acl logs_q   query -m reg ^stdout=1&stderr=1&timestamps=1&since=[0-9]{1,12}&tail=[0-9]{1,3}$
 
     http-request deny if upgrade
+    # Reads carry no body and are what they say (finding 7 of 2026-11-05): no
+    # Transfer-Encoding (with Content-Length the classic request smuggling), no body,
+    # no method override for an API behind, exactly one Host header. (Lengths that
+    # differ HAProxy refuses itself.)
+    acl has_te       req.hdr_cnt(transfer-encoding) gt 0
+    acl has_body     req.hdr_val(content-length) gt 0
+    acl overridden   req.hdr_cnt(x-http-method-override) gt 0
+    acl overridden   req.hdr_cnt(x-method-override) gt 0
+    acl overridden   req.hdr_cnt(x-http-method) gt 0
+    acl hosts_ok     req.hdr_cnt(host) eq 1
+    http-request deny deny_status 400 if has_te or has_body or overridden or !hosts_ok
     http-request allow if read_method ping !has_query or read_method info !has_query or read_method nets !has_query
     http-request allow if read_method list list_q or read_method logs logs_q
     http-request deny

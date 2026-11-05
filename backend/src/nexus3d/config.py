@@ -148,7 +148,19 @@ def _tags(tags: list[str]) -> list[str]:
 
 
 Tags = Annotated[
-    list[Annotated[str, Field(max_length=40)]], Field(max_length=MAX_TAGS), AfterValidator(_tags)
+    list[
+        Annotated[
+            str,
+            # The rule of ``_tags`` also in the schema (finding 8 of 2026-11-05); the
+            # validator keeps its own message (and lowers and trims what it gets).
+            Field(
+                max_length=40,
+                json_schema_extra={"minLength": 1, "pattern": "^[a-z0-9][a-z0-9_.:-]{0,39}$"},
+            ),
+        ]
+    ],
+    Field(max_length=MAX_TAGS),
+    AfterValidator(_tags),
 ]
 """For grouping and, later, alert rules: lowercase, unique, in the order given."""
 
@@ -403,7 +415,11 @@ def _network_attributes(attributes: dict[str, Any]) -> dict[str, Any]:
 
 
 class ManualResource(_Strict):
-    name: DisplayText
+    # The rule of ``_name`` also in the schema (finding 8 of 2026-11-05); the validator
+    # keeps its own message.
+    name: DisplayText = Field(
+        json_schema_extra={"minLength": 1, "maxLength": 100, "pattern": RESOURCE_NAME.pattern}
+    )
     type: ResourceType
     zone: DisplayText | None = Field(default=None, max_length=100)
     """Default: the zone of the source."""
@@ -523,7 +539,9 @@ class ZoneConfig(_Strict):
     """A zone as an object of its own (ADR 0017). Resources name their zone; a zone
     that no resource names yet can exist, and one that is not declared still works."""
 
-    name: DisplayText = Field(min_length=1, max_length=100)
+    name: DisplayText = Field(
+        min_length=1, max_length=100, json_schema_extra={"pattern": r"^\S(?:.*\S)?$"}
+    )
     color: str | None = Field(default=None, pattern=COLOR)
     description: DisplayText | None = Field(default=None, max_length=200)
     parent: DisplayText | None = Field(default=None, max_length=100)

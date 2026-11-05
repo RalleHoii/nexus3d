@@ -69,6 +69,14 @@ export function BackupPanel({ submitLabel, onSaved, importOnly = false, defaultM
     >
       {!importOnly ? <DatabaseCopies /> : null}
       {!importOnly ? (
+        <p role="note" className="mb-6 rounded-md border border-line bg-bg p-3 text-sm text-muted">
+          A copy of the data folder or volume also holds <code className="font-mono">secret.key</code>, which opens
+          the stored passwords and tokens. Keep such copies as safe as the server, or keep the key apart:{" "}
+          <code className="font-mono">NEXUS3D_SECRET_KEY_FILE</code> pointing at a Docker secret or a mount of its own
+          (see the comment in <code className="font-mono">docker-compose.yml</code>).
+        </p>
+      ) : null}
+      {!importOnly ? (
         <>
           <h3 className="text-base font-medium text-fg">Configuration file</h3>
           <p className="mb-4 mt-1 text-sm text-muted">{CONFIGURATION}</p>

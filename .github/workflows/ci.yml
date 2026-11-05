@@ -180,6 +180,17 @@ jobs:
           test "$count" -eq 25
           test "$STARTED_IN" -lt 300
           curl -sf http://127.0.0.1:8000/ | grep -q '<div id="root">'
+      - name: What runs has no package manager, pip, uv or bash, and no server header
+        run: |
+          for tool in apt apt-get dpkg pip pip3 uv bash; do
+            if docker compose exec -T nexus3d sh -c "command -v $tool"; then echo "found $tool"; exit 1; fi
+          done
+          ! curl -sI http://127.0.0.1:8000/api/v1/health | grep -i '^server:'
+          test "$(curl -s http://127.0.0.1:8000/api/v1/health)" = '{"status":"ok"}'
+          curl -sI http://127.0.0.1:8000/ | grep -i '^cache-control: no-cache'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/docs)" != 200 \
+            || ! curl -s http://127.0.0.1:8000/docs | grep -qi swagger
+          test "$(docker inspect -f '{{.HostConfig.Memory}} {{.HostConfig.PidsLimit}}' "$(docker compose ps -q nexus3d)")" = "536870912 256"
       - name: Logs
         if: failure()
         run: docker compose logs

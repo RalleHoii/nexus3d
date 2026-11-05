@@ -9,6 +9,7 @@ without seeing their environment.
 import asyncio
 import os
 import shutil
+import socket
 import subprocess
 import time
 import uuid
@@ -151,6 +152,40 @@ def test_only_the_allowlisted_reads_pass_the_proxy(proxy: tuple[str, str]) -> No
     upgrade = {"Connection": "Upgrade", "Upgrade": "websocket"}
     assert status("GET", "/v1.41/containers/json", **upgrade) in (400, 403)  # never passed on
     assert _docker("inspect", "-f", "{{.State.Running}}", subject) == "true"
+
+
+def _raw(url: str, request: str) -> int:
+    """Send ``request`` as written (no client normalises it) and return the status."""
+    host, port = url.removeprefix("http://").rsplit(":", 1)
+    with socket.create_connection((host, int(port)), timeout=5) as conn:
+        conn.sendall(request.replace("\n", "\r\n").encode())
+        answer = conn.recv(256).decode(errors="replace")
+    return int(answer.split(" ", 2)[1])
+
+
+@pytest.mark.parametrize(
+    "request_text",
+    [
+        # Content-Length and Transfer-Encoding together: request smuggling (was 200).
+        "GET /v1.41/_ping HTTP/1.1\nHost: x\nContent-Length: 4\n"
+        "Transfer-Encoding: chunked\n\n0\n\n",
+        "GET /v1.41/_ping HTTP/1.1\nHost: x\nTransfer-Encoding: chunked\n\n0\n\n",
+        "GET /v1.41/_ping HTTP/1.1\nHost: x\nContent-Length: 2\n\n{}",
+        # Two lengths that differ (two equal ones are one, RFC 9110 section 8.6).
+        "GET /v1.41/_ping HTTP/1.1\nHost: x\nContent-Length: 0\nContent-Length: 3\n\nabc",
+        "GET /v1.41/_ping HTTP/1.1\nHost: x\nX-HTTP-Method-Override: POST\n\n",
+        "GET /v1.41/_ping HTTP/1.1\nHost: x\nX-Method-Override: DELETE\n\n",
+        "GET /v1.41/_ping HTTP/1.1\nHost: x\nX-HTTP-Method: PUT\n\n",
+        "GET /v1.41/_ping HTTP/1.1\nHost: x\nHost: y\n\n",
+    ],
+)
+def test_requests_that_are_not_plain_reads_are_refused(
+    proxy: tuple[str, str], request_text: str
+) -> None:
+    """Finding 7 of 2026-11-05: what a read never carries is refused outright."""
+    url, _ = proxy
+    assert _raw(url, request_text) == 400
+    assert _raw(url, "GET /v1.41/_ping HTTP/1.1\nHost: x\nConnection: close\n\n") == 200
 
 
 def test_the_connector_reads_containers_and_logs_without_secrets(proxy: tuple[str, str]) -> None:

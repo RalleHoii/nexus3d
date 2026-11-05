@@ -384,10 +384,11 @@ class Console(StaticFiles):
         return response
 
 
-# Scripts only from this origin; styles also inline (the 3D label overlay positions
-# labels with style attributes); data URIs for fonts and images.
+# Scripts and styles only from this origin, nothing inline (finding 8 of 2026-11-05:
+# React sets the labels' positions through the DOM, which the policy does not limit,
+# not through style attributes); data URIs for fonts and images.
 CONTENT_SECURITY_POLICY = (
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "default-src 'self'; script-src 'self'; style-src 'self'; "
     "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; "
     "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
 )

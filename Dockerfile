@@ -16,14 +16,13 @@ COPY web/ ./
 ARG SOURCE_COMMIT=""
 RUN SOURCE_COMMIT="$SOURCE_COMMIT" pnpm build
 
-FROM python:3.13-slim AS app
+# Builds the virtual environment; uv and pip stay in this stage.
+FROM python:3.13-slim AS backend
 RUN --mount=type=secret,id=ca_bundle,required=false \
     if [ -f /run/secrets/ca_bundle ]; then export PIP_CERT=/run/secrets/ca_bundle; fi \
-    && pip install --no-cache-dir uv==0.11.32 \
-    && useradd --system --uid 10001 --home-dir /nonexistent --shell /usr/sbin/nologin nexus3d \
-    && mkdir /data && chown nexus3d /data
+    && pip install --no-cache-dir uv==0.11.32
 WORKDIR /app
-ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PROJECT_ENVIRONMENT=/app/.venv
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PROJECT_ENVIRONMENT=/app/.venv UV_PYTHON_DOWNLOADS=never
 COPY backend/pyproject.toml backend/uv.lock ./
 RUN --mount=type=secret,id=ca_bundle,required=false \
     if [ -f /run/secrets/ca_bundle ]; then export SSL_CERT_FILE=/run/secrets/ca_bundle; fi \
@@ -31,7 +30,21 @@ RUN --mount=type=secret,id=ca_bundle,required=false \
 COPY backend/ ./
 RUN --mount=type=secret,id=ca_bundle,required=false \
     if [ -f /run/secrets/ca_bundle ]; then export SSL_CERT_FILE=/run/secrets/ca_bundle; fi \
-    && uv sync --locked --no-dev --no-editable && rm -rf /root/.cache
+    && uv sync --locked --no-dev --no-editable
+
+# What runs: Python, the environment and the console; no package manager, no pip, no
+# uv, no bash (finding 6 of the test of 2026-11-05). The same base as the build stage,
+# so the environment's interpreter path is the same.
+FROM python:3.13-slim AS app
+RUN useradd --system --uid 10001 --home-dir /nonexistent --shell /usr/sbin/nologin nexus3d \
+    && mkdir /data && chown nexus3d /data \
+    && python -m pip uninstall --yes --quiet pip \
+    && rm -rf /usr/local/lib/python3.13/ensurepip /usr/local/bin/pip* /usr/local/bin/idle* \
+    && dpkg --purge --force-remove-essential --force-depends apt bash > /dev/null \
+    && rm -rf /var/lib/apt /var/cache/apt /etc/apt /var/log/apt /usr/share/doc \
+              /usr/bin/dpkg* /usr/bin/apt* /var/lib/dpkg
+WORKDIR /app
+COPY --from=backend /app/.venv /app/.venv
 COPY --from=web /src/web/dist /app/web
 
 USER 10001

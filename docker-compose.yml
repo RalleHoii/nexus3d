@@ -23,7 +23,17 @@ services:
       - /tmp
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    # Bounded, so a fault or an attack cannot take the host's memory, processes or CPU
+    # (finding 6 of 2026-11-05); a homelab with a few thousand resources fits.
+    mem_limit: 512m
+    pids_limit: 256
+    cpus: 2
     networks: [default, docker-proxy]
+    # The secret key apart from the data volume (copies of the volume then hold no key):
+    #   secrets: [nexus3d_secret_key]
+    #   environment: NEXUS3D_SECRET_KEY_FILE: /run/secrets/nexus3d_secret_key
+    # with, at the end of this file:
+    #   secrets: { nexus3d_secret_key: { file: ./secret.key } }
 
   # Gateway to the Docker API with an exact allowlist (ADR 0014): GET on the five paths
   # Nexus3d uses (ping, info, networks, container list, container logs), nothing else.
@@ -44,6 +54,9 @@ services:
       - /run
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    pids_limit: 64
+    cpus: 0.5
     networks: [docker-proxy]
     # no published ports: only reachable from the internal network
 
