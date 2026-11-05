@@ -86,6 +86,9 @@ test("a description becomes a reviewed proposal, applied and undone", async ({ p
     const zones = (await (await page.request.get("/api/v1/zones")).json()) as { name: string }[];
     expect(zones.some((z) => z.name === "cellar")).toBe(false);
   } finally {
+    // As after Undo also when the test stopped half way (the specs after it count the
+    // demo's 25 resources).
+    await apiCall(page, "PUT", "/api/v1/settings/sources", { sources: [] });
     await apiCall(page, "PUT", "/api/v1/settings/assistant", { provider: "none" });
   }
 });

@@ -196,3 +196,26 @@ def test_the_details_list_the_last_checks(client: TestClient) -> None:
         client.get("/api/v1/resources/00000000-0000-0000-0000-000000000000/checks").status_code
         == 404
     )
+
+
+def test_a_failure_that_waited_out_its_time_limit_is_not_tried_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A second try after a time-out would hold the round up as long again (CI,
+    2026-11-05); a quick failure (refused) still gets it."""
+    monkeypatch.setattr("nexus3d.connectors.probe.QUICK_FAILURE", 0.05)
+    confirmations = Confirmations(1, retry_seconds=0)
+    tries = 0
+
+    async def slow() -> tuple[Status, str]:
+        nonlocal tries
+        tries += 1
+        await asyncio.sleep(0.1)
+        return Status.DOWN, "no complete answer within 10 s"
+
+    async def run() -> tuple[Status, str, bool]:
+        return await confirmations.check("site:shop", "http", slow, lambda: NOW)
+
+    assert asyncio.run(run())[0] is Status.DOWN
+    assert tries == 1
+    assert [r.retried for r in confirmations.recent("site:shop")] == [False]

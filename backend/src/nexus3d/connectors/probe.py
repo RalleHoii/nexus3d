@@ -47,6 +47,10 @@ CONFIRM_AFTER = 2
 """Failed rounds in a row before a check counts as down (ADR 0029 addendum)."""
 RETRY_SECONDS = 3.0
 """A failed check is tried once more after this long; only both failing is a failure."""
+QUICK_FAILURE = 2.0
+"""Seconds: a failure faster than this (refused, reset) gets its second try; one that
+waited out its time limit does not (a blip is unlikely, and a second try would hold up
+the round, and every settings change behind it, as long again)."""
 HISTORY = 10
 """Checks kept per resource for its details (memory only)."""
 
@@ -79,16 +83,18 @@ class Confirmations:
         confirm_after: int | None = None,
     ) -> tuple[Status, str, bool]:
         """Status, detail and whether the failure is unconfirmed. The second try runs
-        only when this failure would confirm "down": a first failure is unconfirmed at
-        once instead of waiting for it (a check against an address that does not answer
-        took its time limit twice plus the pause, and held up the whole round)."""
+        only when this failure would confirm "down", and only after a quick failure
+        (``QUICK_FAILURE``): a first failure is unconfirmed at once, and a check against
+        an address that does not answer is not held up for its time limit twice plus
+        the pause (CI, 2026-11-05: settings changes waited behind such rounds)."""
         started = time.monotonic()
         status, detail = await attempt()
         retried = False
         key = (external_id, signal)
         needed = max(1, confirm_after or self.confirm_after)
         confirms = self._failures.get(key, 0) + 1 >= needed
-        if status is Status.DOWN and confirms and self.retry_seconds >= 0:
+        quick = time.monotonic() - started < QUICK_FAILURE
+        if status is Status.DOWN and confirms and quick and self.retry_seconds >= 0:
             if self.retry_seconds:
                 await asyncio.sleep(self.retry_seconds)
             started, retried = time.monotonic(), True

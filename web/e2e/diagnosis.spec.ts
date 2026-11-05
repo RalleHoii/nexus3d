@@ -15,9 +15,13 @@ test.afterEach(async ({ page }) => {
 test("investigating an incident names the cause with cited evidence", async ({
   page,
 }, testInfo) => {
+  // The investigation, not the 3D view: in the list view the page is not still busy
+  // with the city's first drawing (buildings rising) when the fault starts, which under
+  // software rendering took longer than the 3 s below (the incidents spec covers the
+  // city).
+  await page.getByRole("group", { name: "View" }).getByRole("button", { name: "List" }).click();
   await apiCall(page, "PUT", "/api/v1/simulation/faults/database-outage");
-  // Visible within 3 s (M3); the click then waits for the page to take it, which under
-  // software rendering can take longer (the city is busy drawing the outage).
+  // Visible within 3 s (M3); the click then waits for the page to take it.
   const card = page.getByRole("region", { name: "Open incidents" }).getByRole("button", { name: /postgres down/ });
   await expect(card).toBeVisible({ timeout: 3_000 });
   await card.click();

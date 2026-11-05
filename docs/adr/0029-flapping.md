@@ -52,7 +52,10 @@ opened an incident. Decided at the maintainer's request:
   works). Changed on 2026-11-04 (CI): at first every failure was tried twice, so a
   check against an address that does not answer held up its round for twice its time
   limit plus the pause, and a new resource appeared after 20 s or more. A first
-  failure is unconfirmed anyway and needs no second try.
+  failure is unconfirmed anyway and needs no second try. And on 2026-11-05: only a
+  quick failure (under 2 s: refused, reset) gets the second try; one that waited out
+  its time limit does not, since a blip is unlikely and a second try would hold up
+  the round, and every settings change waiting behind it, as long again.
 - **Confirmed in a row:** a target is down only after **2** failed rounds in a row
   (`confirm_after`, 1 to 10, per probe source and per endpoint, and per manual source).
   Until then it is *degraded, unconfirmed*: shown as such in every view, but it counts

@@ -81,6 +81,9 @@ test("the assistant answers with links and evidence; AI switched off hides it al
     await expect(page.getByRole("dialog", { name: "Add" }).getByRole("tab", { name: /Describe/ })).toHaveCount(0);
     await testInfo.attach("ai off", { body: await page.screenshot(), contentType: "image/png" });
   } finally {
+    // Whatever was applied is gone also when the test stopped half way: the specs
+    // after it count the demo's 25 resources.
+    await apiCall(page, "PUT", "/api/v1/settings/sources", { sources: [] });
     await apiCall(page, "PUT", "/api/v1/settings/ai", { enabled: true });
     await apiCall(page, "PUT", "/api/v1/settings/assistant", { provider: "none" });
   }

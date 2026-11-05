@@ -1023,6 +1023,22 @@ words were shown as they were.
 - Tests: every `pattern` in the console is compiled with the `v` flag; a channel
   typed as "My Phone" is sent as "my-phone"; both fail without the fix.
 
+### CI on main, second run (2026-11-05)
+
+Eight of nine jobs green (secrets, backend, web, agent, the new agent-image, api,
+docker, compose); e2e had 7 failures, again a cascade: `describe.spec` ran out of time
+before its Undo, its unreachable `hv-cellar` stayed, and later tests found 28
+resources or waited behind slow rounds. On the runner the test address 192.0.2.10
+drops packets, so every check waits out its 10 s; the confirming second try made that
+10 + 3 + 10 s, and settings changes waited behind it. Now only a quick failure gets
+the second try (ADR 0029 addendum). `chat.spec` and `describe.spec` reset the sources
+in `finally`, so a failure stays its own. `diagnosis.spec` starts its fault in the list
+view: right after loading, the city's first drawing kept the page busy past the 3 s
+for the incident to show (the incidents spec still checks the 3 s in the city).
+Reproduced here as on the runner: the address dropped with `iptables`, Playwright on
+two cores (`taskset -c 0,1`) with `CI=1`: before the list-view change 64 of 65
+(diagnosis), then all 65.
+
 ### The agent image could not start (maintainer's homelab, 2026-11-05)
 
 "The command runs, the console sees nothing." Reproduced here with Docker (started by
