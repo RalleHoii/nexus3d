@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 
-import { api, type Server, type ServerJoin } from "../api/client";
+import { type AgentAddress, api, type Server, type ServerJoin } from "../api/client";
 import { reload } from "../api/refresh";
 import { localTime, timeAgo } from "../ui/time";
 import { Panel } from "./kit";
@@ -45,13 +45,89 @@ function Copy({ text, label }: { text: string; label: string }) {
   );
 }
 
+const TAILNET_EXAMPLE = "https://nexus3d.<your-tailnet>.ts.net";
+
+/** Where a server in another network reaches the console (ADR 0036): the Tailscale
+ * profile of the compose file, or a gateway of one's own (deploy/agent-gateway). */
+function OtherNetwork({ address }: { address: AgentAddress | undefined }) {
+  const client = useQueryClient();
+  const [text, setText] = useState<string | null>(null);
+  const shown = text ?? address?.url ?? "";
+  const save = useMutation({
+    mutationFn: (url: string | null) => api.setAgentAddress(url),
+    onSuccess: (saved) => {
+      client.setQueryData(["agent-address"], saved);
+      setText(null);
+    },
+  });
+  return (
+    <div className="mt-3 space-y-3 text-sm text-muted">
+      <ol className="list-decimal space-y-2 pl-5">
+        <li>
+          On the machine Nexus3d runs on, join your tailnet (an auth key from the Tailscale admin console, HTTPS
+          certificates turned on there):
+          <pre className="mt-1 overflow-x-auto rounded-md border border-line bg-bg p-2 font-mono text-xs text-fg">
+            TS_AUTHKEY=tskey-auth-… docker compose --profile tailscale up -d{"\n"}docker compose exec tailscale tailscale serve status
+          </pre>
+          <span className="text-xs text-faint">
+            The second line shows the address. Only the agents&apos; connection is passed on; the console stays where
+            it is, and nothing is opened to the internet.
+          </span>
+        </li>
+        <li>
+          <label className="block">
+            <span className="text-fg">Address servers reach the console at</span>
+            <input
+              aria-label="Address servers reach the console at"
+              value={shown}
+              placeholder={TAILNET_EXAMPLE}
+              disabled={address?.pinned}
+              onChange={(e) => { setText(e.target.value); }}
+              className={`mt-1 font-mono ${inputClass}`}
+            />
+          </label>
+          {address?.pinned ? (
+            <span className="text-xs text-faint">Set by NEXUS3D_AGENT_URL.</span>
+          ) : (
+            <button
+              type="button"
+              className={`${small} mt-2`}
+              disabled={save.isPending || text === null}
+              onClick={() => { save.mutate(shown.trim() || null); }}
+            >
+              Save address
+            </button>
+          )}
+          {save.error ? <p role="alert" className="mt-1 text-sm text-down">{errorText(save.error)}</p> : null}
+        </li>
+        <li>
+          On the server, install Tailscale and sign in to the same tailnet:
+          <pre className="mt-1 overflow-x-auto rounded-md border border-line bg-bg p-2 font-mono text-xs text-fg">
+            curl -fsSL https://tailscale.com/install.sh | sh &amp;&amp; sudo tailscale up
+          </pre>
+        </li>
+        <li>Run the command below there.</li>
+      </ol>
+      <p className="text-xs text-faint">
+        Without Tailscale: a gateway of your own with a public name that passes only the agents&apos; path, from the
+        servers&apos; addresses only (<span className="font-mono">deploy/agent-gateway</span>); enter its address
+        above.
+      </p>
+    </div>
+  );
+}
+
 function Join({ join, server, onDone }: { join: ServerJoin; server: Server | undefined; onDone: () => void }) {
   const [form, setForm] = useState<"run" | "compose">("run");
   const [lan, setLan] = useState(true);
   const lanId = useId();
-  const commands = joinCommands(window.location.origin, join.token, { lan });
+  const address = useQuery({ queryKey: ["agent-address"], queryFn: ({ signal }) => api.agentAddress(signal) }).data;
+  const [chosen, setChosen] = useState<"same" | "other" | null>(null);
+  const where = chosen ?? (address?.url ? "other" : "same");
+  const origin = where === "other" ? address?.url ?? null : window.location.origin;
+  const commands = origin ? joinCommands(origin, join.token, { lan }) : null;
   const connected = server?.state === "connected";
-  const local = isLoopback(window.location.hostname);
+  const local = where === "same" && isLoopback(window.location.hostname);
   return (
     <section aria-label={`Join ${join.server.name}`} className="mt-4 rounded-lg border border-line p-4">
       <h3 className="text-sm text-fg">Start the agent on {join.server.name}</h3>
@@ -59,6 +135,19 @@ function Join({ join, server, onDone }: { join: ServerJoin; server: Server | und
         On that server, run this once. The token is shown only now and works for an hour; afterwards the agent signs
         in with its own key, which never leaves the server.
       </p>
+      <div role="group" aria-label="Where the server is" className="mt-3 flex flex-wrap gap-2">
+        {(
+          [
+            ["same", "In this network"],
+            ["other", "In another network"],
+          ] as const
+        ).map(([value, label]) => (
+          <button key={value} type="button" aria-pressed={where === value} className={`${small} aria-pressed:border-ember aria-pressed:text-fg`} onClick={() => { setChosen(value); }}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {where === "other" ? <OtherNetwork address={address} /> : null}
       <div role="group" aria-label="Form" className="mt-3 flex gap-2">
         {(["run", "compose"] as const).map((f) => (
           <button key={f} type="button" aria-pressed={form === f} className={`${small} aria-pressed:border-ember aria-pressed:text-fg`} onClick={() => { setForm(f); }}>
@@ -89,9 +178,13 @@ function Join({ join, server, onDone }: { join: ServerJoin; server: Server | und
           and add the server again.
         </p>
       ) : null}
-      <pre className="mt-2 overflow-x-auto rounded-md border border-line bg-bg p-3 font-mono text-xs text-fg">{commands[form]}</pre>
+      {commands ? (
+        <pre className="mt-2 overflow-x-auto rounded-md border border-line bg-bg p-3 font-mono text-xs text-fg">{commands[form]}</pre>
+      ) : (
+        <p className="mt-2 text-sm text-faint">The command appears once the address is saved.</p>
+      )}
       <div className="mt-2 flex flex-wrap items-center gap-3">
-        <Copy text={commands[form]} label="Copy" />
+        {commands ? <Copy text={commands[form]} label="Copy" /> : null}
         <span className="text-xs text-faint">
           Image <span className="font-mono">{AGENT_IMAGE}</span>, signed, for amd64, arm64 and armv7.
         </span>

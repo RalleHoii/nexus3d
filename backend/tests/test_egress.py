@@ -94,6 +94,7 @@ def test_internal_services_and_their_networks() -> None:
     guard = EgressGuard(STRICT)
     assert guard.check_static("socket-proxy", 2375) == "an internal service of Nexus3d"
     assert guard.check_static("SOCKET-PROXY.", 2375) == "an internal service of Nexus3d"
+    assert guard.check_static("tailscale", 443) == "an internal service of Nexus3d"
     assert guard.check_static("localhost", 80) is not None
     routes = (
         "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"

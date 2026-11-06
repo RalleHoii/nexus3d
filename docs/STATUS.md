@@ -1023,6 +1023,59 @@ words were shown as they were.
 - Tests: every `pattern` in the console is compiled with the `v` flag; a channel
   typed as "My Phone" is sent as "my-phone"; both fail without the fix.
 
+### Servers in other networks (maintainer's request 2026-11-05, ADR 0036)
+
+The maintainer's agent on a VPS could not reach the console in the homelab. Chosen:
+Tailscale as the simple default, a Caddy gateway as the alternative.
+
+- `docker compose --profile tailscale` (`tailscale/tailscale:v1.104.1`, userspace,
+  read-only, no capabilities, limits): HTTPS on the node's `ts.net` name, only
+  `/api/v1/agents/connect` passed to Nexus3d, Funnel off.
+- `deploy/agent-gateway/` (`caddy:2.11.6`): `GET /api/v1/agents/connect` from
+  `AGENT_IPS` only, everything else dropped unanswered; `check.sh` proves it.
+- "Address servers reach the console at": `GET/PUT /api/v1/agents/address`
+  (administrators, audited), `NEXUS3D_AGENT_URL` fixes it; the Servers dialog asks
+  "in this network / in another network" and shows the steps.
+- The egress rules refuse the sidecar's name like the socket proxy's.
+- Tests: `test_agent_address.py`, `Servers.test.tsx`, `test_egress.py`; CI job
+  `gateways` (both run here against a real daemon: the gateway check passed, the
+  sidecar starts read-only and waits for its login). A real tailnet sign-in was not
+  tried (needs an account and a key): the maintainer's homelab is the first.
+
+### Findings of the test against a real installation (2026-11-05), points 9 and 10
+
+- **Zone scope (9):** `test_zone_scope.py`: a viewer and an operator of one zone get
+  403 or 404 for every route that takes an id of another zone or another account's
+  conversation, and no name of it; the lists hold none of those ids or names. With a
+  group of all zones both tests fail. Throttling, the second factor, setup and
+  invitations were covered already.
+- **Views (10):** the topology uses the city's layout (districts per zone or node,
+  resources without a zone by source, a block per guest); city block labels take
+  another corner when they would overlap (`placement.ts`); names with markup are text
+  in the console and in every alert channel (tests in `Console.test.tsx` and
+  `test_alerts.py`); the CSV export already escaped formulas.
+
+### Findings of the test against a real installation (2026-11-05), points 6 to 8
+
+- **Image and containers (6):** the Dockerfile builds the environment in a stage of
+  its own; what runs has no pip, uv, apt, dpkg or bash. `docker-compose.yml` bounds
+  Nexus3d (512 MiB, 256 processes, 2 CPUs) and the socket proxy (64 MiB, 64, 0.5), the
+  remote proxy the same; a comment shows the secret key as a Docker secret
+  (`NEXUS3D_SECRET_KEY_FILE`), Settings → Backup says that volume copies hold it. The
+  CI job `compose` checks the tools are gone, the limits, no `Server` header, the
+  minimal health and no-cache on the page. The image build itself could not run here
+  (Docker Hub refused the base images with 429); CI builds it.
+- **Socket proxies (7):** refuse `Transfer-Encoding`, a body, method override headers
+  and anything but one `Host` with 400 (ADR 0014 addendum); lengths that differ
+  HAProxy refuses itself, two equal ones it reads as one (RFC 9110).
+  `test_docker_integration.py` sends them raw (CI job `docker`); run here against a
+  real daemon (10 passed), the remote template by hand the same.
+- **Schema and CSP (8):** resource names, tags and zone names carry their rules in
+  the schema (`json_schema_extra`, so the validators keep their messages;
+  `test_schema_rules.py`). The CSP drops `'unsafe-inline'` from `style-src`: checked
+  in Chromium against the built console served by the backend (city, topology, list,
+  settings, palette: no violation, no console error); `test_exposure.py`.
+
 ### Findings of the test against a real installation (2026-11-05), point 1 (SSRF)
 
 Checks could reach 127.0.0.1:8000, `socket-proxy:2375`, 169.254.169.254 and any LAN

@@ -23,10 +23,12 @@ const waiting: Server = {
 type Call = { url: string; method: string; body: unknown };
 let calls: Call[];
 let servers: Server[];
+let address: { url: string | null; pinned: boolean };
 
 beforeEach(() => {
   calls = [];
   servers = [];
+  address = { url: null, pinned: false };
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string, init?: RequestInit) => {
@@ -35,10 +37,16 @@ beforeEach(() => {
       calls.push({ url, method, body });
       const json = (value: unknown, status = 200) => Promise.resolve(Response.json(value, { status }));
       if (url === "/api/v1/agents" && method === "GET") return json(servers);
+      if (url === "/api/v1/agents/address" && method === "GET") return json(address);
+      if (url === "/api/v1/agents/address" && method === "PUT") {
+        address = { url: (body as { url: string | null }).url, pinned: false };
+        return json(address);
+      }
       if (url === "/api/v1/agents" && method === "POST") {
         servers = [waiting];
         return json({ server: waiting, token: "tok-123" }, 201);
       }
+      if (url === "/api/v1/agents/pve-01/token") return json({ server: waiting, token: "tok-456" });
       if (url === "/api/v1/agents/pve-01/revoke") return json({ ...waiting, state: "revoked" });
       if (url === "/api/v1/agents/pve-01/discovery") return json(servers[0]);
       return json({}, 404);
@@ -86,6 +94,41 @@ describe("servers with an agent (M7b)", () => {
       },
       { timeout: 4000 },
     );
+  });
+
+  it("shows how a server in another network reaches the console (ADR 0036)", async () => {
+    show();
+    await screen.findByText("No servers yet.");
+    fireEvent.change(screen.getByLabelText("Server name"), { target: { value: "pve-01" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add server" }));
+    const join = await screen.findByRole("region", { name: "Join pve-01" });
+    expect(within(join).getByText(/docker run -d/).textContent).toContain(`NEXUS3D_URL=${window.location.origin}`);
+
+    fireEvent.click(within(join).getByRole("button", { name: "In another network" }));
+    expect(within(join).getByText(/--profile tailscale up -d/)).toBeDefined();
+    expect(within(join).queryByText(/docker run -d/)).toBeNull(); // no address yet
+    fireEvent.change(within(join).getByLabelText("Address servers reach the console at"), {
+      target: { value: "https://nexus3d.tail0123.ts.net" },
+    });
+    fireEvent.click(within(join).getByRole("button", { name: "Save address" }));
+    await waitFor(() => {
+      expect(within(join).getByText(/docker run -d/).textContent).toContain("NEXUS3D_URL=https://nexus3d.tail0123.ts.net \\");
+    });
+    expect(calls.find((c) => c.url === "/api/v1/agents/address" && c.method === "PUT")?.body).toEqual({
+      url: "https://nexus3d.tail0123.ts.net",
+    });
+    expect(within(join).getByText(/docker run -d/).textContent).not.toContain("NEXUS3D_AGENT_INSECURE");
+  });
+
+  it("starts with the other network when an address is saved, and shows a fixed one", async () => {
+    address = { url: "https://agents.nexus.example", pinned: true };
+    servers = [waiting];
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "New join token" }));
+    const join = await screen.findByRole("region", { name: "Join pve-01" });
+    expect(await within(join).findByText(/NEXUS3D_URL=https:\/\/agents\.nexus\.example/)).toBeDefined();
+    expect(within(join).getByText("Set by NEXUS3D_AGENT_URL.")).toBeDefined();
+    expect(within(join).queryByRole("button", { name: "Save address" })).toBeNull();
   });
 
   it("refuses a name the server would refuse", async () => {

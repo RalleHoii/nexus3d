@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from nexus3d.domain.addresses import console_address
 from nexus3d.llm.openai_compatible import ZDR_HOSTS, validate_base_url
 
 
@@ -126,6 +127,10 @@ class Settings(BaseSettings):
     """The console's address as people open it (``https://nexus.example``): alert
     messages then link to the incident. Set by the operator only; nothing from the
     infrastructure becomes part of a link."""
+    agent_url: str | None = None
+    """The address servers reach the console at (``https://nexus3d.tailnet.ts.net``),
+    shown in the agent's command; set, it fixes Settings → Servers. Unset, the address
+    the page is open at."""
     alert_interval_seconds: float = Field(default=15, ge=0.2, le=300)
     """How often alerts are evaluated besides after every sync."""
     cookie_secure: bool = False
@@ -205,23 +210,16 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _check_public_url(self) -> Self:
-        if self.public_url is None:
-            return self
-        parts = urlsplit(self.public_url.strip())
-        if (
-            parts.scheme not in ("http", "https")
-            or not parts.hostname
-            or parts.username
-            or parts.password
-            or parts.query
-            or parts.fragment
-            or any(ord(c) <= 0x20 or ord(c) >= 0x7F for c in self.public_url.strip())
-        ):
-            raise ValueError(
-                "NEXUS3D_PUBLIC_URL must be an http(s) address without credentials, query "
-                "or fragment, e.g. https://nexus.example"
-            )
-        self.public_url = self.public_url.strip().rstrip("/")
+        if self.public_url is not None:
+            try:
+                self.public_url = console_address(self.public_url, path=True)
+            except ValueError as exc:
+                raise ValueError(f"NEXUS3D_PUBLIC_URL {exc}") from None
+        if self.agent_url is not None:
+            try:
+                self.agent_url = console_address(self.agent_url)
+            except ValueError as exc:
+                raise ValueError(f"NEXUS3D_AGENT_URL {exc}") from None
         return self
 
     @model_validator(mode="after")

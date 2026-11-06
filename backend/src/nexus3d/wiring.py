@@ -57,6 +57,7 @@ def pinned(settings: Settings) -> Pinned:
         ai="ai_enabled" in settings.model_fields_set,
         egress_lan=settings.egress_lan is not None,
         egress_loopback=settings.egress_loopback is not None,
+        agent_url=settings.agent_url,
     )
 
 

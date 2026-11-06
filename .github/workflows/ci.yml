@@ -157,6 +157,23 @@ jobs:
           grep -q 'msg=starting' agent.log
           ! grep -q 'msg=stopped' agent.log
 
+  gateways:
+    # Servers in other networks (ADR 0036): the Caddy gateway passes only the agents'
+    # WebSocket path from the listed addresses; the Tailscale sidecar starts as the
+    # compose file runs it (read-only, no capabilities) and waits for its login.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: sh deploy/agent-gateway/check.sh
+      - name: Tailscale sidecar
+        run: |
+          docker compose --profile tailscale up -d tailscale
+          sleep 10
+          test "$(docker inspect -f '{{.State.Running}} {{.RestartCount}}' "$(docker compose ps -q tailscale)")" = "true 0"
+          docker compose exec -T tailscale tailscale status | grep -q 'Logged out'
+          ! docker compose logs tailscale | grep -i 'read-only file system'
+
   compose:
     # Fresh checkout -> docker compose up -> demo usable, within 5 minutes.
     runs-on: ubuntu-latest

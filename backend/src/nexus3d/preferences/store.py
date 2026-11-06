@@ -37,6 +37,7 @@ from nexus3d.config import (
     check_scenarios,
     check_zones,
 )
+from nexus3d.domain.addresses import console_address
 from nexus3d.domain.egress import parse_networks
 from nexus3d.llm.openai_compatible import ZDR_HOSTS, validate_base_url
 from nexus3d.preferences.models import SettingRow
@@ -155,6 +156,14 @@ class Preferences(_Strict):
     update_check: bool = False
     """Ask GitHub once a day whether a newer release exists (ADR 0032); opt-in."""
     onboarding_done: bool = False
+    agent_url: str | None = Field(default=None, max_length=300)
+    """The address servers reach the console at, for the agent's command (another
+    network: a Tailscale name or a gateway); None: the address the page is open at."""
+
+    @field_validator("agent_url")
+    @classmethod
+    def _agent_url(cls, value: str | None) -> str | None:
+        return None if value is None else console_address(value)
 
     @model_validator(mode="after")
     def _names(self) -> Self:

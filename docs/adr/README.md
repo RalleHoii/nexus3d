@@ -40,3 +40,5 @@ To change a decision, add a new ADR that supersedes the old one.
 | [0032](0032-update-notice.md) | Update notice | accepted |
 | [0033](0033-sign-in-through-a-proxy-or-oidc.md) | Sign-in through a proxy (forward auth) and OIDC | accepted |
 | [0034](0034-push-notifications.md) | Push notifications to browsers | accepted |
+| [0035](0035-egress-rules.md) | Where Nexus3d connects on someone's word | accepted |
+| [0036](0036-agents-in-other-networks.md) | Agents on servers in other networks | accepted |

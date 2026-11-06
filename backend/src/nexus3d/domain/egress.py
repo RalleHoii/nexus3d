@@ -50,7 +50,11 @@ PRIVATE = (
     ipaddress.ip_network("fc00::/7"),
 )
 INTERNAL_SERVICES = frozenset({"socket-proxy"})
-"""Host names of the services in Nexus3d's compose file."""
+"""Host names of the services in Nexus3d's compose file whose networks hold nothing
+else (the socket proxy's is internal): never checked, by name and by network."""
+INTERNAL_NAMES = INTERNAL_SERVICES | {"tailscale"}
+"""Never checked by name; the Tailscale sidecar (ADR 0036) shares the default network
+with Nexus3d, which stays open to checks."""
 
 _REFUSED = tuple((ipaddress.ip_network(n), why) for n, why in ALWAYS_REFUSED)
 SETTINGS_HINT = "Settings → Security"
@@ -105,8 +109,8 @@ class EgressPolicy:
 
     def refusal_of_name(self, host: str) -> str | None:
         name = host.strip().rstrip(".").lower()
-        if name in INTERNAL_SERVICES or name == "localhost" or name.endswith(".localhost"):
-            if name in INTERNAL_SERVICES:
+        if name in INTERNAL_NAMES or name == "localhost" or name.endswith(".localhost"):
+            if name in INTERNAL_NAMES:
                 return "an internal service of Nexus3d"
             return None if self.loopback else f"this machine (allowed under {SETTINGS_HINT})"
         return None

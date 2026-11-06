@@ -82,6 +82,8 @@ class Pinned:
     """``NEXUS3D_EGRESS_LAN``: whether checks may reach private networks."""
     egress_loopback: bool = False
     """``NEXUS3D_EGRESS_LOOPBACK``: whether checks may reach this machine."""
+    agent_url: str | None = None
+    """``NEXUS3D_AGENT_URL``: the address servers reach the console at."""
 
 
 @dataclass(frozen=True, slots=True)

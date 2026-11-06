@@ -25,6 +25,7 @@ from nexus3d.api.v1.changes import Changed, apply_change
 from nexus3d.audit.log import record
 from nexus3d.config import MAC, MAX_EXCLUDED, NAME, AgentSourceConfig, MacAddress
 from nexus3d.domain import AuditAction, AuditOutcome, ResourceType
+from nexus3d.domain.addresses import console_address
 from nexus3d.inventory.models import ResourceRow, SourceRow
 from nexus3d.preferences import store
 from nexus3d.preferences.store import Preferences
@@ -228,6 +229,56 @@ def _new_token(session: Session, context: AppContext, name: str) -> str:
     row.token_hash = token_hash(token)
     row.token_expires_at = context.clock.now() + TOKEN_VALID
     return token
+
+
+class AgentAddress(BaseModel):
+    url: str | None
+    """Where servers reach the console, for the agent's command; None: the address the
+    page is open at."""
+    pinned: bool = False
+    """Fixed by ``NEXUS3D_AGENT_URL``."""
+
+
+class AgentAddressInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    url: str | None = Field(default=None, max_length=300)
+
+
+def _address(context: AppContext, preferences: Preferences) -> AgentAddress:
+    if context.pinned.agent_url is not None:
+        return AgentAddress(url=context.pinned.agent_url, pinned=True)
+    return AgentAddress(url=preferences.agent_url)
+
+
+@router.get("/address", operation_id="getAgentAddress")
+def get_agent_address(session: SessionDep, context: ContextDep, _: AdminDep) -> AgentAddress:
+    """The address servers in another network reach the console at (a Tailscale name,
+    a gateway); unset, the command uses the address the page is open at."""
+    return _address(context, store.load(session))
+
+
+@router.put("/address", operation_id="setAgentAddress")
+async def set_agent_address(
+    body: AgentAddressInput, context: ContextDep, user: AdminDep
+) -> AgentAddress:
+    if context.pinned.agent_url is not None:
+        raise HTTPException(409, "Set by the operator (NEXUS3D_AGENT_URL)")
+    url = (body.url or "").strip() or None
+    if url is not None:
+        try:
+            url = console_address(url)
+        except ValueError as exc:
+            raise HTTPException(422, f"The address {exc}") from None
+    await apply_change(
+        context,
+        user,
+        lambda p, _: Changed(
+            p.model_copy(update={"agent_url": url}),
+            f"servers reach the console at {url or 'the address the page is open at'}",
+        ),
+    )
+    with context.session_factory() as session:
+        return _address(context, store.load(session))
 
 
 @router.get("", operation_id="listServers")

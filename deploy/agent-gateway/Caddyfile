@@ -1,0 +1,22 @@
+# Gateway for Nexus3d agents in other networks (ADR 0036), the alternative to the
+# Tailscale profile: one public HTTPS name that passes exactly the agents' WebSocket,
+# and only from the addresses listed. Everything else is dropped without an answer;
+# the console itself is not reachable through it.
+{
+	admin off
+}
+
+{$GATEWAY_NAME} {
+	@agents {
+		path /api/v1/agents/connect
+		method GET
+		remote_ip {$AGENT_IPS}
+	}
+	handle @agents {
+		reverse_proxy {$NEXUS3D_UPSTREAM:127.0.0.1:8000}
+	}
+	handle {
+		abort
+	}
+	header -Server
+}

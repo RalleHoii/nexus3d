@@ -94,6 +94,12 @@ First version for self-hosters.
   `Transfer-Encoding`, a method override or more than one `Host`; the console's pages
   have no inline styles any more (`style-src 'self'`); the API schema states the
   rules for names, tags and zones.
+- Servers in another network (ADR 0036): `docker compose --profile tailscale` joins
+  your tailnet and passes only the agents' connection over HTTPS, with no port opened
+  and nothing on the internet; `deploy/agent-gateway/` is a Caddy gateway for a public
+  name that passes only that path from the servers' addresses. Settings → Servers asks
+  where the server is and keeps the address servers reach the console at
+  (`NEXUS3D_AGENT_URL` fixes it).
 - The topology view is grouped like the city: a district per zone (a node of its
   own when a zone has several), resources without a zone by their source instead of
   one "cross-zone" heap, and a block per guest with what runs on it, so a node with

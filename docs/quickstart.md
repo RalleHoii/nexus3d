@@ -357,6 +357,35 @@ it join again with a new key (start the agent with a fresh volume). The console 
 reachable over HTTPS; on a private network `NEXUS3D_AGENT_INSECURE=1` allows plain
 HTTP to private addresses. See `agent/README.md` for the variables.
 
+### Servers in another network
+
+When the server cannot reach the console's LAN address (a VPS, a second site), choose
+**In another network** in the dialog (ADR 0036). The simplest way is Tailscale; no port
+is opened on your router and nothing reaches the internet:
+
+1. In the Tailscale admin console, turn on HTTPS certificates and create an auth key.
+2. On the machine Nexus3d runs on:
+
+   ```sh
+   TS_AUTHKEY=tskey-auth-... docker compose --profile tailscale up -d
+   docker compose exec tailscale tailscale serve status
+   ```
+
+   The second line shows the address, `https://nexus3d.<your-tailnet>.ts.net`. Only the
+   agents' connection is passed on to Nexus3d; the console itself stays where it is.
+3. Enter that address under **Address servers reach the console at** and save it (or
+   set `NEXUS3D_AGENT_URL`).
+4. On the server, install Tailscale and sign in to the same tailnet
+   (`curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up`), then run
+   the command the dialog shows. Keep "Find the devices" ticked (the host's network),
+   so the agent resolves the `ts.net` name like the server does.
+
+Without Tailscale, `deploy/agent-gateway/` is a Caddy gateway for a public name: it gets
+a certificate by itself and passes only `GET /api/v1/agents/connect`, from the
+addresses in `AGENT_IPS` only; everything else is dropped without an answer. Copy the
+folder to the console's machine, fill in `.env` from `.env.example`, open ports 80 and
+443 to it, `docker compose up -d`, and enter `https://<GATEWAY_NAME>` as the address.
+
 **Devices on the network** (ADR 0027): with "Find the devices on this server's network"
 ticked, the snippet runs the agent with `--network host`, and the devices the server
 talks to (router, NAS, printers, other servers) appear by themselves, named by reverse

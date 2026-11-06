@@ -15,7 +15,8 @@ def _find(name: str) -> dict[str, Any]:
     schemas = _schemas()
     found = [v for k, v in schemas.items() if k == name or k.startswith(f"{name}-")]
     assert found, f"{name} not in {sorted(schemas)}"
-    return found[0]
+    first: dict[str, Any] = found[0]
+    return first
 
 
 def test_names_tags_and_zones_say_their_rules() -> None:

@@ -88,6 +88,7 @@ export type Chat = Schemas["ChatView"];
 export type ChatSummary = Schemas["ChatSummary"];
 export type ChatMessage = Schemas["MessageView"];
 export type ServerJoin = Schemas["JoinView"];
+export type AgentAddress = Schemas["AgentAddress"];
 export type ServerInput = Schemas["ServerInput"];
 export type DiscoveryInput = Schemas["DiscoveryInput"];
 export type WhatIf = Schemas["WhatIfView"];
@@ -450,6 +451,10 @@ export const api = {
     getJson<Evidence>(`/api/v1/chats/${id(chat)}/evidence/${id(evidence)}`, signal),
   // --- servers with an agent (ADR 0025) ---
   servers: (signal?: AbortSignal) => getJson<Server[]>("/api/v1/agents", signal),
+  /** Where servers in another network reach the console (ADR 0036). */
+  agentAddress: (signal?: AbortSignal) => getJson<AgentAddress>("/api/v1/agents/address", signal),
+  setAgentAddress: (url: string | null) =>
+    request<AgentAddress>("PUT", "/api/v1/agents/address", undefined, { url }),
   addServer: (server: ServerInput) => request<ServerJoin>("POST", "/api/v1/agents", undefined, server),
   newJoinToken: (name: string) => request<ServerJoin>("POST", `/api/v1/agents/${id(name)}/token`),
   revokeServer: (name: string) => request<Server>("POST", `/api/v1/agents/${id(name)}/revoke`),
