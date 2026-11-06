@@ -66,10 +66,12 @@ test.describe("in another time zone", () => {
 
   test("the timeline shows local times for UTC events", async ({ page }) => {
     await apiCall(page, "PUT", "/api/v1/simulation/faults/proxy-misrouting");
-    const body = (await (await page.request.get("/api/v1/events?limit=1")).json()) as {
-      items: { at: string }[];
+    const body = (await (await page.request.get("/api/v1/events?limit=20")).json()) as {
+      items: { at: string; kind: string }[];
     };
-    const at = body.items[0]?.at;
+    // The newest the timeline shows: source reads (failed, recovered) are hidden unless
+    // asked for, and one can come in at the same moment (CI run 32).
+    const at = body.items.find((e) => e.kind !== "sync_failed" && e.kind !== "sync_recovered")?.at;
     if (!at) throw new Error("no events");
     const expected = new Date(at).toLocaleTimeString("en-US", {
       hour: "2-digit",
