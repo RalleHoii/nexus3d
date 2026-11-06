@@ -66,6 +66,10 @@ test("a description becomes a reviewed proposal, applied and undone", async ({ p
     await dialog.getByRole("button", { name: "Apply 5 changes" }).click();
     await expect(dialog).toBeHidden();
     await expect(toast(page, "Applied the proposal: 5 changes")).toBeVisible();
+    // Held while the pointer is on it, as when one reads it: the checks below take
+    // longer than the ten seconds an "Undo" stays on its own on a slow runner (the
+    // check of 192.0.2.10 runs out of time, then gets its short second try).
+    await toast(page, "Applied the proposal").hover();
     await expect.poll(() => hand(page), { timeout: 20_000 }).toEqual(["exfil", "files-1", "guest-1", "hv-cellar"]);
     const settings = (await (await page.request.get("/api/v1/settings")).json()) as {
       sources: { kind: string; resources?: { name: string; check?: unknown; depends_on?: string[] }[] }[];
