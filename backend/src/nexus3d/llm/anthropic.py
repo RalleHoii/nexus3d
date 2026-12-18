@@ -28,7 +28,13 @@ ENDPOINT = "api.anthropic.com"
 # declined by a safety classifier is retried on Anthropic's recommended model instead of
 # failing the AI stage. Other models are sent without it.
 _FALLBACK_MODELS = frozenset(
-    {"claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"}
+    {
+        "claude-fable-5-2",
+        "claude-fable-5-1",
+        "claude-opus-5-5",
+        "claude-opus-5",
+        "claude-sonnet-5-5",
+    }
 )
 _FALLBACK_BETA = "server-side-fallback-2026-07-01"
 

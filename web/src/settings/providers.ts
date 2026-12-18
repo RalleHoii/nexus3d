@@ -32,6 +32,7 @@ export const PRESETS: ProviderPreset[] = [
     id: "anthropic",
     label: "Anthropic (Claude)",
     provider: "anthropic",
+    model: "claude-opus-5-5; or e.g. claude-sonnet-5-5, claude-fable-5-2",
     key: "required",
     destination: "api.anthropic.com, run by Anthropic. Their data and retention policy applies.",
   },

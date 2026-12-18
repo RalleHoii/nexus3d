@@ -137,6 +137,17 @@ def test_anthropic_tool_round_trip() -> None:
     }
 
 
+@pytest.mark.parametrize("model", ["claude-fable-5-2", "claude-sonnet-5-5"])
+def test_anthropic_asks_for_a_fallback_on_the_current_models(model: str) -> None:
+    recorder = Recorder(_message([{"type": "text", "text": "{}"}], "end_turn", model))
+    conversation = _anthropic(recorder, model).start("s", [TOOL], SCHEMA)
+
+    asyncio.run(conversation.send(text="x"))
+
+    assert recorder.body(0)["fallbacks"] == "default"
+    assert "server-side-fallback-2026-07-01" in recorder.requests[0].headers["anthropic-beta"]
+
+
 def test_anthropic_sends_no_fallback_to_models_without_it() -> None:
     recorder = Recorder(_message([{"type": "text", "text": "{}"}], "end_turn", "claude-haiku-4-5"))
     conversation = _anthropic(recorder, "claude-haiku-4-5").start("s", [TOOL], SCHEMA)
