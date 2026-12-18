@@ -100,6 +100,14 @@ First version for self-hosters.
   name that passes only that path from the servers' addresses. Settings → Servers asks
   where the server is and keeps the address servers reach the console at
   (`NEXUS3D_AGENT_URL` fixes it).
+- The alert bell shows a firing alert at once: open consoles are told when an alert
+  opens, fires or ends (before, the bell could wait up to a minute for its next
+  poll).
+- Dependencies current as of 2026-12-18: the agent is built with Go 1.27 (Go 1.24
+  gets no security fixes any more); fixes for `pyasn1` and `opentelemetry-api`
+  (denial of service); the web tool chain without known vulnerabilities. New releases
+  of dependencies are taken only once they are two weeks old, and Dependabot proposes
+  updates weekly.
 - The topology view is grouped like the city: a district per zone (a node of its
   own when a zone has several), resources without a zone by their source instead of
   one "cross-zone" heap, and a block per guest with what runs on it, so a node with

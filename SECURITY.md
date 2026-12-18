@@ -24,4 +24,10 @@ Of particular interest:
 
 ## Supported versions
 
-Only the latest commit on `main` is supported until the first release.
+| Version | Security fixes |
+|---|---|
+| 1.x, the latest release | yes, as a patch release (1.0.1, 1.0.2, ...) |
+| older releases | no: update to the latest 1.x |
+
+Fixes are announced in the release notes and, for anything serious, as a GitHub
+security advisory.

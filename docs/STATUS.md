@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-11-04_
+_Last updated: 2026-12-18_
 
 **Next:** [`docs/release/v1-checklist.md`](release/v1-checklist.md), every open point on
 the way to v1.0; start at its first unticked item.
@@ -1022,6 +1022,35 @@ words were shown as they were.
 - The server's pattern errors are shown in plain words, without the expression.
 - Tests: every `pattern` in the console is compiled with the `v` flag; a channel
   typed as "My Phone" is sent as "my-phone"; both fail without the fix.
+
+### Audit after the pause (2026-12-18)
+
+A month without work; the maintainer asked for an audit and a rating before v1.0.
+
+- **Found:** `make check` green, CI green only on a second attempt (two e2e tests);
+  the agent built with Go 1.24 (out of support since February 2026); five CVEs in
+  shipped Python packages (`pyasn1` 0.6.4, `opentelemetry-api` 1.45.1, denial of
+  service); eight in web development tools (Vite dev server, ESLint chain); README,
+  `SECURITY.md` and the GitHub description still for 0.1; no secrets in the history
+  (gitleaks over 162 commits), only test addresses.
+- **Fixed:**
+  - Go 1.27 (`toolchain go1.27.4`, image `golang:1.27-bookworm`),
+    `coder/websocket` 1.8.17.
+  - Python: everything current (Anthropic SDK 2.17, cryptography 51, FastAPI 0.165),
+    `exclude-newer = "14 days"`; `nexus3d.migrations` became a package, as the newer
+    import-linter no longer counts a folder without `__init__.py` (the contracts are
+    unchanged).
+  - Web: within the ranges, Playwright 1.65.2 (the e2e job is back on
+    `ubuntu-latest`), `minimum-release-age` of two weeks; `pnpm audit` clean.
+  - The alert bell: the alert service runs after the incident events went out and
+    published nothing itself, so the bell fetched too early and then waited up to a
+    minute; now `Broadcaster.changed()` (a message that names nothing) follows every
+    opened, fired or ended alert. That was the flaky `alerts.spec`; the failing
+    `city-render.spec` test was its fault left behind, which both tests now clear.
+  - Dependabot (weekly, to `dev`, two weeks' cooldown); README with a current
+    screenshot and the full feature list; supported versions in `SECURITY.md`.
+- **Open:** the contact address in `CODE_OF_CONDUCT.md` (the maintainer's choice),
+  the decisions in section 3 of the v1 checklist, the homelab check (section 1).
 
 ### Servers in other networks (maintainer's request 2026-11-05, ADR 0036)
 
