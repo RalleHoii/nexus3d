@@ -162,7 +162,9 @@ def test_sign_in_waits_for_the_second_factor(client: TestClient, clock: FixedClo
     assert client.get("/api/v1/topology").status_code == 200
     assert _finish(client, code=_code(secret, clock)).status_code == 409
 
-    # The token of the pending session is gone.
+    # The token of the pending session is gone. Only that token is sent: a cookie set
+    # without the server's domain is a second cookie (httpx2 2.18), not a replacement.
+    client.cookies.clear()
     client.cookies.set("nexus3d_session", pending_cookie or "")
     assert client.get("/api/v1/auth/session").json()["authenticated"] is False
 

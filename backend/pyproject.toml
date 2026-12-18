@@ -176,3 +176,8 @@ source_modules = ["nexus3d.audit", "nexus3d.auth", "nexus3d.preferences"]
 forbidden_modules = [
     "nexus3d.api", "nexus3d.connectors", "nexus3d.diagnosis", "nexus3d.sources", "nexus3d.tools",
 ]
+
+[tool.uv]
+# Supply chain: resolve only releases at least two weeks old, so a hijacked release is
+# usually found and yanked before it can reach a lock file.
+exclude-newer = "14 days"

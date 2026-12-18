@@ -108,7 +108,10 @@ def test_anthropic_tool_round_trip() -> None:
 
     request = recorder.requests[0]
     assert request.url.path == "/v1/messages"
-    assert request.headers["x-api-key"] == KEY
+    # SDK 2.x: the key as a bearer token, API version 2026-10-21 (no sampling parameters).
+    assert request.headers["authorization"] == f"Bearer {KEY}"
+    assert "x-api-key" not in request.headers
+    assert request.headers["anthropic-version"] == "2026-10-21"
     assert "server-side-fallback-2026-07-01" in request.headers["anthropic-beta"]
     body = recorder.body(0)
     assert body["model"] == "claude-opus-5-5"

@@ -92,9 +92,7 @@ jobs:
       - run: make check-api
 
   e2e:
-    # Not ubuntu-latest: since 2026-11-06 that is 26.04, for which Playwright 1.56
-    # installs no Chromium. Back to latest with a Playwright that supports it.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.3.0

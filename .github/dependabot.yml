@@ -1,0 +1,41 @@
+# Keeps dependencies current (they aged unnoticed during a pause, audit 2026-12-18).
+# Pull requests go to dev; a release only waits two weeks (as uv's exclude-newer and
+# pnpm's minimum-release-age do), so a hijacked release is usually yanked first.
+# Minor and patch updates come as one pull request per ecosystem, majors one by one.
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /backend
+    target-branch: dev
+    schedule: { interval: weekly }
+    cooldown: { default-days: 14 }
+    groups:
+      python: { update-types: [minor, patch] }
+
+  - package-ecosystem: npm
+    directory: /web
+    target-branch: dev
+    schedule: { interval: weekly }
+    cooldown: { default-days: 14 }
+    groups:
+      web: { update-types: [minor, patch] }
+
+  - package-ecosystem: gomod
+    directory: /agent
+    target-branch: dev
+    schedule: { interval: weekly }
+    cooldown: { default-days: 14 }
+
+  - package-ecosystem: docker
+    directories: [/, /agent]
+    target-branch: dev
+    schedule: { interval: weekly }
+    cooldown: { default-days: 14 }
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: dev
+    schedule: { interval: weekly }
+    cooldown: { default-days: 14 }
+    groups:
+      actions: { update-types: [minor, patch] }

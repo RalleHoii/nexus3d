@@ -820,7 +820,10 @@ def parse_document(text: str) -> Any:
     except yaml.MarkedYAMLError as exc:
         mark = exc.problem_mark
         where = f" (line {mark.line + 1}, column {mark.column + 1})" if mark else ""
-        raise ValueError(f"{exc.problem or exc.context or 'invalid YAML'}{where}") from None
+        problem = exc.problem or exc.context or "invalid YAML"
+        if "nesting depth" in problem:  # libyaml's own limit (PyYAML 6.0.4) comes first
+            problem = f"nested deeper than {MAX_DEPTH} levels"
+        raise ValueError(f"{problem}{where}") from None
     except yaml.YAMLError as exc:
         raise ValueError(str(exc).splitlines()[0] if str(exc) else "invalid YAML") from None
     except (RecursionError, MemoryError):

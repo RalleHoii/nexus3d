@@ -2,7 +2,7 @@
 # Build: docker build -t nexus3d-agent agent/
 # Built on the build machine's platform and cross-compiled (no emulation): amd64, arm64
 # and armv7 from one runner.
-FROM --platform=$BUILDPLATFORM golang:1.24-bookworm AS build
+FROM --platform=$BUILDPLATFORM golang:1.27-bookworm AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
