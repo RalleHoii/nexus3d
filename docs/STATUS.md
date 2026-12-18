@@ -1049,8 +1049,26 @@ A month without work; the maintainer asked for an audit and a rating before v1.0
     `city-render.spec` test was its fault left behind, which both tests now clear.
   - Dependabot (weekly, to `dev`, two weeks' cooldown); README with a current
     screenshot and the full feature list; supported versions in `SECURITY.md`.
-- **Open:** the contact address in `CODE_OF_CONDUCT.md` (the maintainer's choice),
-  the decisions in section 3 of the v1 checklist, the homelab check (section 1).
+- **Then, for v1 (maintainer: "alles umsetzen von v1"):**
+  - Workflows "Images" (console and agent, signed, SBOM, provenance; by hand from a
+    branch, or for a release) and "Release" (tag → version and notes check →
+    images → GitHub release); the old "Agent image" workflow is gone. Checked: the
+    version check refuses a disagreeing tag and finds the notes of a `## 1.0.0`
+    section (dry run against a copy with 1.0.0 set); the image build itself runs
+    first with "Images" by hand.
+  - `docker-compose.yml` pulls `ghcr.io/rallehoii/nexus3d:1`; `docker-compose.build.yml`
+    builds from the checkout (CI job `compose` uses it). The web stage of the
+    Dockerfile runs on the build platform (only the Python stage per platform).
+  - Every action pinned to a commit with its tag as a comment.
+  - Issue forms (bug, feature; blank issues off, security to private reports).
+  - `claude-fable-5-2` gets the refusal fallback; the model field names it.
+  - README: an animated demo (`docs/screenshots/demo.gif`, recorded from the demo:
+    the city, a database outage, its end); the still stays for the social preview.
+  - `docs/release/checklist.md` rewritten for the new release and for going public.
+- **Open:** the contact address in `CODE_OF_CONDUCT.md` (asked), settings only the
+  maintainer can change (visibility, branch rule, description, topics, packages
+  public), the decisions left in section 3 of the v1 checklist, the homelab check
+  (section 1).
 
 ### Servers in other networks (maintainer's request 2026-11-05, ADR 0036)
 

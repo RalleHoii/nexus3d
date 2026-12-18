@@ -9,7 +9,7 @@ proxies, network devices) as a live map in 3D and as a full list, notices when
 something breaks, tells you, and explains incidents with a **strictly read-only**,
 evidence-based diagnosis.
 
-![Nexus3d during a simulated database outage: the failed database and what depends on it in red, the incidents on the left, the timeline below](docs/screenshots/city-neon.png)
+![Nexus3d during a simulated database outage: the database and what depends on it turn red in the city, the incidents and the timeline fill, and everything recovers when the simulation ends](docs/screenshots/demo.gif)
 
 - **A city of your infrastructure.** Every zone a district, every resource a building
   whose shape says what it is and whose light says how it is; failures go dark with
@@ -42,7 +42,7 @@ evidence-based diagnosis.
 
 ```sh
 git clone https://github.com/RalleHoii/nexus3d.git && cd nexus3d
-docker compose up -d --build   # then open http://127.0.0.1:8000
+docker compose up -d   # pulls the signed image; then open http://127.0.0.1:8000
 ```
 
 Create the first account within 15 minutes of the start (later: the setup token

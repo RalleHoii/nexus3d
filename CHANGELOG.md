@@ -100,6 +100,13 @@ First version for self-hosters.
   name that passes only that path from the servers' addresses. Settings → Servers asks
   where the server is and keeps the address servers reach the console at
   (`NEXUS3D_AGENT_URL` fixes it).
+- Signed release images: the console (`ghcr.io/rallehoii/nexus3d`, amd64 and arm64)
+  and the agent (`ghcr.io/rallehoii/nexus3d-agent`, amd64, arm64 and armv7), each
+  with an SBOM and build provenance; `docker compose up -d` pulls the console instead
+  of building it (`docker-compose.build.yml` builds from the checkout). A version tag
+  makes the whole release (workflow "Release").
+- Issue forms for bug reports and feature requests; security reports go privately.
+- `claude-fable-5-2` with Anthropic's refusal fallback, like the other current models.
 - The alert bell shows a firing alert at once: open consoles are told when an alert
   opens, fires or ends (before, the bell could wait up to a minute for its next
   poll).
