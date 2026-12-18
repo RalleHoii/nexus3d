@@ -1,0 +1,27 @@
+name: Feature request
+description: An idea for something Nexus3d could do.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The situation and what is missing or hard today, before any solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+  - type: textarea
+    id: setup
+    attributes:
+      label: Your setup, if it matters
+      placeholder: Proxmox with 3 nodes, 2 Docker hosts, a VPS behind Tailscale ...
+  - type: checkboxes
+    id: readonly
+    attributes:
+      label: Read-only
+      description: Nexus3d never changes what it watches (no restarts, no commands). Ideas that would need that are out of scope.
+      options:
+        - label: My idea works without Nexus3d changing anything on my infrastructure.
