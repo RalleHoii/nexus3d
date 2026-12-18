@@ -4,7 +4,7 @@
 # Behind a TLS-inspecting proxy, pass its CA for the build only (not stored in the image):
 #   docker buildx build --secret id=ca_bundle,src=/path/to/ca.pem -t nexus3d:local .
 
-FROM --platform=$BUILDPLATFORM node:22-slim AS web
+FROM --platform=$BUILDPLATFORM node:25-slim AS web
 WORKDIR /src/web
 RUN corepack enable
 COPY web/package.json web/pnpm-lock.yaml ./
