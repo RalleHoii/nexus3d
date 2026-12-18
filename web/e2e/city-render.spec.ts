@@ -44,7 +44,8 @@ test.beforeEach(async ({ page }) => {
     }
   });
   await page.goto("/");
-  await expect(page.getByLabel("3D city")).toBeVisible();
+  // The city's code and software WebGL start slowly on a two-core runner.
+  await expect(page.getByLabel("3D city")).toBeVisible({ timeout: 20_000 });
   await page.waitForFunction(() => "__nexus3d" in window);
   await page.waitForTimeout(2500); // the buildings rise on the first view
 });

@@ -28,14 +28,23 @@ async function until(check: () => boolean, ms: number): Promise<void> {
   }
 }
 
-test("a server joins with the agent and its containers appear", async ({ page }, testInfo) => {
-  test.skip(!hasGo(), "Go is not installed");
-  const dir = mkdtempSync(join(tmpdir(), "nexus3d-agent-"));
-  const binary = join(dir, "nexus3d-agent");
+let dir = "";
+let binary = "";
+
+test.beforeAll(() => {
+  if (!hasGo()) return;
+  // Its own time: the first build may fetch the Go toolchain agent/go.mod names.
+  test.setTimeout(240_000);
+  dir = mkdtempSync(join(tmpdir(), "nexus3d-agent-"));
+  binary = join(dir, "nexus3d-agent");
   execFileSync("go", ["build", "-o", binary, "./cmd/nexus3d-agent"], {
     cwd: "../agent",
     env: { ...process.env, CGO_ENABLED: "0" },
   });
+});
+
+test("a server joins with the agent and its containers appear", async ({ page }, testInfo) => {
+  test.skip(!binary, "Go is not installed");
   const socket = join(dir, "docker.sock");
   const children: ChildProcess[] = [
     spawn("uv", ["run", "python", "-m", "tests.fake_docker", "--socket", socket], { cwd: "../backend", stdio: "ignore" }),
