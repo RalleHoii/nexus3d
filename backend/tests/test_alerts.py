@@ -317,6 +317,31 @@ def test_an_outage_sends_one_message_and_its_end_one(
     assert [d["state"] for d in history[0]["deliveries"]] == ["sent", "sent"]
 
 
+def test_open_consoles_hear_when_an_alert_opens_fires_and_ends(
+    client: TestClient, clock: FixedClock, sink: SmtpSink
+) -> None:
+    """The bell fetched the alerts on the incident's events, before the alert existed,
+    and then waited for its next poll (up to a minute; CI run 34 of 2026-12-18)."""
+    calls: list[int] = []
+    _service(client)._on_change = lambda: calls.append(1)
+    _rule(client, [_email(client, sink)])
+    _tick(client)
+    assert calls == []
+    _fault(client, "certificate-expired")
+    _tick(client)
+    opened = len(calls)
+    assert opened >= 1
+    _tick(client)
+    assert len(calls) == opened  # nothing changed, nothing said
+    _later(clock, 130)
+    _tick(client)
+    fired = len(calls)
+    assert fired > opened
+    _fault(client, "certificate-expired", on=False)
+    _tick(client)
+    assert len(calls) > fired
+
+
 def test_a_flap_shorter_than_the_delay_sends_nothing(
     client: TestClient, clock: FixedClock, sink: SmtpSink
 ) -> None:

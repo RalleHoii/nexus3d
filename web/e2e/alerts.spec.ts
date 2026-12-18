@@ -94,7 +94,8 @@ test("a simulated outage sends one message and its end one", async ({ page }, te
     expect(hooks[1]?.text).toMatch(/RESOLVED/);
     await expect(page.getByRole("button", { name: "Alerts", exact: true })).toBeVisible();
   } finally {
-    // Leave no rule behind for the other tests, which also simulate faults.
+    // Leave no fault and no rule behind: the tests after it count what is hatched.
+    await apiCall(page, "DELETE", "/api/v1/simulation/faults");
     const ids = (await (await page.request.get("/api/v1/alerts/rules")).json()) as { id: string }[];
     for (const { id } of ids) await apiCall(page, "DELETE", `/api/v1/alerts/rules/${id}`);
   }

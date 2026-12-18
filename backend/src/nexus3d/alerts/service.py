@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from nexus3d.alerts import channels as ch
-from nexus3d.alerts.engine import evaluate
+from nexus3d.alerts.engine import Outcome, evaluate
 from nexus3d.alerts.models import (
     AlertRow,
     ChannelKind,
@@ -65,9 +65,13 @@ class AlertService:
         stalled: Callable[[], float | None] = lambda: None,
         public_url: str | None = None,
         guard: EgressGuard | None = None,
+        on_change: Callable[[], None] = lambda: None,
     ) -> None:
         """``parents``: zone -> parent zone, as the console's settings declare them;
-        ``stalled``: seconds the sync loop has stalled, or None."""
+        ``stalled``: seconds the sync loop has stalled, or None; ``on_change``: called
+        on the event loop when an alert opened, started firing or ended, so open
+        consoles fetch the alerts again instead of waiting for their next poll."""
+        self._on_change = on_change
         self._public_url = public_url
         self._parents = parents
         self._stalled = stalled
@@ -90,7 +94,8 @@ class AlertService:
         """Evaluate the rules, then send what is due. Never raises."""
         async with self._lock:
             try:
-                await asyncio.to_thread(self._evaluate)
+                if (await asyncio.to_thread(self._evaluate)).changed:
+                    self._on_change()
             except Exception:
                 log.exception("alert evaluation failed")
             try:
@@ -105,9 +110,9 @@ class AlertService:
             self._wake.clear()
             await self.tick()
 
-    def _evaluate(self) -> None:
+    def _evaluate(self) -> Outcome:
         with transaction(self._factory) as session:
-            evaluate(session, self._clock.now(), self._parents(session), self._stalled())
+            return evaluate(session, self._clock.now(), self._parents(session), self._stalled())
 
     def _due(self) -> list[uuid.UUID]:
         with self._factory() as session:

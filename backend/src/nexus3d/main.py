@@ -194,6 +194,7 @@ def create_app(
             stalled=stalled,
             public_url=settings.public_url,
             guard=guard,
+            on_change=runtime.broadcaster.changed,
         )
         runtime.listeners.append(alerts.kick)
         agents = AgentHub(factory, clock, on_change=runtime.refresh)

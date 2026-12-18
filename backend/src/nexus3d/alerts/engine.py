@@ -228,7 +228,13 @@ def silenced(condition: Condition, silences: list[SilenceRow], inv: Inventory) -
 class Outcome:
     queued: int = 0
     opened: int = 0
+    fired: int = 0
     resolved: int = 0
+
+    @property
+    def changed(self) -> bool:
+        """An alert opened, started firing or ended: what the console shows changed."""
+        return bool(self.opened or self.fired or self.resolved)
 
 
 def evaluate(
@@ -332,6 +338,7 @@ def evaluate(
                     continue
                 alert.state = AlertState.FIRING
                 alert.fired_at = now
+                outcome.fired += 1
             if quiet:
                 continue
             if not alert.notified:

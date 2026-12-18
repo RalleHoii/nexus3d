@@ -1,6 +1,7 @@
 """In-process fan-out of new events to Server-Sent Events clients."""
 
 import asyncio
+import contextlib
 from collections.abc import AsyncGenerator, Callable
 
 from pydantic import BaseModel
@@ -10,11 +11,14 @@ from nexus3d.incidents.views import EventView
 
 class StreamMessage(BaseModel):
     type: str
-    """``event`` (a new timeline event) or ``resync`` (client missed messages)."""
+    """``event`` (a new timeline event), ``resync`` (client missed messages) or
+    ``changed`` (something else the console shows changed, e.g. an alert; it says
+    nothing about what, so it is the same for every user)."""
     event: EventView | None = None
 
 
 _RESYNC = StreamMessage(type="resync")
+_CHANGED = StreamMessage(type="changed")
 
 
 class Broadcaster:
@@ -45,6 +49,12 @@ class Broadcaster:
                         queue.get_nowait()
                     queue.put_nowait(_RESYNC)
                     break
+
+    def changed(self) -> None:
+        """Ask every client to fetch again. Must be called from the event loop thread."""
+        for queue in self._subscribers:
+            with contextlib.suppress(asyncio.QueueFull):
+                queue.put_nowait(_CHANGED)
 
     async def stream(
         self,

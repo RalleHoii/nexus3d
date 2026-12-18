@@ -61,3 +61,17 @@ def test_heartbeat_keeps_idle_connections_alive() -> None:
         return message
 
     assert asyncio.run(scenario()) == ": heartbeat\n\n"
+
+
+def test_a_change_without_an_event_asks_every_client_to_fetch_again() -> None:
+    async def scenario() -> str:
+        broadcaster = Broadcaster()
+        stream = broadcaster.stream(heartbeat_seconds=5, select=lambda _: None)
+        await anext(stream)
+        broadcaster.changed()
+        message = await anext(stream)
+        await stream.aclose()
+        return message
+
+    # Also for a client that sees no event at all: it names nothing.
+    assert asyncio.run(scenario()) == 'data: {"type":"changed","event":null}\n\n'

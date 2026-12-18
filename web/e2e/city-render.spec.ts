@@ -51,8 +51,20 @@ test.beforeEach(async ({ page }) => {
 
 test("a status change while watching reaches the shader", async ({ page }) => {
   try {
+    // From the demo as it is without faults, whatever a test before left behind.
+    await apiCall(page, "DELETE", "/api/v1/simulation/faults");
+    await expect.poll(() => status(page, "traefik"), { timeout: 20_000 }).toBe("healthy");
     await expect.poll(async () => (await stats(page)).mismatched).toBe(0);
-    const before = (await stats(page)).hatched;
+    // The count once it holds still (the city may still be drawing the cleared faults).
+    let before = -1;
+    await expect
+      .poll(async () => {
+        const now = (await stats(page)).hatched;
+        const settled = now === before;
+        before = now;
+        return settled;
+      }, { intervals: [500] })
+      .toBe(true);
     await apiCall(page, "PUT", "/api/v1/simulation/faults/proxy-misrouting");
     await expect.poll(() => status(page, "traefik"), { timeout: 20_000 }).toBe("degraded");
     // Hatched now, and every shader samples exactly the maps its material has.
