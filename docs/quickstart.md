@@ -5,9 +5,13 @@ Nexus3d runs as one container. You need Docker with Compose v2.24 or later.
 ## 1. Start and set up
 
 ```sh
-git clone <your fork or the release> nexus3d && cd nexus3d
-docker compose up -d --build
+git clone https://github.com/RalleHoii/nexus3d.git && cd nexus3d
+docker compose up -d
 ```
+
+This pulls the signed release image `ghcr.io/rallehoii/nexus3d:1` (amd64 and arm64).
+To build it from the checkout instead (for example on another platform, or to change
+the code): `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
 
 Open <http://127.0.0.1:8000> within 15 minutes and create the first account. A setup
 assistant in four steps follows: start fresh or import a configuration (with the demo
@@ -345,7 +349,7 @@ API, never commands or changes (ADR 0025).
 1. **Settings → Servers → Add server**: a name (e.g. `pve-01`) and optionally a zone.
 2. The console shows a `docker run` or Compose snippet with a one-time join token
    (valid for an hour). Run it on the server: it pulls
-   `ghcr.io/rallehoii/nexus3d-agent:latest` (amd64, arm64, armv7; signed with cosign,
+   `ghcr.io/rallehoii/nexus3d-agent:1` (amd64, arm64, armv7; signed with cosign,
    with an SBOM). For a console on plain `http://` the snippet adds
    `NEXUS3D_AGENT_INSECURE=1`. To build it yourself: `docker build -t nexus3d-agent agent/`.
 3. The console waits and shows "Connected: N containers found". From then on the agent
@@ -571,7 +575,11 @@ rewrites the `Host` header, add the public address to `NEXUS3D_ALLOWED_ORIGINS`
 
 ## Updating, backups
 
-`git pull && docker compose up -d --build`; migrations run at start. To hear about new
+`git pull && docker compose pull && docker compose up -d` (built from the checkout:
+`git pull`, then the build command from section 1); migrations run at start. The image
+tag `1` follows every 1.x release; to stay on one, set `image:` to e.g.
+`ghcr.io/rallehoii/nexus3d:1.0.0`. Releases are signed; to check one:
+`cosign verify ghcr.io/rallehoii/nexus3d:1 --certificate-identity-regexp '^https://github.com/RalleHoii/nexus3d/' --certificate-oidc-issuer https://token.actions.githubusercontent.com`. To hear about new
 versions, switch on **Settings → Security → Updates** (once a day it asks GitHub for
 the latest release; nothing about your installation is sent). Before they change
 the database, Nexus3d copies it to `nexus3d-before-upgrade-<schema>-<time>.db` in the

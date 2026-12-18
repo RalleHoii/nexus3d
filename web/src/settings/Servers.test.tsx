@@ -160,8 +160,8 @@ describe("the join commands", () => {
       expect(text).toContain("/var/run/docker.sock:/var/run/docker.sock:ro");
     }
     expect(run).not.toContain("--privileged");
-    expect(run).toMatch(/ghcr\.io\/rallehoii\/nexus3d-agent:latest$/);
-    expect(compose).toContain("image: ghcr.io/rallehoii/nexus3d-agent:latest");
+    expect(run).toMatch(/ghcr\.io\/rallehoii\/nexus3d-agent:1$/);
+    expect(compose).toContain("image: ghcr.io/rallehoii/nexus3d-agent:1");
     expect(run).not.toContain("INSECURE");
   });
 

@@ -34,7 +34,7 @@ docker run -d --name nexus3d-agent --restart unless-stopped \
   -v nexus3d-agent:/data \
   -e NEXUS3D_URL=https://nexus3d.example.org \
   -e NEXUS3D_JOIN_TOKEN=<token> \
-  ghcr.io/rallehoii/nexus3d-agent:latest
+  ghcr.io/rallehoii/nexus3d-agent:1
 ```
 
 The token is needed once; afterwards the agent signs in with its key.
@@ -71,13 +71,15 @@ docker build -t nexus3d-agent agent/
 
 ## Image
 
-`.github/workflows/agent-image.yml` publishes `ghcr.io/rallehoii/nexus3d-agent` for
-amd64, arm64 and armv7 (cross-compiled, no emulation) when started by hand or for a
-`v*` tag: tags `latest` (from the default branch), the version and `sha-<commit>`, with
-an SBOM and build provenance, signed keyless with cosign. Check a pull with
+`.github/workflows/images.yml` publishes `ghcr.io/rallehoii/nexus3d-agent` for
+amd64, arm64 and armv7 (cross-compiled, no emulation), with an SBOM and build
+provenance, signed keyless with cosign. A release (`v*` tag, workflow "Release") tags
+the version (`1.0.0`), `1.0`, `1` and `latest`; started by hand from a branch, the
+branch name and `sha-<commit>`. The console's command uses `1`, so a 2.x release is
+never pulled by itself. Check a pull with
 
 ```sh
-cosign verify ghcr.io/rallehoii/nexus3d-agent:latest \
+cosign verify ghcr.io/rallehoii/nexus3d-agent:1 \
   --certificate-identity-regexp '^https://github.com/RalleHoii/nexus3d/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```

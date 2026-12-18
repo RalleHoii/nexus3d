@@ -1,4 +1,5 @@
 # Nexus3d with the demo scenario:  docker compose up -d
+# Built from this checkout instead: docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 # With a Docker host to read:      docker compose --profile docker up -d
 #   (then declare the proxy as a docker source in nexus.yaml, see docs/quickstart.md)
 # Agents on servers in other networks: TS_AUTHKEY=tskey-... docker compose --profile tailscale up -d
@@ -6,8 +7,8 @@
 
 services:
   nexus3d:
-    build: .
-    image: nexus3d:local
+    # The signed release image; "1" follows every 1.x release (docker compose pull).
+    image: ghcr.io/rallehoii/nexus3d:1
     restart: unless-stopped
     ports:
       - "127.0.0.1:8000:8000" # loopback only; put a TLS reverse proxy in front for remote access

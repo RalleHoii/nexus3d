@@ -9,10 +9,14 @@ Who: **M** the maintainer (decisions, external actions, real infrastructure),
 
 ## 0. Publish the agent image (M, now)
 
-- [ ] Actions → **Agent image** → Run workflow (branch `main`); the run is green.
-- [ ] Package `nexus3d-agent` on ghcr.io set to **public** (cannot be undone), or
-      `docker login ghcr.io` with a `read:packages` token on every server.
-- [ ] `docker pull ghcr.io/rallehoii/nexus3d-agent:latest` works on a server.
+The workflow is called **Images** now (2026-12-18): it builds the console and the
+agent. Before v1.0.0 run it by hand on `main`; it tags `main` and the commit, never
+`latest` (`latest` and `1` come with the release tag).
+
+- [ ] Actions → **Images** → Run workflow (branch `main`); the run is green.
+- [ ] Packages `nexus3d` and `nexus3d-agent` on ghcr.io set to **public** (cannot be
+      undone), or `docker login ghcr.io` with a `read:packages` token on every server.
+- [ ] `docker pull ghcr.io/rallehoii/nexus3d-agent:main` works on a server.
 - [ ] The first **CI** run on `main` since the pause is green; if not, C fixes it
       (known: city end-to-end tests are slow under software rendering, see 2).
 
@@ -50,10 +54,11 @@ Who: **M** the maintainer (decisions, external actions, real infrastructure),
 
 ## 3. Decisions (M), each with C's recommendation
 
-- [ ] **Version name:** the CHANGELOG and the release checklist plan `v0.1.0` for going
+- [x] **Version name** (decided 2026-12-18: `v1.0.0`): the CHANGELOG and the release checklist plan `v0.1.0` for going
       public; you spoke of v1.0.0. Recommendation: one public release `v1.0.0` once
       sections 1, 2 and 4 are done (the 0.1 plan predates phases 2 and 3).
-- [ ] **Console image:** only the agent image is decided; users build the console
+- [x] **Console image** (decided 2026-12-18: yes; workflows "Images" and "Release",
+      `docker-compose.yml` pulls `ghcr.io/rallehoii/nexus3d:1`): only the agent image is decided; users build the console
       from the repository (`nexus3d:local`). Recommendation: publish
       `ghcr.io/rallehoii/nexus3d` too, signed with SBOM, in the same way: install
       becomes `docker compose up -d` without a build.
@@ -62,7 +67,8 @@ Who: **M** the maintainer (decisions, external actions, real infrastructure),
       expired invitations after 30 days. Recommendation: yes.
 - [ ] **Form field contrast:** token `line-control` at about 3:1 for inputs, selects
       and checkboxes (WCAG 1.4.11; today 1.2–1.3:1). Recommendation: yes.
-- [ ] **Pin GitHub Actions to commit digests** (supply chain). Recommendation: yes,
+- [x] **Pin GitHub Actions to commit digests** (done 2026-12-18, Dependabot keeps them
+      current) (supply chain). Recommendation: yes,
       with Dependabot or Renovate to keep them current.
 - [ ] **More alert channels** (ADR 0023): Pushover, Microsoft Teams, a signed generic
       webhook. Recommendation: the generic webhook for v1, the others when asked for.
@@ -91,9 +97,9 @@ Who: **M** the maintainer (decisions, external actions, real infrastructure),
       the last review (merge, observer incident, agent image).
 - [ ] Quickstart verified from a fresh clone on your machine (demo in under 5 minutes).
 - [ ] Contact address in `CODE_OF_CONDUCT.md` (private vulnerability reporting: done).
-- [ ] Your approval; `main` fast-forwarded; tag `v1.0.0`; GitHub release with the
-      notes; the tag builds the agent image as `1.0.0` and `1.0` (and the console
-      image, if decided).
+- [ ] Your approval; `main` fast-forwarded; tag `v1.0.0`. The workflow "Release"
+      checks the versions and the notes, publishes both images (`1.0.0`, `1.0`, `1`,
+      `latest`) and creates the GitHub release; steps in `docs/release/checklist.md`.
 - [ ] Afterwards: next development version on `dev`.
 
 ### Known issues to name in the release notes

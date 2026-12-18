@@ -1,5 +1,6 @@
-/** The published agent image (signed, with an SBOM: `.github/workflows/agent-image.yml`). */
-export const AGENT_IMAGE = "ghcr.io/rallehoii/nexus3d-agent:latest";
+/** The published agent image (signed, with an SBOM: `.github/workflows/images.yml`), the
+ * 1.x line: a major release (2.x) is never pulled by itself. */
+export const AGENT_IMAGE = "ghcr.io/rallehoii/nexus3d-agent:1";
 
 /**
  * The commands that start the agent with a join token (ADR 0025). With `lan`, in the

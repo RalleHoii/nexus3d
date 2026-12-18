@@ -1,0 +1,102 @@
+name: Release
+
+# A version tag (v1.2.3, or v1.3.0-rc.1 for a pre-release) makes a release: the tag,
+# backend/pyproject.toml, web/package.json and a "## 1.2.3" section of CHANGELOG.md
+# must agree; then both images are published and signed (workflow "Images") and the
+# GitHub release is created with that section as its notes.
+# The steps before tagging are in docs/release/checklist.md.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Tag, versions and release notes agree
+        run: |
+          python3 - <<'EOF'
+          import json, os, re, sys, tomllib
+
+          tag = os.environ["GITHUB_REF_NAME"]
+          match = re.fullmatch(r"v(\d+\.\d+\.\d+)(?:-(alpha|beta|rc)\.(\d+))?", tag)
+          if not match:
+              sys.exit(f"{tag}: not a version tag like v1.2.3 or v1.3.0-rc.1")
+          base, kind, number = match.groups()
+          semver = tag[1:]
+          pep440 = base + ({"alpha": "a", "beta": "b", "rc": "rc"}[kind] + number if kind else "")
+
+          with open("backend/pyproject.toml", "rb") as f:
+              python = tomllib.load(f)["project"]["version"]
+          with open("web/package.json") as f:
+              web = json.load(f)["version"]
+          if python != pep440 or web != semver:
+              sys.exit(f"{tag}: backend/pyproject.toml has {python} (want {pep440}), "
+                       f"web/package.json has {web} (want {semver})")
+
+          with open("CHANGELOG.md") as f:
+              text = f.read()
+          section = re.search(
+              rf"^## {re.escape(semver)}(?: [^\n]*)?\n(.*?)(?=^## |\Z)", text, re.M | re.S
+          )
+          if not section or not section.group(1).strip():
+              sys.exit(f"CHANGELOG.md has no section '## {semver}' with release notes")
+          with open("notes.md", "w") as f:
+              f.write(section.group(1).strip() + "\n")
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write(f"PRERELEASE={'true' if kind else 'false'}\n")
+          print(f"{tag}: versions agree, {len(section.group(1).splitlines())} lines of notes")
+          EOF
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-notes
+          path: notes.md
+          retention-days: 7
+
+  images:
+    needs: check
+    uses: ./.github/workflows/images.yml
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+
+  release:
+    needs: images
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: release-notes
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          flags=()
+          case "$TAG" in *-*) flags+=(--prerelease) ;; esac
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          {
+            cat notes.md
+            echo
+            echo "## Images"
+            echo
+            echo "- \`ghcr.io/${owner}/nexus3d:${TAG#v}\` (console; amd64, arm64)"
+            echo "- \`ghcr.io/${owner}/nexus3d-agent:${TAG#v}\` (agent; amd64, arm64, armv7)"
+            echo
+            echo "Both are signed with cosign (keyless) and carry an SBOM and build provenance."
+          } > body.md
+          gh release create "$TAG" --verify-tag --title "Nexus3d ${TAG#v}" --notes-file body.md "${flags[@]}"
