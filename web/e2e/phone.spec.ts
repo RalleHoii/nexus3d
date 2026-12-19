@@ -155,6 +155,7 @@ for (const width of [320, 768, 1024, 1280, 1440, 2000]) {
       last_sync_at: now,
       last_sync_error: i < 3 ? "tls" : null,
       last_sync_detail: i < 3 ? "certificate rejected: certificate has expired" : null,
+      resource_count: 4, // a source without any is left out of the header's list
       managed_by: "console",
     }));
     await page.route("**/api/v1/sources", (route) => route.fulfill({ json: sources }));
