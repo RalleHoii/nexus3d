@@ -65,7 +65,7 @@ function initialView(canRender3d: boolean): View {
   return !canRender3d && (view === "city" || view === "3d") ? "list" : view;
 }
 
-const SEVERITY: Record<Status, number> = { down: 0, degraded: 1, unknown: 2, healthy: 3, none: 4 };
+const SEVERITY: Record<Status, number> = { down: 0, degraded: 1, unknown: 2, misconfigured: 3, healthy: 4, none: 5 };
 
 function byAttention(a: Resource, b: Resource): number {
   return SEVERITY[a.status] - SEVERITY[b.status] || a.name.localeCompare(b.name);
@@ -269,7 +269,7 @@ function ConsoleView() {
   const visibleIds = useMemo(() => new Set(visible.map((r) => r.id)), [visible]);
   const presentTypes = useMemo(() => new Set(resources.map((r) => r.type)), [resources]);
   const counts = useMemo(() => {
-    const c: Record<Status, number> = { healthy: 0, degraded: 0, down: 0, unknown: 0, none: 0 };
+    const c: Record<Status, number> = { healthy: 0, degraded: 0, down: 0, unknown: 0, none: 0, misconfigured: 0 };
     for (const r of resources) c[r.status] += 1;
     return c;
   }, [resources]);

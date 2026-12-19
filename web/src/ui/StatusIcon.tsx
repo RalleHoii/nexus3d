@@ -7,12 +7,14 @@ const COLOR: Record<Status, string> = {
   down: "text-down",
   unknown: "text-unknown",
   none: "text-faint",
+  misconfigured: "text-faint",
 };
 
 /**
  * Status is never colour alone (ADR 0007): each status has its own shape.
  * healthy = filled circle, degraded = triangle, down = cross in a square,
- * unknown = dashed hollow circle, none (a network: no status by nature) = a short dash.
+ * unknown = dashed hollow circle, none (a network: no status by nature) = a short dash,
+ * misconfigured (its check is not run: the target is refused) = a circle struck through.
  */
 export function StatusIcon({ status, className = "" }: { status: Status; className?: string }) {
   return (
@@ -31,6 +33,12 @@ export function StatusIcon({ status, className = "" }: { status: Status; classNa
         </>
       )}
       {status === "none" && <path d="M3 6h6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />}
+      {status === "misconfigured" && (
+        <>
+          <circle cx="6" cy="6" r="4.2" fill="none" stroke="currentColor" strokeWidth="1.4" />
+          <path d="M3.1 8.9 8.9 3.1" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+        </>
+      )}
       {status === "unknown" && (
         <circle
           cx="6"

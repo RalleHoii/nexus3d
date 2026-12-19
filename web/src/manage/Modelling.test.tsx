@@ -38,7 +38,7 @@ const inventory: Source = {
   capabilities: [],
   last_sync_at: null,
   last_sync_error: null,
-  managed_by: "console",
+  resource_count: 1, managed_by: "console",
 };
 
 afterEach(() => {

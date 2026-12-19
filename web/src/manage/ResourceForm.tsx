@@ -6,6 +6,7 @@ import { RESOURCE_TYPES, TYPE_LABEL } from "../topology/vocabulary";
 import { useAutofocus } from "../ui/useAutofocus";
 import { addressOf, describeCheck, parseAddress } from "./address";
 import { attributesText, parseAttributes } from "./attributes";
+import { type Expect, ExpectedStatus } from "./ExpectedStatus";
 import { parseTags, tagsText } from "./tags";
 
 export interface DependencyOption {
@@ -158,6 +159,8 @@ export function ResourceForm({
   const [type, setType] = useState<ResourceType>(value.type);
   const [zone, setZone] = useState(value.zone ?? "");
   const [address, setAddress] = useState(addressOf(value.check));
+  const [expect, setExpect] = useState<Expect>(value.check?.kind === "http" ? (value.check.expect_status ?? []) : []);
+  const [expectError, setExpectError] = useState<string | null>(null);
   const [runsOn, setRunsOn] = useState(value.runs_on ?? "");
   const [deps, setDeps] = useState<string[]>(value.depends_on ?? []);
   const [connects, setConnects] = useState<string[]>(value.connects_to ?? []);
@@ -212,12 +215,9 @@ export function ResourceForm({
       className="space-y-4"
       onSubmit={(event) => {
         event.preventDefault();
-        if ("error" in parsed || networkError) return;
+        if ("error" in parsed || networkError || (parsed.check?.kind === "http" && expectError)) return;
         let check = parsed.check;
-        // Not editable here: keep accepted status codes set in nexus.yaml or an import.
-        if (check?.kind === "http" && value.check?.kind === "http" && value.check.expect_status?.length) {
-          check = { ...check, expect_status: value.check.expect_status };
-        }
+        if (check?.kind === "http") check = { ...check, expect_status: expect };
         const extra = parseAttributes(attrs, attributes);
         // A network's own fields; for another type they go back to the attributes.
         const net: Record<string, string | number | boolean> = {};
@@ -294,6 +294,9 @@ export function ResourceForm({
           {"error" in parsed ? parsed.error : describeCheck(parsed.check)}
         </span>
       </label>
+      {!("error" in parsed) && parsed.check?.kind === "http" ? (
+        <ExpectedStatus value={expect} onChange={setExpect} onError={setExpectError} />
+      ) : null}
       {network ? (
         <div className="grid grid-cols-[1fr_7rem] gap-3">
           {networkError ? (
@@ -431,7 +434,7 @@ export function ResourceForm({
       <div className="flex items-center gap-2">
         <button
           type="submit"
-          disabled={busy || "error" in parsed}
+          disabled={busy || "error" in parsed || (parsed.check?.kind === "http" && expectError !== null)}
           className="rounded-md bg-ember px-3 py-1.5 text-sm font-medium text-bg disabled:opacity-60"
         >
           {busy ? "Saving…" : submitLabel}

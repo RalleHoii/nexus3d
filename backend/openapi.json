@@ -2251,10 +2251,25 @@
           },
           "expect_status": {
             "items": {
-              "maximum": 599.0,
-              "minimum": 100.0,
-              "type": "integer"
+              "anyOf": [
+                {
+                  "maximum": 599.0,
+                  "minimum": 100.0,
+                  "type": "integer"
+                },
+                {
+                  "enum": [
+                    "1xx",
+                    "2xx",
+                    "3xx",
+                    "4xx",
+                    "5xx"
+                  ],
+                  "type": "string"
+                }
+              ]
             },
+            "maxItems": 50,
             "title": "Expect Status",
             "type": "array"
           },
@@ -2855,10 +2870,25 @@
         "properties": {
           "expect_status": {
             "items": {
-              "maximum": 599.0,
-              "minimum": 100.0,
-              "type": "integer"
+              "anyOf": [
+                {
+                  "maximum": 599.0,
+                  "minimum": 100.0,
+                  "type": "integer"
+                },
+                {
+                  "enum": [
+                    "1xx",
+                    "2xx",
+                    "3xx",
+                    "4xx",
+                    "5xx"
+                  ],
+                  "type": "string"
+                }
+              ]
             },
+            "maxItems": 50,
             "title": "Expect Status",
             "type": "array"
           },
@@ -4165,6 +4195,30 @@
       "NewWebsite": {
         "additionalProperties": false,
         "properties": {
+          "expect_status": {
+            "items": {
+              "anyOf": [
+                {
+                  "maximum": 599.0,
+                  "minimum": 100.0,
+                  "type": "integer"
+                },
+                {
+                  "enum": [
+                    "1xx",
+                    "2xx",
+                    "3xx",
+                    "4xx",
+                    "5xx"
+                  ],
+                  "type": "string"
+                }
+              ]
+            },
+            "maxItems": 50,
+            "title": "Expect Status",
+            "type": "array"
+          },
           "name": {
             "anyOf": [
               {
@@ -6909,6 +6963,11 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "resource_count": {
+            "default": 0,
+            "title": "Resource Count",
+            "type": "integer"
           }
         },
         "required": [
@@ -7036,7 +7095,8 @@
           "degraded",
           "down",
           "unknown",
-          "none"
+          "none",
+          "misconfigured"
         ],
         "title": "Status",
         "type": "string"

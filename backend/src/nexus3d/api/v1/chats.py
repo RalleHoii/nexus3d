@@ -56,7 +56,14 @@ KEEP_CHATS = 20
 MAX_MESSAGES = 40
 """Messages per conversation, questions and answers."""
 
-_ORDER = {Status.DOWN: 0, Status.DEGRADED: 1, Status.UNKNOWN: 2, Status.HEALTHY: 3, Status.NONE: 4}
+_ORDER = {
+    Status.DOWN: 0,
+    Status.DEGRADED: 1,
+    Status.UNKNOWN: 2,
+    Status.MISCONFIGURED: 3,
+    Status.HEALTHY: 4,
+    Status.NONE: 5,
+}
 
 
 class QuestionRequest(BaseModel):

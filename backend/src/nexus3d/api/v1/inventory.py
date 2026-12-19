@@ -43,7 +43,9 @@ class RelationPage(BaseModel):
 def list_sources(session: SessionDep, context: ContextDep, user: UserDep) -> list[SourceView]:
     """Sources in effect; for a user with a scope, those with a resource in it."""
     console = {s.name for s in store.load(session).sources}
-    shown = scope.visible_sources(session, scope.visible_ids(session, user))
+    visible = scope.visible_ids(session, user)
+    shown = scope.visible_sources(session, visible)
+    counts = queries.resource_counts(session, visible)
     files = {s.name for s in context.pinned.file_sources}
 
     def managed(name: str) -> Literal["console", "file", "server"]:
@@ -52,7 +54,9 @@ def list_sources(session: SessionDep, context: ContextDep, user: UserDep) -> lis
         return "console" if name in console else "server"
 
     return [
-        s.model_copy(update={"managed_by": managed(s.name)})
+        s.model_copy(
+            update={"managed_by": managed(s.name), "resource_count": counts.get(s.name, 0)}
+        )
         for s in queries.list_sources(session, context.live.capabilities)
         if shown is None or s.name in shown
     ]

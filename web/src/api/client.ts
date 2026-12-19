@@ -299,10 +299,11 @@ export const api = {
     request<DeletedManual>("DELETE", managed("manual", source, name)),
   restoreManual: (deleted: DeletedManual) =>
     request<RestoredManual>("POST", "/api/v1/inventory/manual/restore", undefined, deleted),
-  addWebsite: (url: string, name?: string) =>
+  addWebsite: (url: string, name?: string, expectStatus: Endpoint["expect_status"] = []) =>
     request<WebsiteResult>("POST", "/api/v1/inventory/websites", undefined, {
       url,
       ...(name ? { name } : {}),
+      ...(expectStatus.length ? { expect_status: expectStatus } : {}),
     }),
   updateWebsite: (source: string, name: string, endpoint: Endpoint) =>
     request<WebsiteResult>("PUT", managed("websites", source, name), undefined, endpoint),

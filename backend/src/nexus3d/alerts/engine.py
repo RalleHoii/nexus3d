@@ -30,6 +30,7 @@ from nexus3d.inventory.queries import current_state, merges
 
 _SEVERITY = {
     Status.NONE: 0,
+    Status.MISCONFIGURED: 0,
     Status.HEALTHY: 0,
     Status.UNKNOWN: 1,
     Status.DEGRADED: 2,

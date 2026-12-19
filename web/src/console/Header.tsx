@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import { api } from "../api/client";
+import { listed } from "../api/sources";
 import { useSources } from "../api/queries";
 import { ROLE_LABEL, useCan, useSession } from "../auth/session";
 import { MOD } from "../ui/keys";
@@ -51,11 +52,12 @@ function SourcesButton() {
     );
   }
   if (!data) return <span className="mono-label hidden text-faint sm:inline">Connecting…</span>;
-  const failing = data.filter((s) => s.last_sync_error);
+  const sources = data.filter(listed);
+  const failing = sources.filter((s) => s.last_sync_error);
   const label =
     failing.length > 0
-      ? `Sources: ${String(failing.length)} of ${String(data.length)} cannot be read`
-      : `Sources: all ${String(data.length)} read`;
+      ? `Sources: ${String(failing.length)} of ${String(sources.length)} cannot be read`
+      : `Sources: all ${String(sources.length)} read`;
   return (
     <div
       ref={root}
@@ -87,7 +89,7 @@ function SourcesButton() {
         {failing.length > 0 ? (
           <span>
             {failing.length}
-            <span className="hidden 2xl:inline"> of {data.length}</span>
+            <span className="hidden 2xl:inline"> of {sources.length}</span>
             <span className="hidden sm:inline"> failing</span>
           </span>
         ) : null}
@@ -101,11 +103,11 @@ function SourcesButton() {
         >
           <p className="mono-label mb-2 text-faint">
             {failing.length > 0
-              ? `${String(failing.length)} of ${String(data.length)} sources cannot be read`
-              : `All ${String(data.length)} sources read`}
+              ? `${String(failing.length)} of ${String(sources.length)} sources cannot be read`
+              : `All ${String(sources.length)} sources read`}
           </p>
           <ul aria-label="Sources" className="space-y-2">
-            {[...failing, ...data.filter((s) => !s.last_sync_error)].map((source) => (
+            {[...failing, ...sources.filter((s) => !s.last_sync_error)].map((source) => (
               <li key={source.id} className="flex items-start gap-2 text-sm">
                 <span
                   aria-hidden

@@ -3172,7 +3172,7 @@ export interface components {
             /** Confirm After */
             confirm_after?: number | null;
             /** Expect Status */
-            expect_status?: number[];
+            expect_status?: (number | ("1xx" | "2xx" | "3xx" | "4xx" | "5xx"))[];
             /** Name */
             name: string;
             /** Tags */
@@ -3389,7 +3389,7 @@ export interface components {
         /** HttpCheck */
         HttpCheck: {
             /** Expect Status */
-            expect_status?: number[];
+            expect_status?: (number | ("1xx" | "2xx" | "3xx" | "4xx" | "5xx"))[];
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -3826,6 +3826,8 @@ export interface components {
         };
         /** NewWebsite */
         NewWebsite: {
+            /** Expect Status */
+            expect_status?: (number | ("1xx" | "2xx" | "3xx" | "4xx" | "5xx"))[];
             /** Name */
             name?: string | null;
             /** Source */
@@ -4879,6 +4881,11 @@ export interface components {
             managed_by: "console" | "file" | "server";
             /** Name */
             name: string;
+            /**
+             * Resource Count
+             * @default 0
+             */
+            resource_count: number;
         };
         /** SourcesUpdate */
         SourcesUpdate: {
@@ -4921,7 +4928,7 @@ export interface components {
          * Status
          * @enum {string}
          */
-        Status: "healthy" | "degraded" | "down" | "unknown" | "none";
+        Status: "healthy" | "degraded" | "down" | "unknown" | "none" | "misconfigured";
         /** Subscription */
         Subscription: {
             /** Endpoint */

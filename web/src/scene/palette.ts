@@ -23,6 +23,7 @@ export function paletteOf(id: ThemeId) {
       down: t.status.down,
       unknown: t.status.unknown,
       none: t.status.none,
+      misconfigured: t.status.none,
     } satisfies Record<Status, string>,
   };
 }

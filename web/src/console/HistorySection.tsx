@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 
-import type { History } from "../api/client";
+import type { History, Status } from "../api/client";
 import { useHistory } from "../api/queries";
 import { STATUS_LABEL } from "../topology/vocabulary";
 import { timeOfDay } from "../ui/time";
@@ -13,7 +13,8 @@ const STATUS_BG = {
   down: "bg-down",
   unknown: "bg-unknown/50",
   none: "bg-line",
-} as const;
+  misconfigured: "bg-line",
+} as const satisfies Record<Status, string>;
 
 const DAY_MS = 24 * 3600 * 1000;
 

@@ -41,6 +41,7 @@ _SEVERITY = {
     Status.UNKNOWN: 0,
     Status.HEALTHY: 0,
     Status.NONE: 0,
+    Status.MISCONFIGURED: 0,
 }
 _PROBLEM_LEVELS = {"warning", "error", "critical"}
 SIMULATION_NOTE = (

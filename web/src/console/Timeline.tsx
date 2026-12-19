@@ -10,7 +10,7 @@ import { dayLabel, grouped, merged, SYNC_KINDS, type TimelineItem } from "./time
 import { SimBadge } from "./SimBadge";
 
 const ROW = "grid w-full grid-cols-[4.5rem_1rem_1fr] items-center gap-2 px-4 py-1.5 text-left text-sm";
-const RANK: Record<Status, number> = { none: 0, healthy: 1, unknown: 2, degraded: 3, down: 4 };
+const RANK: Record<Status, number> = { none: 0, healthy: 1, misconfigured: 2, unknown: 3, degraded: 4, down: 5 };
 
 function groupText(events: readonly TimelineEvent[]): string {
   const first = events[0];

@@ -7,11 +7,12 @@ from datetime import datetime, timedelta
 from nexus3d.domain import ResourceType, Status
 
 # Worst first. Unknown ranks above healthy: we never claim "healthy" while any
-# signal is unknown.
+# signal is unknown; nor while a check is not run because its target is refused.
 _SEVERITY = {
-    Status.DOWN: 3,
-    Status.DEGRADED: 2,
-    Status.UNKNOWN: 1,
+    Status.DOWN: 4,
+    Status.DEGRADED: 3,
+    Status.UNKNOWN: 2,
+    Status.MISCONFIGURED: 1,
     Status.HEALTHY: 0,
     Status.NONE: -1,
 }

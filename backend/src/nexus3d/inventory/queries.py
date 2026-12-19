@@ -62,6 +62,19 @@ def list_sources(
     ]
 
 
+def resource_counts(session: Session, visible: set[uuid.UUID] | None) -> dict[str, int]:
+    """Present resources per source name; with ``visible``, only those."""
+    query = (
+        select(SourceRow.name, func.count(ResourceRow.id))
+        .join(ResourceRow, ResourceRow.source_id == SourceRow.id)
+        .where(ResourceRow.removed_at.is_(None))
+        .group_by(SourceRow.name)
+    )
+    if visible is not None:
+        query = query.where(ResourceRow.id.in_(visible))
+    return {name: count for name, count in session.execute(query)}
+
+
 def _code(stored: str | None) -> SyncErrorCode | None:
     """``code`` or ``code:detail`` (record_sync_failure); a code of an older version that
     this one does not know reads as internal."""

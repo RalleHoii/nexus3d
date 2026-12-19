@@ -92,6 +92,10 @@ def test_http_status_codes_and_redirects(http_url: str) -> None:
         ProbeEndpoint("missing", f"{http_url}/missing"),
         ProbeEndpoint("broken", f"{http_url}/broken"),
         ProbeEndpoint("accepted-404", f"{http_url}/missing", expect_status=(404,)),
+        # "Only 2xx" (live test 2026-12-19): a redirect is not healthy then.
+        ProbeEndpoint("only-2xx-redirect", f"{http_url}/redirect", expect_status=("2xx",)),
+        ProbeEndpoint("only-2xx-ok", f"{http_url}/ok", expect_status=("2xx",)),
+        ProbeEndpoint("mixed", f"{http_url}/redirect", expect_status=("2xx", 302, 301)),
     ]
     _Handler.seen.clear()
 
@@ -103,6 +107,10 @@ def test_http_status_codes_and_redirects(http_url: str) -> None:
     assert status[("site:missing", "http")][0] is Status.DEGRADED
     assert status[("site:broken", "http")][0] is Status.DOWN
     assert status[("site:accepted-404", "http")][0] is Status.HEALTHY
+    assert status[("site:only-2xx-redirect", "http")][0] is Status.DEGRADED
+    assert "(unexpected)" in status[("site:only-2xx-redirect", "http")][1]
+    assert status[("site:only-2xx-ok", "http")][0] is Status.HEALTHY
+    assert status[("site:mixed", "http")][0] is Status.HEALTHY
     assert set(_Handler.seen) == {"GET"}  # read-only: GET and nothing else
     assert status[("dns:localhost", "resolution")][0] is Status.HEALTHY
 

@@ -35,6 +35,9 @@ class Status(StrEnum):
     NONE = "none"
     """Has no status by nature and no check of its own (a network): neither healthy nor
     unknown; not counted, never alerted on."""
+    MISCONFIGURED = "misconfigured"
+    """Its check is not run: the egress rules refuse its target (ADR 0035). Not counted,
+    never alerted on, no incident; until the target is changed or allowed."""
 
 
 class RelationType(StrEnum):

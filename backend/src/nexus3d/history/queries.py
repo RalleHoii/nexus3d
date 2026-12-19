@@ -84,7 +84,7 @@ def availability(found: list[Span]) -> float | None:
     """The share of known, not simulated time the resource was up; None without any."""
     up = down = 0.0
     for span in found:
-        if span.simulated or span.status in (Status.UNKNOWN, Status.NONE):
+        if span.simulated or span.status in (Status.UNKNOWN, Status.NONE, Status.MISCONFIGURED):
             continue
         seconds = (span.end - span.start).total_seconds()
         if span.status in UP:

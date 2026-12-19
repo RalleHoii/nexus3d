@@ -30,7 +30,7 @@ export interface ResourceActions {
   manualOf: (handle: Handle) => ManualResource | undefined;
   websiteOf: (handle: Handle) => Endpoint | undefined;
   addManual: (resource: ManualResource) => Promise<void>;
-  addWebsite: (url: string, name: string) => Promise<void>;
+  addWebsite: (url: string, name: string, expectStatus?: Endpoint["expect_status"]) => Promise<void>;
   saveManual: (resource: Resource, handle: Handle, value: ManualResource) => Promise<void>;
   saveWebsite: (resource: Resource, handle: Handle, value: Endpoint) => Promise<void>;
   remove: (resource: Resource) => void;
@@ -380,8 +380,8 @@ export function useResourceActions(
         toasts.show({ message: `Added ${result.resource.name}`, tone: "success" });
         settle();
       },
-      addWebsite: async (url, name) => {
-        const result = await api.addWebsite(url, name || undefined);
+      addWebsite: async (url, name, expectStatus) => {
+        const result = await api.addWebsite(url, name || undefined, expectStatus);
         view.reveal(siteTarget(result.source, result.endpoint.name));
         toasts.show({ message: `Added ${result.endpoint.name}: first check in a moment`, tone: "success" });
         settle();

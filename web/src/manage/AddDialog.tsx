@@ -135,8 +135,8 @@ export function AddDialog({ preset, settings, actions, zoneActions, options, zon
             busy={busy}
             error={error}
             onCancel={onClose}
-            onSubmit={({ url, name }) => {
-              attempt(() => actions.addWebsite(url, name), onClose);
+            onSubmit={({ url, name, expect_status }) => {
+              attempt(() => actions.addWebsite(url, name, expect_status), onClose);
             }}
           />
         ) : kind === "device" ? (

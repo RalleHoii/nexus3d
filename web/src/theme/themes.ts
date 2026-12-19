@@ -83,7 +83,7 @@ export const THEMES: Record<ThemeId, Theme> = {
       ember: "#ff6a3d",
       coral: "#f0997b",
       steel: "#9fb4d8",
-      status: { healthy: "#5ccf9a", degraded: "#e8b24a", down: "#ff5468", unknown: "#8a8781", none: "#8a8781" },
+      status: { healthy: "#5ccf9a", degraded: "#e8b24a", down: "#ff5468", unknown: "#8a8781", none: "#8a8781", misconfigured: "#8a8781" },
     },
     scene: {
       ground: "#07070a",
@@ -121,7 +121,7 @@ export const THEMES: Record<ThemeId, Theme> = {
       ember: "#a5380c",
       coral: "#9c4a2f",
       steel: "#3f5f8a",
-      status: { healthy: "#17663f", degraded: "#855600", down: "#9e1f7a", unknown: "#5f594f", none: "#5f594f" },
+      status: { healthy: "#17663f", degraded: "#855600", down: "#9e1f7a", unknown: "#5f594f", none: "#5f594f", misconfigured: "#5f594f" },
     },
     scene: {
       ground: "#d9cfbb",
@@ -159,7 +159,7 @@ export const THEMES: Record<ThemeId, Theme> = {
       ember: "#ff7a45",
       coral: "#ffa184",
       steel: "#5fd4ff",
-      status: { healthy: "#5ccf9a", degraded: "#e8b24a", down: "#ff5468", unknown: "#7aa7ba", none: "#7aa7ba" },
+      status: { healthy: "#5ccf9a", degraded: "#e8b24a", down: "#ff5468", unknown: "#7aa7ba", none: "#7aa7ba", misconfigured: "#7aa7ba" },
     },
     scene: {
       ground: "#03101a",
@@ -197,7 +197,7 @@ export const THEMES: Record<ThemeId, Theme> = {
       ember: "#b23d0e",
       coral: "#8a3a24",
       steel: "#3d3d3d",
-      status: { healthy: "#1f1f1f", degraded: "#4a4a4a", down: "#000000", unknown: "#575757", none: "#575757" },
+      status: { healthy: "#1f1f1f", degraded: "#4a4a4a", down: "#000000", unknown: "#575757", none: "#575757", misconfigured: "#575757" },
     },
     scene: {
       ground: "#f4f4f4",

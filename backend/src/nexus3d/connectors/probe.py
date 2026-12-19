@@ -201,8 +201,8 @@ class ProbeEndpoint:
     name: str
     url: str
     zone: str | None = None
-    expect_status: tuple[int, ...] = ()
-    """Accepted HTTP status codes; empty means 200 to 399."""
+    expect_status: tuple[int | str, ...] = ()
+    """Accepted HTTP status codes or classes ("2xx"); empty means 200 to 399."""
     tags: tuple[str, ...] = ()
     confirm_after: int | None = None
     """Failed rounds in a row before down; None: the source's setting."""
@@ -395,7 +395,7 @@ class ProbeConnector(Connector):
         try:
             _, writer = await open_connection(self._guard, host, port, ssl_context=context)
         except EgressRefused as exc:
-            return Status.UNKNOWN, str(exc)
+            return Status.MISCONFIGURED, str(exc)
         except ssl.SSLCertVerificationError as exc:
             return Status.DOWN, f"certificate not trusted: {exc.verify_message}"
         except (ssl.SSLError, OSError) as exc:
@@ -423,10 +423,19 @@ def probe_client(guard: EgressGuard | None = None) -> httpx2.AsyncClient:
     )
 
 
+def accepted(code: int, expect_status: Sequence[int | str] = ()) -> bool:
+    """``code`` is one of ``expect_status`` (a code, or its class such as ``"2xx"``);
+    without any, 200 to 399."""
+    if not expect_status:
+        return 200 <= code < 400
+    return code in expect_status or f"{code // 100}xx" in expect_status
+
+
 async def http_check(
-    client: httpx2.AsyncClient, url: str, expect_status: Sequence[int] = ()
+    client: httpx2.AsyncClient, url: str, expect_status: Sequence[int | str] = ()
 ) -> tuple[Status, str]:
-    """``GET`` and read the status line only; ``expect_status`` empty means 200 to 399."""
+    """``GET`` and read the status line only; ``expect_status`` (codes, or classes such
+    as ``"2xx"``) empty means 200 to 399."""
     started = time.monotonic()
     try:
         async with client.stream("GET", url) as response:
@@ -435,12 +444,12 @@ async def http_check(
         return Status.DOWN, "no response in time"
     except httpx2.ConnectError as exc:
         if isinstance(exc.__cause__, EgressRefused):
-            return Status.UNKNOWN, str(exc.__cause__)
+            return Status.MISCONFIGURED, str(exc.__cause__)
         return Status.DOWN, _connect_reason(exc)
     except httpx2.HTTPError as exc:
         return Status.DOWN, f"request failed ({type(exc).__name__})"
     elapsed = time.monotonic() - started
-    expected = code in expect_status if expect_status else 200 <= code < 400
+    expected = accepted(code, expect_status)
     text = f"HTTP {code} in {elapsed * 1000:.0f} ms"
     if not expected:
         return (Status.DOWN if code >= 500 else Status.DEGRADED), f"{text} (unexpected)"
@@ -455,7 +464,7 @@ async def tcp_check(host: str, port: int, guard: EgressGuard | None = None) -> t
     try:
         _, writer = await open_connection(guard, host, port)
     except EgressRefused as exc:
-        return Status.UNKNOWN, str(exc)
+        return Status.MISCONFIGURED, str(exc)
     except socket.gaierror:
         return Status.DOWN, "does not resolve"
     except ConnectionRefusedError:

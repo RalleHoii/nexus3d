@@ -5,7 +5,7 @@ import { matches, NO_FILTERS } from "./filters";
 import { namesOf } from "./names";
 
 const source = (id: string, name: string): Source => ({
-  id, name, kind: "docker", capabilities: [], last_sync_at: null, last_sync_error: null, managed_by: "console",
+  id, name, kind: "docker", capabilities: [], last_sync_at: null, last_sync_error: null, resource_count: 1, managed_by: "console",
 });
 const resource = (id: string, src: string, type: Resource["type"], name: string): Resource => ({
   id, source_id: src, external_id: id, type, name, zone: null, attributes: {}, status: "healthy",

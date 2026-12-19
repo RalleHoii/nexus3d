@@ -13,7 +13,7 @@ afterEach(() => {
 });
 
 const source = (id: string, name: string, kind: string): Source => ({
-  id, name, kind, capabilities: [], last_sync_at: null, last_sync_error: null, managed_by: "console",
+  id, name, kind, capabilities: [], last_sync_at: null, last_sync_error: null, resource_count: 1, managed_by: "console",
 });
 const resource = (id: string, src: string, type: Resource["type"], name: string, external: string): Resource => ({
   id, source_id: src, external_id: external, type, name, zone: null, attributes: {}, status: "healthy",

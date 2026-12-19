@@ -20,7 +20,7 @@ function sources(count: number, failing: number): Source[] {
     last_sync_at: "2026-10-30T10:00:00Z",
     last_sync_error: i < failing ? "tls" : null,
     last_sync_detail: i < failing ? "certificate rejected: certificate has expired" : null,
-    managed_by: "console",
+    resource_count: 1, managed_by: "console",
   }));
 }
 
@@ -75,4 +75,18 @@ it("names how many cannot be read, those first, with the reason", async () => {
   expect(items[2]?.textContent).toContain("read");
   fireEvent.keyDown(button, { key: "Escape" });
   expect(screen.queryByRole("dialog", { name: "Sources" })).toBeNull();
+});
+
+it("leaves out a source without resources, unless it cannot be read (live test 2026-12-19)", async () => {
+  const list = sources(3, 0);
+  const [base] = sources(1, 0);
+  if (!base) throw new Error("no source");
+  const empty: Source = { ...base, id: "e", name: "inventory", kind: "manual", resource_count: 0 };
+  const broken: Source = { ...base, id: "b", name: "docker-gone", resource_count: 0, last_sync_error: "unreachable" };
+  show([...list, empty, broken]);
+  const button = await screen.findByRole("button", { name: "Sources: 1 of 4 cannot be read" });
+  fireEvent.click(button);
+  const names = within(screen.getByRole("list", { name: "Sources" })).getAllByRole("listitem").map((li) => li.textContent);
+  expect(names.some((n) => n.includes("inventory"))).toBe(false);
+  expect(names.some((n) => n.includes("docker-gone"))).toBe(true);
 });

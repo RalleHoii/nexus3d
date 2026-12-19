@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import type { Endpoint } from "../api/client";
 import { errorText, inputClass } from "../settings/save";
 import { useAutofocus } from "../ui/useAutofocus";
+import { type Expect, ExpectedStatus } from "./ExpectedStatus";
 
 const LABEL = "mono-label text-faint";
 
@@ -14,7 +15,7 @@ export function WebsiteForm({ label, value, submitLabel, busy = false, error = n
   busy?: boolean;
   error?: unknown;
   /** `name` is empty when left to the server (host and path of the URL). */
-  onSubmit: (website: { url: string; name: string; zone: string | null }) => void;
+  onSubmit: (website: { url: string; name: string; zone: string | null; expect_status: Expect }) => void;
   onCancel: () => void;
 }) {
   const form = useRef<HTMLFormElement>(null);
@@ -22,6 +23,8 @@ export function WebsiteForm({ label, value, submitLabel, busy = false, error = n
   const [url, setUrl] = useState(value?.url ?? "");
   const [name, setName] = useState(value?.name ?? "");
   const [zone, setZone] = useState(value?.zone ?? "");
+  const [expect, setExpect] = useState<Expect>(value?.expect_status ?? []);
+  const [expectError, setExpectError] = useState<string | null>(null);
   return (
     <form
       ref={form}
@@ -29,7 +32,8 @@ export function WebsiteForm({ label, value, submitLabel, busy = false, error = n
       className="space-y-4"
       onSubmit={(event) => {
         event.preventDefault();
-        onSubmit({ url: url.trim(), name: name.trim(), zone: zone.trim() || null });
+        if (expectError) return;
+        onSubmit({ url: url.trim(), name: name.trim(), zone: zone.trim() || null, expect_status: expect });
       }}
     >
       <label className="block">
@@ -80,13 +84,14 @@ export function WebsiteForm({ label, value, submitLabel, busy = false, error = n
           </label>
         ) : null}
       </div>
+      <ExpectedStatus value={expect} onChange={setExpect} onError={setExpectError} />
       {error ? (
         <p role="alert" className="text-sm text-down">
           {errorText(error)}
         </p>
       ) : null}
       <div className="flex items-center gap-2">
-        <button type="submit" disabled={busy} className="rounded-md bg-ember px-3 py-1.5 text-sm font-medium text-bg disabled:opacity-60">
+        <button type="submit" disabled={busy || expectError !== null} className="rounded-md bg-ember px-3 py-1.5 text-sm font-medium text-bg disabled:opacity-60">
           {busy ? "Saving…" : submitLabel}
         </button>
         <button type="button" onClick={onCancel} className="mono-label px-3 py-1.5 text-muted hover:text-fg">

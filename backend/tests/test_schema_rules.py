@@ -3,6 +3,9 @@ documentation and generated clients agree with what the server accepts."""
 
 from typing import Any
 
+from pydantic import ValidationError
+
+from nexus3d.config import EndpointConfig
 from nexus3d.main import create_app
 
 
@@ -31,3 +34,16 @@ def test_names_tags_and_zones_say_their_rules() -> None:
     assert zone["maxLength"] == 100 and "pattern" in zone
     source = _find("ManualSourceConfig")["properties"]["name"]
     assert source["pattern"] == "^[a-z0-9][a-z0-9-]{0,62}$"
+
+
+def test_expected_status_takes_codes_and_classes() -> None:
+    endpoint = EndpointConfig(name="a", url="http://192.0.2.7/", expect_status=["2xx", 204])
+    assert endpoint.expect_status == ["2xx", 204]
+    for bad in (["6xx"], [99], ["200x"]):
+        try:
+            EndpointConfig.model_validate(
+                {"name": "a", "url": "http://192.0.2.7/", "expect_status": bad}
+            )
+        except ValidationError:
+            continue
+        raise AssertionError(bad)

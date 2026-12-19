@@ -282,6 +282,7 @@ export default function TopologyScene({
   const focus = topology.resources.find((r) => r.id === focusId);
   const elements = useRef(new Map<string, HTMLElement>());
 
+  const resources = topology.resources;
   const anchors = useMemo(() => {
     const result: Anchor[] = layout.zones.map((zone) => ({
       key: `zone:${zone.key}`,
@@ -299,7 +300,28 @@ export default function TopologyScene({
         </span>
       ),
     }));
-    const labelled = showAllLabels ? topology.resources : focus ? [focus] : [];
+    // A guest's name on its frame, as in the city (live test 2026-12-19): another corner
+    // where a neighbour's label is in the way.
+    for (const b of layout.blocks) {
+      result.push({
+        key: `block:${b.key}`,
+        x: b.minX + 0.15,
+        y: 0.03,
+        z: b.maxZ - 0.15,
+        centered: false,
+        dimmed: false,
+        priority: 85,
+        alternatives: [
+          { x: b.maxX - 2, y: 0.03, z: b.maxZ - 0.15 },
+          { x: b.minX + 0.15, y: 0.03, z: b.minZ + 0.5 },
+          { x: b.maxX - 2, y: 0.03, z: b.minZ + 0.5 },
+        ],
+        content: (
+          <span className="mono-label inline-block rounded-sm bg-raised/85 px-1 normal-case text-muted">{b.name}</span>
+        ),
+      });
+    }
+    const labelled = showAllLabels ? resources : focus ? [focus] : [];
     for (const r of labelled) {
       const p = layout.positions.get(r.id);
       if (!p) continue;
@@ -314,7 +336,7 @@ export default function TopologyScene({
       });
     }
     return result;
-  }, [layout, topology.resources, showAllLabels, focus, shownIds, zoneColors]);
+  }, [layout, resources, showAllLabels, focus, shownIds, zoneColors]);
 
   return (
     <div className="relative h-full w-full" {...rightClick.handlers}>

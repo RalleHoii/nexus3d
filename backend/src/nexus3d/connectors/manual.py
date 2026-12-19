@@ -38,7 +38,7 @@ from nexus3d.domain.egress import EgressGuard
 class ManualCheck:
     kind: Literal["http", "tcp"]
     url: str = ""
-    expect_status: tuple[int, ...] = ()
+    expect_status: tuple[int | str, ...] = ()
     host: str = ""
     port: int = 0
 

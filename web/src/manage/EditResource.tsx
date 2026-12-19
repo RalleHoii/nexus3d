@@ -44,8 +44,10 @@ export function EditResource({ resource, handle, actions, options, zones, focus,
         busy={busy}
         error={error}
         onCancel={onDone}
-        onSubmit={({ url, name, zone }) => {
-          run(() => actions.saveWebsite(resource, handle, { ...website, url, name: name || website.name, zone }));
+        onSubmit={({ url, name, zone, expect_status }) => {
+          run(() =>
+            actions.saveWebsite(resource, handle, { ...website, url, name: name || website.name, zone, expect_status }),
+          );
         }}
       />
     );

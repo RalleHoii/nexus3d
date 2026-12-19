@@ -27,6 +27,7 @@ from nexus3d.config import (
     NAME,
     DisplayText,
     EndpointConfig,
+    ExpectStatus,
     ManualResource,
     ManualSourceConfig,
     ProbeSourceConfig,
@@ -99,6 +100,8 @@ class NewWebsite(_Body):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     """Default: host and path of the URL."""
     source: SourceName | None = None
+    expect_status: ExpectStatus = Field(default_factory=list, max_length=50)
+    """Accepted codes or classes (``"2xx"``); empty: 200 to 399."""
 
 
 class WebsiteResult(BaseModel):
@@ -507,7 +510,11 @@ async def add_website(body: NewWebsite, context: ContextDep, user: OperatorDep) 
         used = {e.name for e in source.endpoints} if source else set()
         if body.name and body.name in used:
             raise HTTPException(409, f"{body.name!r} exists already")
-        endpoint = EndpointConfig(name=body.name or _site_name(body.url, used), url=body.url)
+        endpoint = EndpointConfig(
+            name=body.name or _site_name(body.url, used),
+            url=body.url,
+            expect_status=body.expect_status,
+        )
         if source is None:
             name = body.source or _free("websites", context, p)
             new = ProbeSourceConfig(kind="probe", name=name, zone="websites", endpoints=[endpoint])

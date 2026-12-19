@@ -183,13 +183,20 @@ def _plain_url(url: str, schemes: tuple[str, ...]) -> str:
     return url
 
 
+ExpectStatus = list[
+    Annotated[int, Field(ge=100, le=599)] | Literal["1xx", "2xx", "3xx", "4xx", "5xx"]
+]
+"""What an HTTP check accepts: codes (``204``) and classes (``"2xx"``, so "only 2xx"
+leaves out redirects, which the default 200 to 399 counts as healthy)."""
+
+
 class EndpointConfig(_Strict):
     name: DisplayText = Field(min_length=1, max_length=200)
     """Display name, e.g. ``shop.example``; unique within the source."""
     url: str = Field(max_length=2000)
     zone: DisplayText | None = Field(default=None, max_length=100)
-    expect_status: list[Annotated[int, Field(ge=100, le=599)]] = Field(default_factory=list)
-    """Accepted HTTP status codes; empty means 200 to 399."""
+    expect_status: ExpectStatus = Field(default_factory=list, max_length=50)
+    """Accepted HTTP status codes or classes (``"2xx"``); empty means 200 to 399."""
     tags: Tags = Field(default_factory=list)
     confirm_after: int | None = Field(default=None, ge=1, le=10)
     """Failed rounds in a row before it counts as down; default: the source's."""
@@ -364,7 +371,8 @@ def _host(host: str) -> str:
 class HttpCheck(_Strict):
     kind: Literal["http"]
     url: str = Field(max_length=2000)
-    expect_status: list[Annotated[int, Field(ge=100, le=599)]] = Field(default_factory=list)
+    expect_status: ExpectStatus = Field(default_factory=list, max_length=50)
+    """Accepted HTTP status codes or classes (``"2xx"``); empty means 200 to 399."""
 
     @field_validator("url")
     @classmethod

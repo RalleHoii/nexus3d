@@ -27,6 +27,9 @@ class SourceView(BaseModel):
     last_sync_detail: str | None = None
     """With ``tls``: why, in the TLS library's words (e.g. "certificate rejected: CA cert
     does not include key usage extension"); addresses are left out."""
+    resource_count: int = 0
+    """Resources it has now (for a user with a scope: those in it). The console leaves a
+    source without any out of its lists unless it cannot be read or was never read."""
     managed_by: Literal["console", "file", "server"] = "server"
     """Where the source is configured: ``console`` can be edited in the console,
     ``file`` in ``nexus.yaml``, ``server`` by the installation (e.g. the demo)."""

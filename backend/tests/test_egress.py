@@ -4,8 +4,10 @@ any LAN address made Nexus3d a port scanner from its own position)."""
 
 import asyncio
 import ipaddress
+import json
 import socket
 import threading
+import time
 from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -17,6 +19,7 @@ from fastapi.testclient import TestClient
 
 from nexus3d.alerts import channels as ch
 from nexus3d.alerts.models import ChannelKind
+from nexus3d.config import ManualSourceConfig
 from nexus3d.connectors.manual import ManualCheck, ManualConnector, ManualEntry
 from nexus3d.connectors.probe import tcp_check
 from nexus3d.domain import ResourceType, Status
@@ -25,6 +28,7 @@ from nexus3d.domain.egress import EgressGuard, EgressPolicy, EgressRefused, pars
 from nexus3d.egress import attached_networks, internal_networks
 from nexus3d.main import create_app
 from nexus3d.net import GuardedTransport
+from nexus3d.preferences import store
 from tests.support import make_settings, sign_in
 
 NOW = datetime(2026, 11, 5, 12, 0, tzinfo=UTC)
@@ -192,7 +196,7 @@ def test_the_connection_goes_to_the_address_that_was_checked(server: int) -> Non
         asyncio.run(get())
 
 
-def test_checks_by_hand_refused_are_not_checked_not_down(server: int) -> None:
+def test_checks_by_hand_refused_are_misconfigured_not_down(server: int) -> None:
     guard = EgressGuard(STRICT)
     connector = ManualConnector(
         [
@@ -219,8 +223,8 @@ def test_checks_by_hand_refused_are_not_checked_not_down(server: int) -> None:
             await connector.close()
 
     found = asyncio.run(run())
-    assert found["own"][0] is Status.UNKNOWN and "this machine" in (found["own"][1] or "")
-    assert found["meta"][0] is Status.UNKNOWN and "link-local" in (found["meta"][1] or "")
+    assert found["own"][0] is Status.MISCONFIGURED and "this machine" in (found["own"][1] or "")
+    assert found["meta"][0] is Status.MISCONFIGURED and "link-local" in (found["meta"][1] or "")
     # With this machine allowed, the same check runs.
     allowed = asyncio.run(tcp_check("127.0.0.1", server, EgressGuard(EgressPolicy(loopback=True))))
     assert allowed[0] is Status.HEALTHY
@@ -291,6 +295,63 @@ def test_a_check_refused_by_the_rules_is_not_saved(client: TestClient) -> None:
         "preset": "custom",
     }
     assert client.put("/api/v1/settings/assistant", json=ai).status_code == 422
+
+
+def _store_unchecked(client: TestClient, sources: list[dict[str, Any]]) -> None:
+    """As an older version stored them, before the rules existed."""
+    context: Any = client.app.state.context  # type: ignore[attr-defined]
+    with context.session_factory() as session:
+        stored = store.load(session)
+        changed = stored.model_copy(
+            update={"sources": [ManualSourceConfig.model_validate(s) for s in sources]}
+        )
+        store.save(session, changed, context.clock.now())
+        session.commit()
+    portal = client.portal
+    assert portal is not None
+    portal.call(context.reconfigure)  # rebuilt and synced, as after a start
+
+
+def test_an_old_refused_check_opens_no_door_for_new_ones(client: TestClient) -> None:
+    """Live test 2026-12-19: checks of 127.0.0.1:8000, socket-proxy:2375 and the metadata
+    address stored before the rules let new checks to the same addresses through."""
+    old = _manual("169.254.169.254", 80)
+    _store_unchecked(client, [old])
+    # Unrelated changes still save; the old check stays as it is.
+    renamed = {**old, "resources": [*old["resources"], {"name": "nas", "type": "device"}]}
+    assert client.put("/api/v1/settings/sources", json={"sources": [renamed]}).status_code == 200
+    # Another check to the same address is new and refused.
+    second = {"name": "meta", "type": "device", "check": old["resources"][0]["check"]}
+    twice = {**old, "resources": [*renamed["resources"], second]}
+    refused = client.put("/api/v1/settings/sources", json={"sources": [twice]})
+    assert refused.status_code == 422 and "check of meta" in refused.json()["detail"]
+    added = client.post(
+        "/api/v1/inventory/manual",
+        json={"resource": second | {"name": "meta2"}},
+    )
+    assert added.status_code == 422 and "link-local" in added.json()["detail"]
+    # And the old one changed to another refused address is refused as well.
+    own = {"kind": "tcp", "host": "127.0.0.1", "port": 8000}
+    box = {"name": "box", "type": "device", "check": own}
+    moved = {**renamed, "resources": [box, renamed["resources"][1]]}
+    assert client.put("/api/v1/settings/sources", json={"sources": [moved]}).status_code == 422
+
+
+def test_a_refused_check_is_misconfigured_and_not_counted(client: TestClient) -> None:
+    _store_unchecked(client, [_manual("169.254.169.254", 80)])
+    box: dict[str, Any] = {}
+    for _ in range(100):  # the sync after the rebuild runs in the background
+        found = [
+            r for r in client.get("/api/v1/topology").json()["resources"] if r["name"] == "box"
+        ]
+        if found and found[0]["status"] != "unknown":
+            box = found[0]
+            break
+        time.sleep(0.05)
+    assert box["status"] == "misconfigured"
+    detail = client.get(f"/api/v1/resources/{box['id']}").json()
+    assert "link-local" in json.dumps(detail)
+    assert all("box" not in i["title"] for i in client.get("/api/v1/incidents").json())
 
 
 def test_administrators_set_the_rules_and_operators_cannot(client: TestClient) -> None:

@@ -37,7 +37,7 @@ const inventory: Source = {
   capabilities: [],
   last_sync_at: "2026-01-15T12:00:00Z",
   last_sync_error: null,
-  managed_by: "console",
+  resource_count: 1, managed_by: "console",
 };
 
 const settings: ConsoleSettings = {

@@ -12,7 +12,7 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
-const demo: Source = { id: "s1", name: "demo", kind: "mock", capabilities: [], last_sync_at: null, last_sync_error: null, managed_by: "server" };
+const demo: Source = { id: "s1", name: "demo", kind: "mock", capabilities: [], last_sync_at: null, last_sync_error: null, resource_count: 1, managed_by: "server" };
 
 function stub(channels: unknown[]) {
   vi.stubGlobal(
@@ -53,7 +53,7 @@ it("lists what is left and leads to it", async () => {
 
 it("counts own sources and channels as done", async () => {
   stub([{ id: "c1" }]);
-  show([demo, { ...demo, id: "s2", name: "nas", kind: "proxmox", managed_by: "console" }]);
+  show([demo, { ...demo, id: "s2", name: "nas", kind: "proxmox", resource_count: 1, managed_by: "console" }]);
   const card = await screen.findByRole("region", { name: "Getting started" });
   expect(within(card).getByText(/3 of 4/)).toBeDefined();
   expect(within(card).getAllByRole("button").map((b) => b.textContent)).toEqual(["Hide", "Turn off demo"]);

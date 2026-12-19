@@ -82,7 +82,7 @@ describe("the resource form (F11)", () => {
 
 describe("the table (F12)", () => {
   it("drops rows that leave the view from the selection", () => {
-    const inventory: Source = { id: "s1", name: "inventory", kind: "manual", capabilities: [], last_sync_at: null, last_sync_error: null, managed_by: "console" };
+    const inventory: Source = { id: "s1", name: "inventory", kind: "manual", capabilities: [], last_sync_at: null, last_sync_error: null, resource_count: 1, managed_by: "console" };
     const actions = { managed: (r: Resource) => managedOf(r, inventory), bulk: vi.fn() } as unknown as ResourceActions;
     const props = {
       sourceById: new Map([["s1", inventory]]),
