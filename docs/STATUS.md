@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-12-18_
+_Last updated: 2026-12-19_
 
 **Next:** [`docs/release/v1-checklist.md`](release/v1-checklist.md), every open point on
 the way to v1.0; start at its first unticked item.
@@ -1023,7 +1023,22 @@ words were shown as they were.
 - Tests: every `pattern` in the console is compiled with the `v` flag; a channel
   typed as "My Phone" is sent as "my-phone"; both fail without the fix.
 
-### Live test of main 1b5c255 (maintainer, 2026-12-19)
+### Release preparation 1.0.0 (2026-12-19)
+
+- **Form field contrast** (ADR 0007 addendum): token `line-control` (Neon `#6e6b66`,
+  Miniature `#857d70`, Holo `#3f7891`, Black and white `#858585`), 3.0–3.9:1 on every
+  surface; inputs, selects and text areas use it, a focused field adds an accent
+  ring. `themes.test.ts` checks the border and the ring in every theme.
+- **Retention** (ADR 0030 addendum): resources removed more than 30 days ago (with
+  their history, by cascade; `merged_into` pointing at them cleared), repeat messages
+  beyond the newest 50 per alert and channel (never queued ones), invitations used or
+  expired more than 30 days ago. Three tests in `test_history.py`.
+- Version 1.0.0 (`pyproject.toml`, `uv.lock`, `package.json`); CHANGELOG section
+  `## 1.0.0 (2026-12-19)` with known issues; threat model reviewed; `pip-audit` and
+  `pnpm audit` clean. `govulncheck` could not run here (vuln.go.dev not reachable).
+- Left for the maintainer: packages public, repository public, branch rule, private
+  vulnerability reporting, social preview; then Claude pushes the tag `v1.0.0`.
+
 
 - **Release:** the packages must be public before the tag (else the quickstart's pull
   answers "unauthorized"): first in the "Release" steps of `docs/release/checklist.md`.
@@ -1537,13 +1552,13 @@ could not run in that session; run it once locally over the history.
 
 From the hardening pass (2026-10-30), decisions for the maintainer:
 
-- **Retention to add to ADR 0030** (proposed, not built): (1) resources removed from
+- **Retention to add to ADR 0030** (built 2026-12-19, ADR 0030 addendum): (1) resources removed from
   their source more than 30 days ago, with their history (Docker containers with
   random names otherwise pile up forever); (2) repeat deliveries of an alert that
   keeps firing: keep the first message and the last 50 repeats (a 1-minute repeat
   makes 43,000 rows a month per channel); (3) used or expired invitations after 30
   days.
-- **Design token for form fields** (ADR 0007): field borders have 1.2–1.3:1 against
+- **Design token for form fields** (built 2026-12-19, ADR 0007 addendum): field borders have 1.2–1.3:1 against
   their surface in every theme; WCAG 1.4.11 asks 3:1 for the boundary of a field. A
   token `line-control` at about 3:1 for inputs, selects and checkboxes is proposed.
 - **Pin GitHub Actions to commit digests** (a repository change).

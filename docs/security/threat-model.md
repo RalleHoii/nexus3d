@@ -1,4 +1,11 @@
-# Threat model (v0.1)
+# Threat model
+
+Reviewed for 1.0.0 on 2026-12-19. Since the previous review: the console and agent
+images are built by CI, signed with cosign, with an SBOM and build provenance;
+blocked check targets are refused when saved and shown as misconfigured (T42); the Tailscale profile (T43); retention also deletes
+removed resources, old repeat messages and old invitations (ADR 0030 addendum), only
+by age or count, with nothing taken from a request. No new open routes, and no import
+contract was weakened.
 
 Scope: one Nexus3d instance as shipped (container, `docker-compose.yml`), its
 connectors, the diagnosis and the optional AI assistant. Decisions referenced:
@@ -117,13 +124,12 @@ browser ──(session cookie, CSRF)── Nexus3d API ──(GET only)── pr
 - No rate limiting in front of authenticated read endpoints; deploy behind a
   reverse proxy when exposed. Request bodies are bounded (4 MiB), the number of
   concurrent requests is not: a flood of connections is the reverse proxy's job.
-- Dependencies were checked for known vulnerabilities on 2026-10-30 (`pip-audit`
-  and `pnpm audit`: none); `govulncheck` for the agent and `gitleaks` over the history
-  could not run in that environment (the gitleaks download and the Go vulnerability
-  database were not reachable) and run in CI or
-  by the maintainer. GitHub Actions are referenced by version tags (mostly major
-  tags such as `@v7`), not by commit digests; pinning them is a repository change for
-  the maintainer to approve.
+- Dependencies were checked for known vulnerabilities on 2026-12-19 (`pip-audit`
+  and `pnpm audit`: none). `gitleaks` scans the whole history in CI on every push.
+  `govulncheck` for the agent could not run in that environment (the Go
+  vulnerability database was not reachable) and is run by the maintainer. GitHub
+  Actions are pinned to commit digests (2026-12-18) and kept current by Dependabot
+  with a 14-day cooldown.
 - Nothing here is a guarantee: the review covered the attack classes in the hardening
   pass handover (SQL injection, prompt injection, XSS, SSRF, authentication and
   access, secrets, parsing, denial of service, supply chain, the agent) against the

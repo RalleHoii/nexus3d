@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (planned 1.0.0)
+## 1.0.0 (2026-12-19)
 
 First version for self-hosters.
 
@@ -227,3 +227,17 @@ First version for self-hosters.
   also databases made by earlier versions.
 - Nexus3d watches itself: health checks (database, sync), an alert when it stops
   reading its sources, and optional Prometheus metrics with a token.
+- Retention also covers what grew without end (ADR 0030 addendum): resources removed
+  from their source more than 30 days ago go with their history; an alert that keeps
+  firing keeps its first message and the newest 50 repeats per channel; invitations
+  used or expired more than 30 days ago are deleted.
+- Form fields (inputs, selects, text areas) show their edge at 3:1 or more in every
+  theme (WCAG 1.4.11), with an accent ring when focused.
+
+### Known issues
+
+- Throttling (sign-in, second factor, invitations) and the investigation queue live
+  in memory, per process: they start afresh after a restart.
+- Relations across sources are declared by hand; connectors do not discover them.
+- Redaction of evidence is pattern-based; connectors drop secret fields at the source.
+- Labels in very dense rows of the 3D views can still overlap.

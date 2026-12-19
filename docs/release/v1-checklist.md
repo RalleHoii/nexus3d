@@ -13,11 +13,11 @@ The workflow is called **Images** now (2026-12-18): it builds the console and th
 agent. Before v1.0.0 run it by hand on `main`; it tags `main` and the commit, never
 `latest` (`latest` and `1` come with the release tag).
 
-- [ ] Actions → **Images** → Run workflow (branch `main`); the run is green.
+- [x] Actions → **Images** → Run workflow (branch `main`); the run is green (2026-12-18).
 - [ ] Packages `nexus3d` and `nexus3d-agent` on ghcr.io set to **public** (cannot be
       undone), or `docker login ghcr.io` with a `read:packages` token on every server.
 - [ ] `docker pull ghcr.io/rallehoii/nexus3d-agent:main` works on a server.
-- [ ] The first **CI** run on `main` since the pause is green; if not, C fixes it
+- [x] The first **CI** run on `main` since the pause is green (2026-12-19); if not, C fixes it
       (known: city end-to-end tests are slow under software rendering, see 2).
 
 ## 1. Check in the homelab (M, report back to C)
@@ -62,10 +62,10 @@ agent. Before v1.0.0 run it by hand on `main`; it tags `main` and the commit, ne
       from the repository (`nexus3d:local`). Recommendation: publish
       `ghcr.io/rallehoii/nexus3d` too, signed with SBOM, in the same way: install
       becomes `docker compose up -d` without a build.
-- [ ] **Retention (ADR 0030 addition):** removed resources with their history after
+- [x] **Retention (ADR 0030 addition)** (built 2026-12-19): removed resources with their history after
       30 days; repeat deliveries of a firing alert: first plus last 50; used or
       expired invitations after 30 days. Recommendation: yes.
-- [ ] **Form field contrast:** token `line-control` at about 3:1 for inputs, selects
+- [x] **Form field contrast** (built 2026-12-19, ADR 0007 addendum): token `line-control` at about 3:1 for inputs, selects
       and checkboxes (WCAG 1.4.11; today 1.2–1.3:1). Recommendation: yes.
 - [x] **Pin GitHub Actions to commit digests** (done 2026-12-18, Dependabot keeps them
       current) (supply chain). Recommendation: yes,
@@ -80,8 +80,10 @@ agent. Before v1.0.0 run it by hand on `main`; it tags `main` and the commit, ne
 
 ## 4. Run on your machine (M)
 
-- [ ] `gitleaks git --config .gitleaks.toml --redact .` over the whole history.
-- [ ] `govulncheck ./...` in `agent/`; `uv`/`pnpm` audit (release checklist).
+- [x] `gitleaks git --config .gitleaks.toml --redact .` over the whole history (CI job
+      "secrets", green on every push).
+- [ ] `govulncheck ./...` in `agent/` (could not run in Claude's environment);
+      `pip-audit` and `pnpm audit` clean (2026-12-19).
 - [ ] `/?perf=300` on a real GPU: ≥ 50 fps target (ADR 0008); C adds instancing if
       the city misses it.
 - [ ] Optional, costs money: `make eval-llm` with your key, re-recording after the
@@ -90,13 +92,13 @@ agent. Before v1.0.0 run it by hand on `main`; it tags `main` and the commit, ne
 ## 5. Release v1.0 (from `docs/release/checklist.md`)
 
 - [ ] CI green in every job (backend, web, API contract, E2E, docker, compose, secrets).
-- [ ] `docs/STATUS.md` current; known issues listed (see below).
-- [ ] `CHANGELOG.md`: "Unreleased" becomes the release notes.
-- [ ] Version set in `backend/pyproject.toml` and `web/package.json`.
-- [ ] Threat model (`docs/security/threat-model.md`) reviewed for the changes since
+- [x] `docs/STATUS.md` current; known issues listed (see below).
+- [x] `CHANGELOG.md`: "Unreleased" becomes the release notes (`## 1.0.0 (2026-12-19)`).
+- [x] Version set in `backend/pyproject.toml` and `web/package.json` (1.0.0).
+- [x] Threat model (`docs/security/threat-model.md`) reviewed (2026-12-19) for the changes since
       the last review (merge, observer incident, agent image).
 - [ ] Quickstart verified from a fresh clone on your machine (demo in under 5 minutes).
-- [ ] Contact address in `CODE_OF_CONDUCT.md` (private vulnerability reporting: done).
+- [x] Contact address in `CODE_OF_CONDUCT.md`.
 - [ ] Your approval; `main` fast-forwarded; tag `v1.0.0`. The workflow "Release"
       checks the versions and the notes, publishes both images (`1.0.0`, `1.0`, `1`,
       `latest`) and creates the GitHub release; steps in `docs/release/checklist.md`.
