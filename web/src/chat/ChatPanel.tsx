@@ -255,7 +255,7 @@ export function ChatPanel({
             onChange={(e) => {
               open(e.target.value || null);
             }}
-            className="min-w-0 flex-1 truncate rounded-md border border-line bg-bg px-2 py-1 text-xs text-muted"
+            className="min-w-0 flex-1 truncate rounded-md border border-line-control bg-bg px-2 py-1 text-xs text-muted"
           >
             <option value="">New conversation</option>
             {conversations.map((c) => (
@@ -372,7 +372,7 @@ export function ChatPanel({
                 send(draft);
               }
             }}
-            className="w-full resize-none rounded-md border border-line bg-bg px-3 py-2 text-sm focus:border-ember focus:outline-none"
+            className="w-full resize-none rounded-md border border-line-control bg-bg px-3 py-2 text-sm focus:border-ember focus:outline-none focus:ring-1 focus:ring-ember"
           />
           <div className="mt-2 flex items-center justify-between gap-2">
             <span className="mono-label text-faint">Read-only · Enter to ask, Shift+Enter for a new line</span>

@@ -17,6 +17,7 @@
   --fg-faint: #8a8781;
   --line: rgb(242 240 235 / 0.08);
   --line-strong: rgb(242 240 235 / 0.16);
+  --line-control: #6e6b66;
   --ember: #ff6a3d;
   --coral: #f0997b;
   --steel: #9fb4d8;
@@ -38,6 +39,7 @@
   --color-faint: var(--fg-faint);
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);
+  --color-line-control: var(--line-control);
   --color-ember: var(--ember);
   --color-coral: var(--coral);
   --color-steel: var(--steel);

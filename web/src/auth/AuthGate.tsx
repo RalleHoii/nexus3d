@@ -28,7 +28,7 @@ function Field({ label, ...input }: { label: string } & React.InputHTMLAttribute
       <input
         {...input}
         required
-        className="mt-1 w-full rounded-md border border-line bg-bg px-3 py-2 text-sm focus:border-ember focus:outline-none"
+        className="mt-1 w-full rounded-md border border-line-control bg-bg px-3 py-2 text-sm focus:border-ember focus:outline-none focus:ring-1 focus:ring-ember"
       />
     </label>
   );

@@ -58,7 +58,7 @@ const TRIGGER_LABEL: Record<Trigger, string> = {
 const small =
   "mono-label rounded-md border border-line px-2 py-1 text-muted hover:border-line-strong hover:text-fg disabled:opacity-40";
 const primary = "rounded-md bg-ember px-3 py-1.5 text-sm font-medium text-bg disabled:opacity-60";
-const select = "mt-1 w-full rounded-md border border-line bg-bg px-2 py-2 text-sm";
+const select = "mt-1 w-full rounded-md border border-line-control bg-bg px-2 py-2 text-sm";
 
 function useChange<T>(action: (value: T) => Promise<unknown>) {
   const client = useQueryClient();

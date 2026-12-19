@@ -33,5 +33,5 @@ export function errorText(error: unknown): string {
 }
 
 export const inputClass =
-  "w-full rounded-md border border-line bg-bg px-3 py-2 text-sm focus:border-ember focus:outline-none";
+  "w-full rounded-md border border-line-control bg-bg px-3 py-2 text-sm focus:border-ember focus:outline-none focus:ring-1 focus:ring-ember";
 

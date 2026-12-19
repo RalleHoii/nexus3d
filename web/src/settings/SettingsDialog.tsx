@@ -126,7 +126,7 @@ export function SettingsDialog({ onClose, initialTab }: { onClose: () => void; i
               onChange={(event) => {
                 go(event.target.value as SettingsTab);
               }}
-              className="rounded-md border border-line bg-bg px-2 py-1.5 text-sm sm:hidden"
+              className="rounded-md border border-line-control bg-bg px-2 py-1.5 text-sm sm:hidden"
             >
               {groups.map((group) => (
                 <optgroup key={group.title} label={group.title}>

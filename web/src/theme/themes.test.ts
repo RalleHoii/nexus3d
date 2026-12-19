@@ -56,6 +56,18 @@ describe.each(THEME_IDS)("theme %s (ADR 0018)", (id) => {
     expect(low).toEqual([]);
   });
 
+  it("shows the edge of a form field at 3:1 or more on every surface (WCAG 1.4.11)", () => {
+    const low = [];
+    for (const [surface, rgb] of surfaces) {
+      const ratio = contrast(parse(t.lineControl, rgb), rgb);
+      if (ratio < 3) low.push(`field border on ${surface}: ${ratio.toFixed(2)}`);
+      // A focused field adds an accent ring outside its border, on the surface itself.
+      const ring = contrast(parse(t.ember), rgb);
+      if (ring < 3) low.push(`field focus ring on ${surface}: ${ring.toFixed(2)}`);
+    }
+    expect(low).toEqual([]);
+  });
+
   it("keeps status colours at 3:1 as graphics (dots, icons, bars) on every surface", () => {
     const low = [];
     for (const [status, color] of Object.entries(t.status)) {

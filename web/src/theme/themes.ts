@@ -18,6 +18,8 @@ export interface ThemeTokens {
   faint: string;
   line: string;
   lineStrong: string;
+  /** The resting border of form fields: 3:1 or more on every surface (WCAG 1.4.11). */
+  lineControl: string;
   /** The interaction accent: the same role in every theme. */
   ember: string;
   coral: string;
@@ -80,6 +82,7 @@ export const THEMES: Record<ThemeId, Theme> = {
       faint: "#8a8781",
       line: "rgb(242 240 235 / 0.08)",
       lineStrong: "rgb(242 240 235 / 0.16)",
+      lineControl: "#6e6b66",
       ember: "#ff6a3d",
       coral: "#f0997b",
       steel: "#9fb4d8",
@@ -118,6 +121,7 @@ export const THEMES: Record<ThemeId, Theme> = {
       faint: "#5f594f",
       line: "rgb(31 28 23 / 0.10)",
       lineStrong: "rgb(31 28 23 / 0.20)",
+      lineControl: "#857d70",
       ember: "#a5380c",
       coral: "#9c4a2f",
       steel: "#3f5f8a",
@@ -156,6 +160,7 @@ export const THEMES: Record<ThemeId, Theme> = {
       faint: "#7aa7ba",
       line: "rgb(120 210 255 / 0.10)",
       lineStrong: "rgb(120 210 255 / 0.22)",
+      lineControl: "#3f7891",
       ember: "#ff7a45",
       coral: "#ffa184",
       steel: "#5fd4ff",
@@ -194,6 +199,7 @@ export const THEMES: Record<ThemeId, Theme> = {
       faint: "#575757",
       line: "rgb(0 0 0 / 0.12)",
       lineStrong: "rgb(0 0 0 / 0.28)",
+      lineControl: "#858585",
       ember: "#b23d0e",
       coral: "#8a3a24",
       steel: "#3d3d3d",
@@ -242,6 +248,7 @@ const VARS: Record<Exclude<keyof ThemeTokens, "status">, string> = {
   faint: "--fg-faint",
   line: "--line",
   lineStrong: "--line-strong",
+  lineControl: "--line-control",
   ember: "--ember",
   coral: "--coral",
   steel: "--steel",

@@ -57,7 +57,7 @@ function RoleSelect({ value, onChange, label }: { value: Role; onChange: (role: 
       aria-label={label}
       value={value}
       onChange={(e) => { onChange(e.target.value as Role); }}
-      className="rounded-md border border-line bg-bg px-2 py-1 text-sm"
+      className="rounded-md border border-line-control bg-bg px-2 py-1 text-sm"
     >
       {ROLES.map((r) => (
         <option key={r} value={r}>

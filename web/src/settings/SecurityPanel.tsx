@@ -111,7 +111,7 @@ function EgressSection({ settings, onSaved }: Omit<PanelProps, "submitLabel">) {
             onChange={(e) => { setNetworks(e.target.value); }}
             rows={3}
             placeholder="192.168.1.0/24"
-            className="mt-1 w-full rounded-md border border-line bg-bg px-3 py-2 font-mono text-sm text-fg disabled:opacity-60"
+            className="mt-1 w-full rounded-md border border-line-control bg-bg px-3 py-2 font-mono text-sm text-fg disabled:opacity-60"
           />
         </label>
         <label className="flex items-start gap-3">
