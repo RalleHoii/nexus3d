@@ -50,6 +50,12 @@ agent. Before v1.0.0 run it by hand on `main`; it tags `main` and the commit, ne
 - [ ] Evaluation cases for the chat (ADR 0026).
 - [ ] Find the ~8,000 SQLAlchemy objects every app instance leaves behind in tests
       (statement cache; affects only the test suite).
+- [ ] `e2e/incidents.spec.ts` "a simulated outage appears as an incident without
+      reloading" is flaky under load: it failed twice in CI on 5ccdce3 (card not
+      shown within the 3 s of the M3 criterion) and once in six local runs (the
+      timeline row); the rerun was green. Find the race without loosening the 3 s.
+- [ ] `tests/test_chat.py::test_an_answer_can_be_stopped` failed once in CI ("no
+      answer"), green on the rerun: find the timing it depends on.
 - [ ] Whatever section 1 turns up.
 
 ## 3. Decisions (M), each with C's recommendation
