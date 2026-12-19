@@ -24,7 +24,7 @@ from the checkout goes through `docker-compose.build.yml`.
       `govulncheck ./...` in `agent/`), licenses permissive.
 - [ ] Quickstart verified from a fresh clone on the maintainer's machine (demo in
       under 5 minutes).
-- [ ] Contact address in `CODE_OF_CONDUCT.md`.
+- [x] Contact address in `CODE_OF_CONDUCT.md` (contact@ralphelkhoury.ch, 2026-12-19).
 
 ## Release (maintainer)
 
@@ -45,7 +45,9 @@ from the checkout goes through `docker-compose.build.yml`.
       refers to it); Dependabot alerts: on.
 - [ ] Settings → Branches → a rule for `main`: pull request or fast-forward only by
       the maintainer, status checks of the workflow "CI" required, no force push.
-- [ ] About (the gear next to it): description, topics, the website if there is one.
+- [x] About (the gear next to it): description and topics (set 2026-12-19).
+- [ ] Settings → General → Social preview → Edit → upload
+      `docs/screenshots/city-neon.png` (only once the repository is public).
 
 ## After
 

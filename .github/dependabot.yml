@@ -19,6 +19,10 @@ updates:
     cooldown: { default-days: 14 }
     groups:
       web: { update-types: [minor, patch] }
+    ignore:
+      # The types of the Node.js the build uses (22, a long-term support release).
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: gomod
     directory: /agent
@@ -31,6 +35,10 @@ updates:
     target-branch: dev
     schedule: { interval: weekly }
     cooldown: { default-days: 14 }
+    ignore:
+      # Node.js only from one long-term support release to the next, by hand.
+      - dependency-name: node
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: github-actions
     directory: /
