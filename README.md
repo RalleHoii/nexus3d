@@ -45,6 +45,12 @@ git clone https://github.com/RalleHoii/nexus3d.git && cd nexus3d
 docker compose up -d   # pulls the signed image; then open http://127.0.0.1:8000
 ```
 
+Or build it yourself from the checkout (another platform, your own changes):
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+```
+
 Create the first account within 15 minutes of the start (later: the setup token
 from `docker compose logs nexus3d`). A setup assistant asks what to watch and which
 AI assistant to use, if any; the demo shows a fictional infrastructure until you

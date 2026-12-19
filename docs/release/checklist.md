@@ -28,15 +28,19 @@ from the checkout goes through `docker-compose.build.yml`.
 
 ## Release (maintainer)
 
+- [ ] The first time only, **before the tag**: both packages on ghcr.io (Your profile →
+      Packages → `nexus3d` and `nexus3d-agent` → Package settings → Change visibility)
+      set to **public** and linked to the repository. They exist since the first run
+      of "Images" (2026-12-18). Otherwise `docker compose up -d` from the quickstart
+      answers "unauthorized" (live test 2026-12-19). Check signed out:
+      `docker logout ghcr.io && docker pull ghcr.io/rallehoii/nexus3d:main`.
 - [ ] Approve; `main` fast-forwarded to `dev`.
 - [ ] Tag and push: `git tag -s vX.Y.Z -m "Nexus3d X.Y.Z" && git push origin vX.Y.Z`
       (or create the tag with a new release in GitHub's web interface, on `main`).
 - [ ] The workflow "Release" is green: images `X.Y.Z`, `X.Y`, `X` and `latest`, and
       the GitHub release with the notes.
-- [ ] The first time only: both packages on ghcr.io (Your profile → Packages →
-      `nexus3d` and `nexus3d-agent` → Package settings) set to **public** and linked
-      to the repository; then `docker pull ghcr.io/rallehoii/nexus3d:X.Y.Z` works
-      without signing in.
+- [ ] Signed out, `docker pull ghcr.io/rallehoii/nexus3d:X.Y.Z` and
+      `ghcr.io/rallehoii/nexus3d-agent:X.Y.Z` work.
 
 ## Going public (once, with v1.0.0)
 

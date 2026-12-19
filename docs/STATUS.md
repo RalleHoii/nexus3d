@@ -1023,6 +1023,30 @@ words were shown as they were.
 - Tests: every `pattern` in the console is compiled with the `v` flag; a channel
   typed as "My Phone" is sent as "my-phone"; both fail without the fix.
 
+### Live test of main 1b5c255 (maintainer, 2026-12-19)
+
+- **Release:** the packages must be public before the tag (else the quickstart's pull
+  answers "unauthorized"): first in the "Release" steps of `docs/release/checklist.md`.
+  The README names the build from the checkout as the alternative.
+- **Check targets refused on save, per check:** the save-time check compared addresses
+  with all stored targets, so after the SSRF test on an older version new checks of
+  `127.0.0.1:8000`, `socket-proxy:2375` and `169.254.169.254` passed (reproduced: only
+  as the second check of an address). Now per check (source and name): kept checks
+  stay, new or changed ones are refused (`test_an_old_refused_check_opens_no_door_for_new_ones`).
+  Refused at run time (names can change): `Status.MISCONFIGURED`, ranked above healthy
+  only, not in availability, incidents, alerts or the counts; the console shows it
+  struck through, "Misconfigured" (`test_a_refused_check_is_misconfigured_and_not_counted`,
+  `statusNone.test.tsx`). ADR 0035 addendum, threat model T42.
+- **Topology:** guests named on their frames, with other corners where labels collide
+  (checked in a screenshot of the demo).
+- **Empty sources:** `resource_count` in the source list (for a scoped user only the
+  resources it sees); the header leaves out sources without any unless they cannot be
+  read or were never read (`test_source_counts.py`, `Header.test.tsx`). Settings keep
+  listing them, to edit or delete.
+- **Expected status codes:** `expect_status` takes classes too (`"2xx"`); the website
+  and device forms offer 2xx or 3xx, 2xx only, or a list (`ExpectedStatus.test.tsx`,
+  `test_probe.py`).
+
 ### Audit after the pause (2026-12-18)
 
 A month without work; the maintainer asked for an audit and a rating before v1.0.

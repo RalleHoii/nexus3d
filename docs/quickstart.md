@@ -181,7 +181,13 @@ sources:
       - name: router
         url: http://192.0.2.1/
         expect_status: [200, 401]
+      - name: status
+        url: https://status.example/
+        expect_status: ["2xx"]   # a redirect is not healthy here
 ```
+
+Without `expect_status` any 2xx or 3xx answer is healthy. In the console the same is
+**Healthy when the answer is**: 2xx or 3xx, 2xx only, or a list of codes and classes.
 
 Every endpoint becomes a website, its DNS record and (for HTTPS) its certificate.
 Probes only send `GET`, never follow redirects and never read response bodies.
@@ -204,7 +210,9 @@ where Nexus3d runs. The internet and private networks (your LAN) are allowed; "T
 machine" (127.0.0.1, a local model or mail relay) only when you tick it; you can narrow
 private networks to a list (`192.168.1.0/24`). Never allowed: link-local and cloud
 metadata addresses (169.254.169.254), multicast, Nexus3d's own port and its socket
-proxy. A check that is not allowed shows *unknown: not checked* and raises no alert.
+proxy. A check that is not allowed is refused when you save it; one stored before the
+rule (or whose name now points somewhere refused) shows *misconfigured*, is not
+counted among the statuses and raises no alert.
 `NEXUS3D_EGRESS_LAN` and `NEXUS3D_EGRESS_LOOPBACK` (`true`/`false`) fix the two choices
 (ADR 0035).
 

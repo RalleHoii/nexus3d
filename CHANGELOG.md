@@ -100,6 +100,15 @@ First version for self-hosters.
   name that passes only that path from the servers' addresses. Settings → Servers asks
   where the server is and keeps the address servers reach the console at
   (`NEXUS3D_AGENT_URL` fixes it).
+- Check targets the rules refuse are refused when they are saved, every time: also a
+  new check to an address that an older check already uses (that slipped through);
+  a check stored before the rules shows **misconfigured**, is not counted among the
+  statuses and raises no incident or alert.
+- Websites and HTTP checks: **Healthy when the answer is** 2xx or 3xx (as before), 2xx
+  only, or a list of codes and classes (`expect_status: ["2xx", 401]`).
+- The topology names every guest on its frame, as the city does.
+- A source without resources (one by hand whose objects were all deleted) is left out
+  of the list in the header, unless it cannot be read or was never read.
 - Signed release images: the console (`ghcr.io/rallehoii/nexus3d`, amd64 and arm64)
   and the agent (`ghcr.io/rallehoii/nexus3d-agent`, amd64, arm64 and armv7), each
   with an SBOM and build provenance; `docker compose up -d` pulls the console instead

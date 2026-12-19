@@ -41,10 +41,19 @@ configures for infrastructure (Docker, Proxmox, agents): those are the infrastru
   environment for guarded clients (the address checked is the one used). Redirects are
   still not followed.
 - **When saved**, a target the rules refuse by its literal address or name is refused
-  with 422 and the reason (checks, the AI's address, mail, ntfy and Gotify servers);
-  targets that were stored before stay, so a stricter rule does not block unrelated
-  saves. **When checked**, a refused target is *unknown: not checked: … (Settings →
-  Security)*, never down, so it raises no alert; a channel says `not_allowed`.
+  with 422 and the reason (checks, the AI's address, mail, ntfy and Gotify servers).
+  Per check, not per address (addendum 2026-12-19): a check kept as it was stays, so a
+  stricter rule does not block unrelated saves; every new or changed check is refused,
+  also one to an address an older check already uses. **When checked** (names can
+  resolve elsewhere later), a refused target is *misconfigured: not checked: …
+  (Settings → Security)*: not unknown, never down, not counted among the statuses, no
+  incident and no alert; a channel says `not_allowed`.
+
+Addendum 2026-12-19 (live test of main 1b5c255): the save-time check compared addresses
+with all stored targets, so after the SSRF test on an older version new checks of
+`127.0.0.1:8000`, `socket-proxy:2375` and `169.254.169.254` were saved (only `::1` and
+`0.0.0.0` were new); and refused checks counted as unknown. Now per check, and the
+status `misconfigured` (`Status.MISCONFIGURED`, ranked above healthy only).
 
 ## Consequences
 
