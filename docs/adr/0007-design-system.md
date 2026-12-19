@@ -34,3 +34,12 @@ incident and accessible.
 Status colours that are close in hue to ember (`down`) must always carry their
 icon or label. Personal branding (names, photos, personal logos) is not part of
 this repository.
+
+## Addendum (2026-12-19): form field borders
+
+The edge of a form field (input, select, text area) uses its own token,
+`line-control`, at 3:1 or more against every surface in every theme (WCAG 1.4.11);
+the hairline `line` stays for cards and dividers. A focused field turns its border to
+the accent and adds a one-pixel accent ring outside it. Checkboxes and radio buttons
+are drawn by the browser in the theme's colour scheme, with the accent when checked.
+`themes.test.ts` checks both ratios for every theme.

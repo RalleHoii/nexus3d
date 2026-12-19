@@ -7,19 +7,29 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete, select, tuple_
+from sqlalchemy import delete, func, select, tuple_, update
 from sqlalchemy.orm import Session, aliased
 
+from nexus3d.alerts.models import DeliveryRow, DeliveryState, MessageKind
 from nexus3d.audit.models import AuditEventRow
-from nexus3d.auth.models import SessionRow
+from nexus3d.auth.models import InvitationRow, SessionRow
 from nexus3d.diagnosis.models import DiagnosisRunRow
 from nexus3d.history.models import LoadSampleRow, StatusChangeRow
+from nexus3d.inventory.models import ResourceRow
 from nexus3d.push.models import PushSubscriptionRow
 from nexus3d.tools.models import EvidenceRow, ToolCallRow
 
 STATUS_DAYS = 35
 """Status changes: enough for 30 days of availability with the status before them."""
 LOAD_DAYS = 7
+REMOVED_DAYS = 30
+"""Resources gone from their source, with their history, samples, relations and
+incident memberships (the database deletes those with them)."""
+INVITATION_DAYS = 30
+"""Invitations used or expired that long ago."""
+REPEATS_KEPT = 50
+"""Repeat messages kept per alert and channel, the newest; the first message of an
+alert is not a repeat and stays with it."""
 BATCH = 2000
 """Rows deleted per kind and transaction."""
 
@@ -127,6 +137,7 @@ def prune_batch(session: Session, now: datetime, keep: Keep, limit: int = BATCH)
         if audit:
             session.execute(delete(AuditEventRow).where(AuditEventRow.id.in_(audit)))
             gone["audit entries"] += len(audit)
+    gone += _prune_inventory_and_alerts(session, now, limit)
     # Ended sign-ins (also those nobody signs in after) and the browsers subscribed by
     # them: those receive nothing any more (ADR 0034); the console subscribes again
     # after the next sign-in.
@@ -146,6 +157,58 @@ def prune_batch(session: Session, now: datetime, keep: Keep, limit: int = BATCH)
         session.execute(delete(PushSubscriptionRow).where(PushSubscriptionRow.id.in_(orphans)))
         gone["push subscriptions"] += len(orphans)
     return +gone
+
+
+def _prune_inventory_and_alerts(session: Session, now: datetime, limit: int) -> Counter[str]:
+    gone: Counter[str] = Counter()
+    removed = _ids(
+        session,
+        select(ResourceRow.id).where(
+            ResourceRow.removed_at.is_not(None),
+            ResourceRow.removed_at < now - timedelta(days=REMOVED_DAYS),
+        ),
+        limit,
+    )
+    if removed:
+        session.execute(
+            update(ResourceRow).where(ResourceRow.merged_into.in_(removed)).values(merged_into=None)
+        )
+        session.execute(delete(ResourceRow).where(ResourceRow.id.in_(removed)))
+        gone["removed resources"] += len(removed)
+    newest_first = (
+        func.row_number()
+        .over(
+            partition_by=(DeliveryRow.alert_id, DeliveryRow.channel_id),
+            order_by=(DeliveryRow.created_at.desc(), DeliveryRow.id.desc()),
+        )
+        .label("place")
+    )
+    ranked = (
+        select(DeliveryRow.id, newest_first)
+        .where(
+            DeliveryRow.kind == MessageKind.REPEAT,
+            DeliveryRow.alert_id.is_not(None),
+            DeliveryRow.state != DeliveryState.QUEUED,
+        )
+        .subquery()
+    )
+    repeats = _ids(session, select(ranked.c.id).where(ranked.c.place > REPEATS_KEPT), limit)
+    if repeats:
+        session.execute(delete(DeliveryRow).where(DeliveryRow.id.in_(repeats)))
+        gone["repeat messages"] += len(repeats)
+    before = now - timedelta(days=INVITATION_DAYS)
+    invitations = _ids(
+        session,
+        select(InvitationRow.id).where(
+            (InvitationRow.used_at < before)
+            | (InvitationRow.used_at.is_(None) & (InvitationRow.expires_at < before))
+        ),
+        limit,
+    )
+    if invitations:
+        session.execute(delete(InvitationRow).where(InvitationRow.id.in_(invitations)))
+        gone["invitations"] += len(invitations)
+    return gone
 
 
 def prune(

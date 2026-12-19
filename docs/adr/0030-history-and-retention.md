@@ -56,3 +56,22 @@ and the audit log grew without end.
 - Copies of the database (backups) keep what retention removed until they rotate.
 - The retention periods are server settings, not console settings; a console setting
   can follow if wanted.
+
+## Addendum (2026-12-19): what else grew without end
+
+Proposed in the hardening pass (2026-10-30), built before 1.0 at the maintainer's
+request. The daily pruning also deletes:
+
+- **Resources removed from their source more than 30 days ago**, with their status
+  history, load, samples, relations, incident memberships and silences (the database
+  deletes those with the resource). Docker containers with random names otherwise
+  piled up for ever. A resource that comes back later starts afresh. A resource shown
+  as one of these (`merged_into`) is shown on its own again.
+- **Repeat messages of an alert**: the newest 50 per alert and channel are kept. The
+  first message (`firing`), `worse` and `resolved` messages are not repeats and stay;
+  queued repeats are never deleted. A 1-minute repeat made 43,000 rows a month per
+  channel.
+- **Invitations** used, or expired unused, more than 30 days ago.
+
+Each kind counts in the audit entry the pruning writes. These periods are fixed, not
+settings.

@@ -9,22 +9,44 @@ from itertools import pairwise
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, func, select
+from sqlalchemy.orm import Session
 
+from nexus3d.alerts.models import (
+    AlertRow,
+    AlertState,
+    ChannelKind,
+    ChannelRow,
+    DeliveryRow,
+    DeliveryState,
+    MessageKind,
+    RuleRow,
+    Trigger,
+)
 from nexus3d.audit.log import record
 from nexus3d.audit.models import AuditEventRow
+from nexus3d.auth.models import InvitationRow
 from nexus3d.db import SessionFactory, transaction
 from nexus3d.diagnosis.models import DiagnosisRunRow
-from nexus3d.domain import AuditAction, AuditOutcome, Load, RunState, Status, TargetKind
+from nexus3d.domain import (
+    AuditAction,
+    AuditOutcome,
+    Load,
+    ResourceType,
+    Role,
+    RunState,
+    Status,
+    TargetKind,
+)
 from nexus3d.domain.clock import FixedClock
 from nexus3d.history import retention
 from nexus3d.history.models import LoadSampleRow, StatusChangeRow
 from nexus3d.history.queries import Span, availability, merged, record_load, spans
 from nexus3d.history.retention import Keep
 from nexus3d.incidents.detection import evaluate
-from nexus3d.inventory.models import ResourceRow
+from nexus3d.inventory.models import ResourceRow, SourceRow
 from nexus3d.main import create_app, prune_once
 from nexus3d.tools.models import EvidenceRow, ToolCallRow
-from tests.support import make_settings, sign_in
+from tests.support import START, make_settings, sign_in
 from tests.test_access import _as, _group, _member
 from tests.test_incidents import _ids, _step, _step_with
 
@@ -340,3 +362,96 @@ def test_old_load_steps_go(session_factory: SessionFactory, clock: FixedClock) -
     with session_factory() as session:
         [row] = list(session.scalars(select(LoadSampleRow)))
         assert row.cpu_count == 0 and row.memory_count == 1  # NaN is no reading
+
+
+def _resource(
+    session: Session, source: SourceRow, name: str, removed_at: datetime | None
+) -> ResourceRow:
+    row = ResourceRow(source_id=source.id, external_id=name, type=ResourceType.VM, name=name,
+                      first_seen_at=removed_at or START, last_seen_at=removed_at or START,
+                      removed_at=removed_at)  # fmt: skip
+    session.add(row)
+    session.flush()
+    return row
+
+
+def test_resources_removed_30_days_ago_go_with_their_history(
+    session_factory: SessionFactory, clock: FixedClock
+) -> None:
+    now = clock.now()
+    with transaction(session_factory) as session:
+        source = SourceRow(name="lab", kind="demo", created_at=now)
+        session.add(source)
+        session.flush()
+        old = _resource(session, source, "old", now - timedelta(days=31))
+        recent = _resource(session, source, "recent", now - timedelta(days=29))
+        present = _resource(session, source, "present", None)
+        present.merged_into = old.id
+        for row in (old, recent):
+            session.add(StatusChangeRow(resource_id=row.id, at=now - timedelta(days=31),
+                                        status=Status.UNKNOWN, simulated=False))  # fmt: skip
+        old_id, present_id = old.id, present.id
+    gone = prune_once(session_factory, clock, Keep())
+    assert gone == {"removed resources": 1}
+    with session_factory() as session:
+        assert {r.name for r in session.scalars(select(ResourceRow))} == {"recent", "present"}
+        assert (
+            session.scalar(select(func.count()).where(StatusChangeRow.resource_id == old_id)) == 0
+        )
+        assert session.get(ResourceRow, present_id).merged_into is None  # type: ignore[union-attr]
+
+
+def test_a_firing_alert_keeps_its_first_message_and_the_newest_repeats(
+    session_factory: SessionFactory, clock: FixedClock
+) -> None:
+    now = clock.now()
+    with transaction(session_factory) as session:
+        rule = RuleRow(name="r", trigger=Trigger.INCIDENT, created_at=now, updated_at=now)
+        channel = ChannelRow(name="c", kind=ChannelKind.NTFY, created_at=now, updated_at=now)
+        session.add_all([rule, channel])
+        session.flush()
+        alert = AlertRow(rule_id=rule.id, key="incident:1", state=AlertState.FIRING, title="t",
+                         severity=Status.DOWN, started_at=now, fired_at=now)  # fmt: skip
+        session.add(alert)
+        session.flush()
+
+        def message(kind: MessageKind, minutes: int, state: DeliveryState) -> None:
+            at = now + timedelta(minutes=minutes)
+            session.add(DeliveryRow(alert_id=alert.id, channel_id=channel.id, kind=kind,
+                                    state=state, created_at=at, next_attempt_at=at))  # fmt: skip
+
+        message(MessageKind.FIRING, 0, DeliveryState.SENT)
+        for minute in range(1, 61):
+            message(MessageKind.REPEAT, minute, DeliveryState.SENT)
+        message(MessageKind.REPEAT, 61, DeliveryState.QUEUED)
+    assert prune_once(session_factory, clock, Keep()) == {"repeat messages": 10}
+    with session_factory() as session:
+        kept = list(session.scalars(select(DeliveryRow).order_by(DeliveryRow.created_at)))
+    assert kept[0].kind is MessageKind.FIRING
+    assert [d.created_at for d in kept[1:]] == [now + timedelta(minutes=m) for m in range(11, 62)]
+
+
+def test_invitations_used_or_expired_30_days_ago_go(
+    session_factory: SessionFactory, clock: FixedClock
+) -> None:
+    now = clock.now()
+
+    def invitation(note: str, expires: int, used: int | None) -> InvitationRow:
+        return InvitationRow(
+            token_hash=note.ljust(64, "0"), role=Role.VIEWER, note=note, created_by="ana",
+            created_at=now - timedelta(days=60), expires_at=now + timedelta(days=expires),
+            used_at=None if used is None else now + timedelta(days=used),
+        )  # fmt: skip
+
+    with transaction(session_factory) as session:
+        session.add_all([
+            invitation("used-long-ago", expires=-20, used=-31),
+            invitation("expired-long-ago", expires=-31, used=None),
+            invitation("used-lately", expires=-40, used=-29),
+            invitation("expired-lately", expires=-29, used=None),
+            invitation("open", expires=5, used=None),
+        ])  # fmt: skip
+    assert prune_once(session_factory, clock, Keep()) == {"invitations": 2}
+    with session_factory() as session:
+        notes = {i.note for i in session.scalars(select(InvitationRow))}
+    assert notes == {"used-lately", "expired-lately", "open"}
