@@ -97,7 +97,7 @@ agent. Before v1.0.0 run it by hand on `main`; it tags `main` and the commit, ne
 
 ## 5. Release v1.0 (from `docs/release/checklist.md`)
 
-- [ ] CI green in every job (backend, web, API contract, E2E, docker, compose, secrets).
+- [x] CI green in every job (backend, web, API contract, E2E, docker, compose, secrets).
 - [x] `docs/STATUS.md` current; known issues listed (see below).
 - [x] `CHANGELOG.md`: "Unreleased" becomes the release notes (`## 1.0.0 (2026-12-19)`).
 - [x] Version set in `backend/pyproject.toml` and `web/package.json` (1.0.0).
@@ -105,10 +105,10 @@ agent. Before v1.0.0 run it by hand on `main`; it tags `main` and the commit, ne
       the last review (merge, observer incident, agent image).
 - [ ] Quickstart verified from a fresh clone on your machine (demo in under 5 minutes).
 - [x] Contact address in `CODE_OF_CONDUCT.md`.
-- [ ] Your approval; `main` fast-forwarded; tag `v1.0.0`. The workflow "Release"
+- [x] Your approval; `main` fast-forwarded; tag `v1.0.0` (2026-12-20, on 5ccdce3). The workflow "Release"
       checks the versions and the notes, publishes both images (`1.0.0`, `1.0`, `1`,
       `latest`) and creates the GitHub release; steps in `docs/release/checklist.md`.
-- [ ] Afterwards: next development version on `dev`.
+- [x] Afterwards: next development version on `dev` (1.1.0.dev0).
 
 ### Known issues to name in the release notes
 

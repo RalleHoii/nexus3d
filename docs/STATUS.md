@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-12-19_
+_Last updated: 2026-12-20_
 
 **Next:** [`docs/release/v1-checklist.md`](release/v1-checklist.md), every open point on
 the way to v1.0; start at its first unticked item.
@@ -1022,6 +1022,15 @@ words were shown as they were.
 - The server's pattern errors are shown in plain words, without the expression.
 - Tests: every `pattern` in the console is compiled with the `v` flag; a channel
   typed as "My Phone" is sent as "my-phone"; both fail without the fix.
+
+### Released 1.0.0 (2026-12-20)
+
+Tag `v1.0.0` on 5ccdce3 (pushed by the maintainer; this environment cannot push
+tags). The workflow "Release" was green: images `1.0.0`, `1.0`, `1`, `latest` of
+the console and the agent, public and pullable signed out; the GitHub release with
+the CHANGELOG notes. The repository is public, with private vulnerability reporting,
+Dependabot alerts and a ruleset for `main` (no deletion, no force push, the CI
+checks; admins may bypass). `dev` is at 1.1.0.dev0.
 
 ### Release preparation 1.0.0 (2026-12-19)
 
