@@ -7,14 +7,14 @@ authors = [{ name = "Nexus3d contributors" }]
 requires-python = ">=3.13"
 dependencies = [
     "alembic>=1.20.0",
-    "anthropic>=1.17.0",
+    "anthropic>=2.20.0",
     "argon2-cffi>=25.1.0",
     "cryptography>=50.0.2",
-    "fastapi>=0.154.0",
-    "httpx2>=2.15.1",
+    "fastapi>=0.167.0",
+    "httpx2>=2.18.1",
     "pydantic-settings>=2.16.1",
     "pyyaml>=6.0.3",
-    "sqlalchemy>=2.1.5",
+    "sqlalchemy>=2.1.10",
     "uvicorn[standard]>=0.55.0",
     "webauthn>=3.0.1",
 ]
@@ -28,11 +28,11 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
-    "httpx2>=2.15.1",
+    "httpx2>=2.18.1",
     "import-linter>=2.15",
     "mypy>=2.4.0",
     "pytest>=9.1.1",
-    "ruff>=0.17.1",
+    "ruff>=0.17.7",
     "trustme>=1.2.1",
     "types-pyyaml>=6.0.12.20260906",
 ]
