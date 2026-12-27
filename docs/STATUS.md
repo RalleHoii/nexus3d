@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-12-20_
+_Last updated: 2026-12-27_
 
 **Next:** [`docs/release/v1-checklist.md`](release/v1-checklist.md), every open point on
 the way to v1.0; start at its first unticked item.
@@ -1022,6 +1022,11 @@ words were shown as they were.
 - The server's pattern errors are shown in plain words, without the expression.
 - Tests: every `pattern` in the console is compiled with the `v` flag; a channel
   typed as "My Phone" is sent as "my-phone"; both fail without the fix.
+
+### Changelog version check (2026-12-27)
+
+The version test expects `## Unreleased` during development and the matching
+version heading for releases. This fixes the failure shared by PRs #15–#17.
 
 ### Released 1.0.0 (2026-12-20)
 

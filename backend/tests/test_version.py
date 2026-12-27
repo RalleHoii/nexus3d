@@ -34,4 +34,7 @@ def test_the_web_console_and_the_changelog_have_the_same_version() -> None:
     assert ("dev" in web) == ("dev" in _pyproject())
     changelog = (ROOT / "CHANGELOG.md").read_text()
     first = next(line for line in changelog.splitlines() if line.startswith("## "))
-    assert _plain(_pyproject()) in first, first
+    if "dev" in web:
+        assert first == "## Unreleased", first
+    else:
+        assert first == f"## {web}" or first.startswith(f"## {web} "), first
